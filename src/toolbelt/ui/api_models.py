@@ -446,6 +446,10 @@ class LoadedStatus(Model):
     open_comments: int
     #: How many of those a bot (Copilot) started; the rest are a person's.
     open_comments_bot: int
+    #: The link to the one unresolved review thread a person started, when
+    #: there is exactly one (``None``: none, several or not known: the PR is
+    #: where to look).
+    open_comment_url: str | None
     next: NextActionInfo
     #: Where the conflict comes from, when the branch has one.
     conflict: ConflictInfo | None
@@ -1665,6 +1669,14 @@ class AcknowledgeRequest(Model):
     pr_number: int | None = None
 
 
+class ReviewInCritRequest(Model):
+    """The body of ``POST /api/review-in-crit``: open the branch's changes
+    against its parent in crit."""
+
+    #: The branch's row id (see ``Branch.id``).
+    id: str
+
+
 class SetParentRequest(Model):
     """The body of ``POST /api/set-parent``: repoint the branch's stack parent
     (`toolbelt git set-parent`)."""
@@ -1885,6 +1897,14 @@ class SlackPrRef(Model):
     assignee_id: str | None = None
 
 
+class SlackChannel(Model):
+    """A channel a PR can be posted to: its ID and, when the config names it,
+    its name."""
+
+    id: str
+    name: str | None
+
+
 class SlackDraftPr(Model):
     repo: str
     number: int
@@ -1892,11 +1912,17 @@ class SlackDraftPr(Model):
     title: str
     additions: int
     deletions: int
+    #: The branch's row id (see ``Branch.id``).
+    branch_id: str
+    #: The channel the PR goes to: the one its repo is configured with unless
+    #: the draft was asked for another.
+    channel: str
     #: Who the draft asks about this PR.
     assignee: SlackPerson | None
-    #: The message is about this PR. A post lists every PR of the stack that
-    #: could be in it; one that is not ``included`` is shown unchecked (an
-    #: agent holds its task: ``next`` says so).
+    #: The message is about this PR. A post lists every PR that could be in it
+    #: (across stacks and repos); one that is not ``included`` is shown
+    #: unchecked (not part of the stack the dialog was opened from, or an agent
+    #: holds its task: ``next`` says so).
     included: bool
     #: Where the PR stands, for the dialog to show beside its checkbox.
     pr: PrState
@@ -1908,6 +1934,22 @@ class SlackDraftPr(Model):
     #: ``would_be`` the action it replaced) when an agent holds the task.
     #: ``None`` while its status is not loaded.
     next: NextActionInfo | None
+    #: Posting the PR publishes it first (compresses it, marks a draft ready):
+    #: its card reads Publish PR. Not so for one an agent holds.
+    needs_publish: bool
+
+
+class SlackDraftSelection(Model):
+    """One PR of the post the dialog shows, as the user left it."""
+
+    repo: str
+    number: int
+    #: Whether the message covers the PR.
+    included: bool
+    #: The channel to post it in (``None``: its repo's channel).
+    channel: str | None = None
+    #: Who is asked about it (``None``: the rules choose, one person per stack).
+    assignee_id: str | None = None
 
 
 class SlackDraftRequest(Model):
@@ -1918,28 +1960,41 @@ class SlackDraftRequest(Model):
     id: str
     #: Ask this person instead of the one the rules chose (``None``: the rules).
     assignee_id: str | None
-    #: A post of a stack: the PRs to include, each with who is asked about it
-    #: when not ``assignee_id``. ``None``: the PRs that are ready (the draft
-    #: lists the others, unchecked).
-    prs: list[SlackPrRef] | None = None
+    #: A post: every PR the dialog lists, as the user left it. ``None``: the
+    #: dialog's first draft, which checks the PRs of the branch's stack that are
+    #: ready (the draft lists the others, unchecked).
+    selection: list[SlackDraftSelection] | None = None
     #: Ask someone else to review the branch's PR, in the thread it was posted
     #: in: allowed whenever it has been posted, not only once a bump is due.
     reassign: bool = False
 
 
+class SlackDraftGroup(Model):
+    """The message for one channel: a post is one message per channel, however
+    many PRs and stacks it covers."""
+
+    channel: SlackChannel
+    #: Empty while no PR of the channel is ``included``.
+    text: str
+    #: Who the message asks first (``None``: nobody, or no PR included).
+    assignee: SlackPerson | None
+    #: Who else can be asked in this channel.
+    candidates: list[SlackPerson]
+    #: The PRs of this channel, included or not.
+    prs: list[SlackDraftPr]
+
+
 class SlackDraft(Model):
-    """A message waiting for the user to confirm. The text shows a person as
+    """Messages waiting for the user to confirm. The text shows a person as
     ``@name``; it becomes a real Slack mention when sent."""
 
     kind: Literal["post", "bump", "reassign"]
-    #: Where it will be posted (from the config, never from the client).
-    channel: str
-    text: str
-    assignee: SlackPerson | None
-    #: Who else can be asked.
-    candidates: list[SlackPerson]
-    #: The PRs the message is about.
-    prs: list[SlackDraftPr]
+    #: A post has a group for every channel that has a PR; a bump or a
+    #: reassignment has one, the thread's.
+    groups: list[SlackDraftGroup]
+    #: Every channel a PR can be moved to (from the config, never from the
+    #: client).
+    channels: list[SlackChannel]
     #: A bump is a reply under this message (``None`` for a post).
     thread_ts: str | None
     #: Link to that message in Slack (``None`` for a post, or when the config
@@ -1947,28 +2002,36 @@ class SlackDraft(Model):
     thread_link: str | None
 
 
-class SlackSendRequest(Model):
-    """The body of ``POST /api/slack/send``: post the confirmed (possibly
-    edited) message and record it."""
+class SlackPostGroup(Model):
+    """The confirmed (possibly edited) message for one channel and the PRs it
+    covers. ``channel`` must be one the config lists (a bump or reassignment:
+    the one its thread is in)."""
 
-    id: str
-    kind: Literal["post", "bump", "reassign"]
+    channel: str
     text: str
     assignee_id: str | None
-    thread_ts: str | None
     prs: list[SlackPrRef]
 
 
+class SlackSendRequest(Model):
+    """The body of ``POST /api/slack/send``: post the confirmed (possibly
+    edited) messages, one per channel, and record them."""
+
+    id: str
+    kind: Literal["post", "bump", "reassign"]
+    thread_ts: str | None
+    groups: list[SlackPostGroup]
+
+
 class SlackPublishRequest(SlackSendRequest):
-    """The body of ``POST /api/slack/publish``: publish the PR, and when
-    ``post_in_slack`` post the confirmed message (the other fields) as well.
-    Without a post only ``id`` matters."""
+    """The body of ``POST /api/slack/publish``: publish the PRs of ``groups``
+    that are not ready yet, and when ``post_in_slack`` post the confirmed
+    messages as well. Without a post only ``id`` matters (the one PR of that
+    branch is published)."""
 
     kind: Literal["post", "bump", "reassign"] = "post"
-    text: str = ""
-    assignee_id: str | None = None
     thread_ts: str | None = None
-    prs: list[SlackPrRef] = []
+    groups: list[SlackPostGroup] = []
     post_in_slack: bool = True
 
 

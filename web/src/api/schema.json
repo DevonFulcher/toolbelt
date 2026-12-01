@@ -4074,6 +4074,16 @@
           },
           "type": "array"
         },
+        "open_comment_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "open_comments": {
           "type": "integer"
         },
@@ -4123,6 +4133,7 @@
         "merge",
         "open_comments",
         "open_comments_bot",
+        "open_comment_url",
         "next",
         "conflict",
         "detail",
@@ -6168,28 +6179,46 @@
       "title": "SlackAccepted",
       "type": "object"
     },
-    "SlackDraft": {
+    "SlackChannel": {
       "additionalProperties": false,
-      "description": "A message waiting for the user to confirm. The text shows a person as\n``@name``; it becomes a real Slack mention when sent.",
+      "description": "A channel a PR can be posted to: its ID and, when the config names it,\nits name.",
       "properties": {
-        "assignee": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
           "anyOf": [
             {
-              "$ref": "#/$defs/SlackPerson"
+              "type": "string"
             },
             {
               "type": "null"
             }
           ]
-        },
-        "candidates": {
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "title": "SlackChannel",
+      "type": "object"
+    },
+    "SlackDraft": {
+      "additionalProperties": false,
+      "description": "Messages waiting for the user to confirm. The text shows a person as\n``@name``; it becomes a real Slack mention when sent.",
+      "properties": {
+        "channels": {
           "items": {
-            "$ref": "#/$defs/SlackPerson"
+            "$ref": "#/$defs/SlackChannel"
           },
           "type": "array"
         },
-        "channel": {
-          "type": "string"
+        "groups": {
+          "items": {
+            "$ref": "#/$defs/SlackDraftGroup"
+          },
+          "type": "array"
         },
         "kind": {
           "enum": [
@@ -6197,15 +6226,6 @@
             "bump",
             "reassign"
           ],
-          "type": "string"
-        },
-        "prs": {
-          "items": {
-            "$ref": "#/$defs/SlackDraftPr"
-          },
-          "type": "array"
-        },
-        "text": {
           "type": "string"
         },
         "thread_link": {
@@ -6231,15 +6251,55 @@
       },
       "required": [
         "kind",
-        "channel",
-        "text",
-        "assignee",
-        "candidates",
-        "prs",
+        "groups",
+        "channels",
         "thread_ts",
         "thread_link"
       ],
       "title": "SlackDraft",
+      "type": "object"
+    },
+    "SlackDraftGroup": {
+      "additionalProperties": false,
+      "description": "The message for one channel: a post is one message per channel, however\nmany PRs and stacks it covers.",
+      "properties": {
+        "assignee": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SlackPerson"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "candidates": {
+          "items": {
+            "$ref": "#/$defs/SlackPerson"
+          },
+          "type": "array"
+        },
+        "channel": {
+          "$ref": "#/$defs/SlackChannel"
+        },
+        "prs": {
+          "items": {
+            "$ref": "#/$defs/SlackDraftPr"
+          },
+          "type": "array"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "channel",
+        "text",
+        "assignee",
+        "candidates",
+        "prs"
+      ],
+      "title": "SlackDraftGroup",
       "type": "object"
     },
     "SlackDraftPr": {
@@ -6258,6 +6318,12 @@
             }
           ]
         },
+        "branch_id": {
+          "type": "string"
+        },
+        "channel": {
+          "type": "string"
+        },
         "ci": {
           "$ref": "#/$defs/CiState"
         },
@@ -6268,6 +6334,9 @@
           "type": "boolean"
         },
         "included": {
+          "type": "boolean"
+        },
+        "needs_publish": {
           "type": "boolean"
         },
         "next": {
@@ -6309,6 +6378,8 @@
         "title",
         "additions",
         "deletions",
+        "branch_id",
+        "channel",
         "assignee",
         "included",
         "pr",
@@ -6316,7 +6387,8 @@
         "review",
         "open_comments",
         "has_conflicts",
-        "next"
+        "next",
+        "needs_publish"
       ],
       "title": "SlackDraftPr",
       "type": "object"
@@ -6338,11 +6410,15 @@
         "id": {
           "type": "string"
         },
-        "prs": {
+        "reassign": {
+          "default": false,
+          "type": "boolean"
+        },
+        "selection": {
           "anyOf": [
             {
               "items": {
-                "$ref": "#/$defs/SlackPrRef"
+                "$ref": "#/$defs/SlackDraftSelection"
               },
               "type": "array"
             },
@@ -6351,10 +6427,6 @@
             }
           ],
           "default": null
-        },
-        "reassign": {
-          "default": false,
-          "type": "boolean"
         }
       },
       "required": [
@@ -6362,6 +6434,50 @@
         "assignee_id"
       ],
       "title": "SlackDraftRequest",
+      "type": "object"
+    },
+    "SlackDraftSelection": {
+      "additionalProperties": false,
+      "description": "One PR of the post the dialog shows, as the user left it.",
+      "properties": {
+        "assignee_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "channel": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "included": {
+          "type": "boolean"
+        },
+        "number": {
+          "type": "integer"
+        },
+        "repo": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "repo",
+        "number",
+        "included"
+      ],
+      "title": "SlackDraftSelection",
       "type": "object"
     },
     "SlackInfo": {
@@ -6467,6 +6583,42 @@
       "title": "SlackPerson",
       "type": "object"
     },
+    "SlackPostGroup": {
+      "additionalProperties": false,
+      "description": "The confirmed (possibly edited) message for one channel and the PRs it\ncovers. ``channel`` must be one the config lists (a bump or reassignment:\nthe one its thread is in).",
+      "properties": {
+        "assignee_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "channel": {
+          "type": "string"
+        },
+        "prs": {
+          "items": {
+            "$ref": "#/$defs/SlackPrRef"
+          },
+          "type": "array"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "channel",
+        "text",
+        "assignee_id",
+        "prs"
+      ],
+      "title": "SlackPostGroup",
+      "type": "object"
+    },
     "SlackPostKind": {
       "enum": [
         "post",
@@ -6506,18 +6658,14 @@
     },
     "SlackPublishRequest": {
       "additionalProperties": false,
-      "description": "The body of ``POST /api/slack/publish``: publish the PR, and when\n``post_in_slack`` post the confirmed message (the other fields) as well.\nWithout a post only ``id`` matters.",
+      "description": "The body of ``POST /api/slack/publish``: publish the PRs of ``groups``\nthat are not ready yet, and when ``post_in_slack`` post the confirmed\nmessages as well. Without a post only ``id`` matters (the one PR of that\nbranch is published).",
       "properties": {
-        "assignee_id": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
+        "groups": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/SlackPostGroup"
+          },
+          "type": "array"
         },
         "id": {
           "type": "string"
@@ -6534,17 +6682,6 @@
         "post_in_slack": {
           "default": true,
           "type": "boolean"
-        },
-        "prs": {
-          "default": [],
-          "items": {
-            "$ref": "#/$defs/SlackPrRef"
-          },
-          "type": "array"
-        },
-        "text": {
-          "default": "",
-          "type": "string"
         },
         "thread_ts": {
           "anyOf": [
@@ -6593,17 +6730,13 @@
     },
     "SlackSendRequest": {
       "additionalProperties": false,
-      "description": "The body of ``POST /api/slack/send``: post the confirmed (possibly\nedited) message and record it.",
+      "description": "The body of ``POST /api/slack/send``: post the confirmed (possibly\nedited) messages, one per channel, and record them.",
       "properties": {
-        "assignee_id": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
+        "groups": {
+          "items": {
+            "$ref": "#/$defs/SlackPostGroup"
+          },
+          "type": "array"
         },
         "id": {
           "type": "string"
@@ -6614,15 +6747,6 @@
             "bump",
             "reassign"
           ],
-          "type": "string"
-        },
-        "prs": {
-          "items": {
-            "$ref": "#/$defs/SlackPrRef"
-          },
-          "type": "array"
-        },
-        "text": {
           "type": "string"
         },
         "thread_ts": {
@@ -6639,10 +6763,8 @@
       "required": [
         "id",
         "kind",
-        "text",
-        "assignee_id",
         "thread_ts",
-        "prs"
+        "groups"
       ],
       "title": "SlackSendRequest",
       "type": "object"

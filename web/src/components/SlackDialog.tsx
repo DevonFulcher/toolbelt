@@ -1,9 +1,11 @@
-// Lets the user review, edit and confirm a Slack message for a PR. A draft can
-// also be marked ready from this dialog. Opened from a card; nothing is sent
-// until the user confirms.
+// Lets the user review, edit and confirm the Slack messages for PRs. A post lists every
+// PR that is ready (in any repo), checks the ones of the stack the dialog was opened from
+// and shows one section per channel with its own message and reviewers: a PR can be moved
+// to another channel, and PRs going to the same channel are one message. Drafts among them
+// are published first. Opened from a card; nothing is sent until the user confirms.
 import { useEffect, useState } from "react";
 import { fetchSlackDraft, publishSlack, sendSlack } from "../api/client";
-import type { SlackDraft, SlackSendRequest } from "../api/generated";
+import type { SlackChannel, SlackDraft, SlackDraftGroup, SlackDraftPr, SlackSendRequest } from "../api/generated";
 import { prInfo, renameMention } from "../logic/slackText";
 import { Dialog } from "./Dialog";
 import { StableSelect, type SelectOption } from "./StableSelect";
@@ -15,14 +17,53 @@ type Phase =
   | { name: "rewriting"; draft: SlackDraft }
   | { name: "sending"; draft: SlackDraft };
 
+/** What the user decided about one PR of the draft. */
+interface Pick {
+  included: boolean;
+  channel: string;
+  /** Who is asked about it (a Slack user ID). */
+  assignee: string | null;
+}
+type Picks = Record<string, Pick>;
+
 const TITLES: Record<SlackDraft["kind"], string> = {
   post: "Post in Slack",
   bump: "Bump in Slack",
   reassign: "Reassign in Slack",
 };
-const candidateOptions = (draft: SlackDraft): SelectOption[] =>
-  draft.candidates.map((person) => ({ value: person.id, label: person.name }));
-const SEND_LABELS: Record<SlackDraft["kind"], string> = { post: "Post", bump: "Send bump", reassign: "Send reassignment" };
+const SEND_LABELS: Record<SlackDraft["kind"], string> = {
+  post: "Post",
+  bump: "Send bump",
+  reassign: "Send reassignment",
+};
+
+const keyOf = (pr: { repo: string; number: number }): string => `${pr.repo}#${pr.number}`;
+const prsOf = (draft: SlackDraft): SlackDraftPr[] => draft.groups.flatMap((group) => group.prs);
+const picksOf = (draft: SlackDraft): Picks =>
+  Object.fromEntries(
+    prsOf(draft).map((pr) => [
+      keyOf(pr),
+      {
+        included: pr.included,
+        channel: pr.channel,
+        assignee: pr.assignee?.id ?? null,
+      },
+    ]),
+  );
+const textsOf = (draft: SlackDraft): Record<string, string> =>
+  Object.fromEntries(draft.groups.map((group) => [group.channel.id, group.text]));
+/** Which PRs a group's message covers and who each asks: the message is kept when this is the same. */
+const coverOf = (group: SlackDraftGroup, picks: Picks): string =>
+  group.prs
+    .filter((pr) => picks[keyOf(pr)]?.included)
+    .map((pr) => `${keyOf(pr)}:${picks[keyOf(pr)].assignee}`)
+    .join("|");
+
+const channelLabel = (channel: SlackChannel): string => (channel.name ? `${channel.name} (${channel.id})` : channel.id);
+const candidateOptions = (group: SlackDraftGroup): SelectOption[] =>
+  group.candidates.map((person) => ({ value: person.id, label: person.name }));
+const nameOf = (group: SlackDraftGroup, personId: string | null): string | undefined =>
+  group.candidates.find((person) => person.id === personId)?.name;
 
 export function SlackDialog({
   id,
@@ -35,16 +76,14 @@ export function SlackDialog({
   /** Ask someone else to review the PR in the thread it was posted in, instead of the
    * post or bump the branch's next action calls for. */
   reassign?: boolean;
-  /** Publish the draft PR before posting the confirmed Slack message. */
+  /** Publish the checked PRs (compress them, mark a draft ready) before posting the
+   * confirmed Slack messages. */
   publish?: boolean;
 }) {
   const [phase, setPhase] = useState<Phase>({ name: "loading" });
-  const [text, setText] = useState("");
-  // Who is asked about each PR of the draft, in its order (a bump asks one person about all).
-  const [assignees, setAssignees] = useState<(string | null)[]>([]);
-  // Which PRs of the draft the message covers, in its order. A post lists every PR of
-  // the stack that could be in it; one an agent holds starts unchecked.
-  const [checked, setChecked] = useState<boolean[]>([]);
+  // What was decided about each PR of the draft, and the message of each channel (edited or not).
+  const [picks, setPicks] = useState<Picks>({});
+  const [texts, setTexts] = useState<Record<string, string>>({});
   const [problem, setProblem] = useState<string | null>(null);
   // Publishing only: whether to post in Slack too (not for a PR meant for people outside
   // the channel). Unchecked, the draft message is not needed and the dialog does not show it.
@@ -57,13 +96,16 @@ export function SlackDialog({
     fetchSlackDraft(id, { reassign })
       .then((draft) => {
         if (!current) return;
-        setText(draft.text);
-        setAssignees(draft.prs.map((pr) => pr.assignee?.id ?? draft.assignee?.id ?? null));
-        setChecked(draft.prs.map((pr) => pr.included));
+        setPicks(picksOf(draft));
+        setTexts(textsOf(draft));
         setPhase({ name: "ready", draft });
       })
       .catch((error: unknown) => {
-        if (current) setPhase({ name: "failed", text: error instanceof Error ? error.message : String(error) });
+        if (current)
+          setPhase({
+            name: "failed",
+            text: error instanceof Error ? error.message : String(error),
+          });
       });
     return () => {
       current = false;
@@ -71,74 +113,118 @@ export function SlackDialog({
   }, [id, reassign]);
 
   const draft = phase.name === "loading" || phase.name === "failed" ? null : phase.draft;
-  const title = publish ? (postInSlack ? "Publish PR and post in Slack" : "Publish PR") : draft ? TITLES[draft.kind] : "Slack";
+  const all = draft ? prsOf(draft) : [];
+  const covered = all.filter((pr) => picks[keyOf(pr)]?.included);
+  const toPublish = covered.filter((pr) => pr.needs_publish);
+  const sections = draft ? draft.groups.filter((group) => group.prs.some((pr) => picks[keyOf(pr)]?.included)) : [];
+  const several = covered.length > 1;
+  const opener = all.find((pr) => pr.branch_id === id);
+  const title = publish
+    ? postInSlack
+      ? `Publish ${several ? "PRs" : "PR"} and post in Slack`
+      : "Publish PR"
+    : draft
+      ? TITLES[draft.kind]
+      : "Slack";
 
-  const nameOf = (personId: string | null): string | undefined =>
-    draft?.candidates.find((person) => person.id === personId)?.name;
-  const several = draft !== null && draft.kind === "post" && draft.prs.length > 1;
-  const covered = draft ? draft.prs.filter((_, index) => checked[index]) : [];
-  // Who is asked about the PRs the message covers (the unchecked ones are not in it).
-  const askedAbout = assignees.filter((_, index) => checked[index]);
-
-  // Checking or unchecking a PR writes the message again for the PRs now checked (by
-  // the server, so the stack's indentation and the assignee rules follow), replacing
-  // any edits made to the text.
-  const toggle = (index: number): void => {
+  // Checking or unchecking a PR, or moving it to another channel, writes the messages
+  // again (by the server, so the stack's indentation, the reviewers of the channel and the
+  // assignee rules follow). A channel's message that is about the same PRs and people as
+  // before keeps what was edited in it; the others are replaced.
+  const redraft = (next: Picks): void => {
     if (phase.name !== "ready") return;
     const { draft: current } = phase;
-    const next = checked.map((on, i) => (i === index ? !on : on));
-    setChecked(next);
     setProblem(null);
-    if (!next.some(Boolean)) {
-      setText("");
+    if (!Object.values(next).some((pick) => pick.included)) {
+      setPicks(next);
       return;
     }
     setPhase({ name: "rewriting", draft: current });
     fetchSlackDraft(id, {
-      prs: current.prs.flatMap((pr, i) =>
-        next[i] ? [{ repo: pr.repo, number: pr.number, assignee_id: assignees[i] ?? null }] : [],
-      ),
+      selection: prsOf(current).map((pr) => ({
+        repo: pr.repo,
+        number: pr.number,
+        included: next[keyOf(pr)].included,
+        channel: next[keyOf(pr)].channel,
+        assignee_id: next[keyOf(pr)].assignee,
+      })),
     })
       .then((rewritten) => {
-        setText(rewritten.text);
-        setAssignees((before) => before.map((who, i) => who ?? rewritten.prs[i]?.assignee?.id ?? null));
-        setPhase({ name: "ready", draft: current });
+        const decided = picksOf(rewritten);
+        setTexts((before) => {
+          const fresh = textsOf(rewritten);
+          return Object.fromEntries(
+            rewritten.groups.map((group) => {
+              const was = current.groups.find((candidate) => candidate.channel.id === group.channel.id);
+              const same =
+                was !== undefined && coverOf(was, picks) === coverOf(group, decided) && coverOf(was, picks) !== "";
+              return [group.channel.id, same ? (before[group.channel.id] ?? group.text) : fresh[group.channel.id]];
+            }),
+          );
+        });
+        setPicks(decided);
+        setPhase({ name: "ready", draft: rewritten });
       })
       .catch((error: unknown) => {
-        setChecked(checked);
         setProblem(error instanceof Error ? error.message : String(error));
         setPhase({ name: "ready", draft: current });
       });
   };
 
-  // Asking someone else changes the name in the text, keeping any edits made to it.
-  // With several PRs, asking about one changes only the lines linking that PR.
-  const askAbout = (index: number, nextId: string): void => {
-    if (!draft) return;
-    const before = nameOf(assignees[index]);
-    const after = nameOf(nextId);
-    if (before && after) setText((current) => renameMention(current, before, after, draft.prs[index].number));
-    setAssignees((current) => current.map((id, i) => (i === index ? nextId : id)));
+  const toggle = (pr: SlackDraftPr): void =>
+    redraft({
+      ...picks,
+      [keyOf(pr)]: {
+        ...picks[keyOf(pr)],
+        included: !picks[keyOf(pr)].included,
+      },
+    });
+
+  const moveTo = (pr: SlackDraftPr, channel: string): void =>
+    redraft({ ...picks, [keyOf(pr)]: { ...picks[keyOf(pr)], channel } });
+
+  // Asking someone else changes the name in the message, keeping any edits made to it.
+  // Of several PRs in one message, asking about one changes only the lines linking that PR.
+  const askAbout = (group: SlackDraftGroup, pr: SlackDraftPr, nextId: string): void => {
+    const before = nameOf(group, picks[keyOf(pr)].assignee);
+    const after = nameOf(group, nextId);
+    const channel = group.channel.id;
+    if (before && after) {
+      setTexts((current) => ({
+        ...current,
+        [channel]: renameMention(
+          current[channel],
+          before,
+          after,
+          group.prs.filter((member) => picks[keyOf(member)].included).length > 1 ? pr.number : undefined,
+        ),
+      }));
+    }
+    setPicks((current) => ({
+      ...current,
+      [keyOf(pr)]: { ...current[keyOf(pr)], assignee: nextId },
+    }));
   };
 
-  // Asking everyone (or the one person of a single PR or a bump) changes every line.
-  const askAll = (nextId: string): void => {
-    if (!draft) return;
-    const after = nameOf(nextId);
+  // Asking everyone of a message (or the one person of a bump) changes every line.
+  const askAll = (group: SlackDraftGroup, nextId: string): void => {
+    const after = nameOf(group, nextId);
+    const channel = group.channel.id;
+    const members = group.prs.filter((pr) => picks[keyOf(pr)].included);
     if (after) {
-      setText((current) =>
-        several
-          ? draft.prs.reduce<string>((acc, pr, index) => {
-              const before = nameOf(assignees[index]);
-              return before ? renameMention(acc, before, after, pr.number) : acc;
-            }, current)
-          : assignees.reduce<string>((acc, id) => {
-              const before = nameOf(id);
-              return before ? renameMention(acc, before, after) : acc;
-            }, current),
-      );
+      setTexts((current) => ({
+        ...current,
+        [channel]: members.reduce<string>((text, pr) => {
+          const before = nameOf(group, picks[keyOf(pr)].assignee);
+          if (!before) return text;
+          return renameMention(text, before, after, members.length > 1 ? pr.number : undefined);
+        }, current[channel]),
+      }));
     }
-    setAssignees((current) => current.map(() => nextId));
+    setPicks((current) => ({
+      ...current,
+      ...Object.fromEntries(members.map((pr) => [keyOf(pr), { ...current[keyOf(pr)], assignee: nextId }])),
+    }));
   };
 
   const publishWithoutPost = (): void => {
@@ -164,12 +250,20 @@ export function SlackDialog({
     const request: SlackSendRequest = {
       id,
       kind: ready.kind,
-      text,
-      assignee_id: assignees[ready.prs.findIndex((_, index) => checked[index])] ?? null,
       thread_ts: ready.thread_ts,
-      prs: ready.prs.flatMap((pr, index) =>
-        checked[index] ? [{ repo: pr.repo, number: pr.number, assignee_id: assignees[index] ?? null }] : [],
-      ),
+      groups: sections.map((group) => {
+        const members = group.prs.filter((pr) => picks[keyOf(pr)].included);
+        return {
+          channel: group.channel.id,
+          text: texts[group.channel.id] ?? "",
+          assignee_id: picks[keyOf(members[0])].assignee,
+          prs: members.map((pr) => ({
+            repo: pr.repo,
+            number: pr.number,
+            assignee_id: picks[keyOf(pr)].assignee,
+          })),
+        };
+      }),
     };
     (publish ? publishSlack({ ...request, kind: "post", post_in_slack: true }) : sendSlack(request))
       .then(onClose) // it posts in the background: the card shows how it went
@@ -177,6 +271,16 @@ export function SlackDialog({
         setProblem(error instanceof Error ? error.message : String(error));
         setPhase({ name: "ready", draft: ready });
       });
+  };
+
+  const busy = phase.name !== "ready";
+  const publishNote = (): string => {
+    if (several) {
+      return "The checked PRs will be compressed, and drafts among them marked ready for review, before the messages are posted.";
+    }
+    return covered.some((pr) => pr.pr === "draft")
+      ? "The draft PR will be marked ready for review before this message is posted."
+      : "The PR will be compressed before this message is posted.";
   };
 
   return (
@@ -198,7 +302,7 @@ export function SlackDialog({
       {withoutPost && (
         <div className="slack-dialog">
           <p className="muted">
-            {draft?.prs.some((pr) => pr.pr === "draft")
+            {opener?.pr === "draft"
               ? "The draft PR will be marked ready for review. Nothing is posted in Slack."
               : "The PR will be compressed. Nothing is posted in Slack."}
           </p>
@@ -214,9 +318,7 @@ export function SlackDialog({
             <button type="button" className="merge-button" disabled={publishingOnly} onClick={publishWithoutPost}>
               {publishingOnly ? "Publishing…" : "Publish PR"}
             </button>{" "}
-            <span className="muted">
-              Publishes the PR in the background. Its card will not ask for a Slack post.
-            </span>
+            <span className="muted">Publishes the PR in the background. Its card will not ask for a Slack post.</span>
           </p>
         </div>
       )}
@@ -230,106 +332,175 @@ export function SlackDialog({
         <div className="slack-dialog">
           {publish && (
             <>
-              <p className="muted">
-                {draft.prs.some((pr) => pr.pr === "draft")
-                  ? "The draft PR will be marked ready for review before this message is posted."
-                  : "The PR will be compressed before this message is posted."}
-              </p>
+              <p className="muted">{publishNote()}</p>
               <p className="muted">
                 For a supported PR, GitHub Copilot will also watch for failed Actions and merge conflicts.
               </p>
             </>
           )}
-          <p className="muted">
-            {draft.kind === "post" ? "Posts to" : "Replies in a thread of"} <code>{draft.channel}</code> about{" "}
-            {covered.map((pr, index) => (
-              <span key={pr.url}>
-                {index > 0 && ", "}
-                <a href={pr.url} target="_blank" rel="noreferrer">{`${pr.repo}#${pr.number}`}</a>
-              </span>
-            ))}
-            .
-            {draft.thread_link && (
-              <>
-                {" "}
-                <a href={draft.thread_link} target="_blank" rel="noreferrer">
-                  Original post in Slack
-                </a>
-              </>
-            )}
-          </p>
-          <label className="slack-field">
-            <span className="slack-label">{several ? "Ask everyone" : "Ask"}</span>
-            <StableSelect
-              value={askedAbout.every((id) => id === askedAbout[0]) ? (askedAbout[0] ?? "") : ""}
-              disabled={phase.name !== "ready"}
-              onChange={askAll}
-              options={[
-                ...(askedAbout[0] == null || !askedAbout.every((id) => id === askedAbout[0])
-                  ? [
-                      {
-                        value: "",
-                        label: several && askedAbout.some((id) => id !== null) ? "different people" : "nobody chosen",
-                        disabled: true,
-                      },
-                    ]
-                  : []),
-                ...candidateOptions(draft),
-              ]}
-            />
-          </label>
-          {several ? (
-            <>
-              <ul className="slack-per-pr" aria-label="PRs in the message">
-                {draft.prs.map((pr, index) => (
-                  <li key={pr.url} className={checked[index] ? undefined : "slack-pr-left-out"}>
-                    <div className="slack-pr-row">
-                      <label>
-                        <input
-                          type="checkbox"
-                          aria-label={`Include ${pr.repo}#${pr.number}`}
-                          checked={checked[index] ?? false}
-                          disabled={phase.name !== "ready"}
-                          onChange={() => toggle(index)}
-                        />{" "}
-                        <span className="slack-pr-name">{`${pr.repo}#${pr.number}`}</span>{" "}
-                        <span className="muted">{pr.title}</span>
-                      </label>
+          {draft.kind === "post" ? (
+            <p className="muted">
+              Every PR that is ready is listed under the channel it goes to; each channel gets one message. Check the
+              ones to post and move a PR to another channel if it belongs there.
+            </p>
+          ) : null}
+          {draft.groups.map((group) => {
+            const members = group.prs.filter((pr) => picks[keyOf(pr)]?.included);
+            const channel = group.channel.id;
+            const askedAbout = members.map((pr) => picks[keyOf(pr)].assignee);
+            const same = askedAbout.every((who) => who === askedAbout[0]);
+            const label = channelLabel(group.channel);
+            return (
+              <section key={channel} className="slack-group" aria-label={`Message for ${label}`}>
+                <h3 className="slack-group-title">
+                  {group.channel.name ?? channel}
+                  {group.channel.name && <code className="slack-channel-id">{channel}</code>}
+                </h3>
+                {draft.kind !== "post" && (
+                  <p className="muted">
+                    Replies in a thread of <code>{channel}</code> about{" "}
+                    {group.prs.map((pr, index) => (
+                      <span key={pr.url}>
+                        {index > 0 && ", "}
+                        <a href={pr.url} target="_blank" rel="noreferrer">{`${pr.repo}#${pr.number}`}</a>
+                      </span>
+                    ))}
+                    .
+                    {draft.thread_link && (
+                      <>
+                        {" "}
+                        <a href={draft.thread_link} target="_blank" rel="noreferrer">
+                          Original post in Slack
+                        </a>
+                      </>
+                    )}
+                  </p>
+                )}
+                {draft.kind === "post" ? (
+                  <ul className="slack-per-pr" aria-label={`PRs for ${label}`}>
+                    {group.prs.map((pr) => {
+                      const pick = picks[keyOf(pr)];
+                      return (
+                        <li key={pr.url} className={pick?.included ? undefined : "slack-pr-left-out"}>
+                          <div className="slack-pr-row">
+                            <label>
+                              <input
+                                type="checkbox"
+                                aria-label={`Include ${keyOf(pr)}`}
+                                checked={pick?.included ?? false}
+                                disabled={busy}
+                                onChange={() => toggle(pr)}
+                              />{" "}
+                              <a
+                                className="slack-pr-name"
+                                href={pr.url}
+                                target="_blank"
+                                rel="noreferrer"
+                                onClick={(event) => event.stopPropagation()}
+                              >
+                                {keyOf(pr)}
+                              </a>{" "}
+                              <span className="muted">{pr.title}</span>
+                            </label>
+                            <span className="slack-pr-controls">
+                              {draft.channels.length > 1 && (
+                                <StableSelect
+                                  ariaLabel={`Channel for ${keyOf(pr)}`}
+                                  value={pick?.channel ?? channel}
+                                  disabled={busy}
+                                  onChange={(value) => moveTo(pr, value)}
+                                  options={draft.channels.map((option) => ({
+                                    value: option.id,
+                                    label: option.name ?? option.id,
+                                  }))}
+                                />
+                              )}
+                              <StableSelect
+                                ariaLabel={`Ask about ${keyOf(pr)}`}
+                                value={pick?.assignee ?? ""}
+                                disabled={busy || !pick?.included}
+                                onChange={(value) => askAbout(group, pr, value)}
+                                options={[
+                                  ...(pick?.assignee == null ? [{ value: "", label: "nobody chosen" }] : []),
+                                  ...candidateOptions(group),
+                                ]}
+                              />
+                            </span>
+                          </div>
+                          <p className="muted slack-pr-info">{`+${pr.additions}/-${pr.deletions} · ${prInfo(pr).join(" · ")}`}</p>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                ) : (
+                  <ul className="slack-per-pr" aria-label="PRs in the message">
+                    {group.prs.map((pr) => (
+                      <li key={pr.url}>
+                        <p className="muted slack-pr-info">{`+${pr.additions}/-${pr.deletions} · ${prInfo(pr).join(" · ")}`}</p>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {members.length === 0 ? (
+                  <p className="muted">Nothing is posted in this channel: no PR of it is checked.</p>
+                ) : (
+                  <>
+                    {draft.kind === "post" && (
+                      <p className="muted">
+                        Posts to <code>{channel}</code> about{" "}
+                        {members.map((pr, index) => (
+                          <span key={pr.url}>
+                            {index > 0 && ", "}
+                            <a href={pr.url} target="_blank" rel="noreferrer">{`${pr.repo}#${pr.number}`}</a>
+                          </span>
+                        ))}
+                        .
+                      </p>
+                    )}
+                    <label className="slack-field">
+                      <span className="slack-label">{members.length > 1 ? "Ask everyone" : "Ask"}</span>
                       <StableSelect
-                        ariaLabel={`Ask about ${pr.repo}#${pr.number}`}
-                        value={assignees[index] ?? ""}
-                        disabled={phase.name !== "ready" || !checked[index]}
-                        onChange={(value) => askAbout(index, value)}
+                        ariaLabel={`Ask everyone in ${label}`}
+                        value={same ? (askedAbout[0] ?? "") : ""}
+                        disabled={busy}
+                        onChange={(value) => askAll(group, value)}
                         options={[
-                          ...(assignees[index] === null ? [{ value: "", label: "nobody chosen" }] : []),
-                          ...candidateOptions(draft),
+                          ...(askedAbout[0] == null || !same
+                            ? [
+                                {
+                                  value: "",
+                                  label:
+                                    members.length > 1 && askedAbout.some((who) => who !== null)
+                                      ? "different people"
+                                      : "nobody chosen",
+                                  disabled: true,
+                                },
+                              ]
+                            : []),
+                          ...candidateOptions(group),
                         ]}
                       />
-                    </div>
-                    <p className="muted slack-pr-info">{`+${pr.additions}/-${pr.deletions} · ${prInfo(pr).join(" · ")}`}</p>
-                  </li>
-                ))}
-              </ul>
-              <p className="muted">Checking or unchecking a PR writes the message again.</p>
-            </>
-          ) : (
-            <ul className="slack-per-pr" aria-label="PRs in the message">
-              {draft.prs.map((pr) => (
-                <li key={pr.url}>
-                  <p className="muted slack-pr-info">{`+${pr.additions}/-${pr.deletions} · ${prInfo(pr).join(" · ")}`}</p>
-                </li>
-              ))}
-            </ul>
-          )}
-          <label className="slack-field">
-            <span className="slack-label">Message</span>
-            <textarea
-              value={text}
-              disabled={phase.name !== "ready"}
-              onChange={(event) => setText(event.target.value)}
-              rows={Math.min(Math.max(text.split("\n").length + 1, 6), 18)}
-            />
-          </label>
+                    </label>
+                    <label className="slack-field">
+                      <span className="slack-label">Message</span>
+                      <textarea
+                        aria-label={`Message text for ${label}`}
+                        value={texts[channel] ?? ""}
+                        disabled={busy}
+                        onChange={(event) =>
+                          setTexts((current) => ({
+                            ...current,
+                            [channel]: event.target.value,
+                          }))
+                        }
+                        rows={Math.min(Math.max((texts[channel] ?? "").split("\n").length + 1, 6), 18)}
+                      />
+                    </label>
+                  </>
+                )}
+              </section>
+            );
+          })}
           {problem && (
             <p className="error" role="alert">
               {problem}
@@ -339,20 +510,22 @@ export function SlackDialog({
             <button
               type="button"
               className="merge-button"
-              disabled={phase.name !== "ready" || text.trim() === "" || covered.length === 0}
+              disabled={
+                busy || sections.length === 0 || sections.some((group) => (texts[group.channel.id] ?? "").trim() === "")
+              }
               onClick={send}
             >
               {phase.name === "sending"
                 ? publish
-                  ? "Publishing PR and posting in Slack…"
+                  ? `Publishing ${several ? "PRs" : "PR"} and posting in Slack…`
                   : "Sending…"
                 : publish
-                  ? "Publish PR and post in Slack"
+                  ? `Publish ${several ? `${covered.length} PRs` : "PR"} and post in Slack${sections.length > 1 ? ` (${sections.length} channels)` : ""}`
                   : SEND_LABELS[draft.kind]}
             </button>{" "}
             <span className="muted">
               {publish
-                ? "Confirms this text, publishes the PR, and posts in Slack in the background. The card shows when it is done."
+                ? `Confirms ${sections.length > 1 ? "these texts" : "this text"}, publishes ${toPublish.length > 1 ? "the PRs (a stack bottom first)" : "the PR"}, and posts in Slack in the background${sections.length > 1 ? ", one message per channel" : ""}. The card shows when it is done.`
                 : "Sends exactly this text, with @names turned into mentions. It posts in the background: the card shows when it is done."}
             </span>
           </p>

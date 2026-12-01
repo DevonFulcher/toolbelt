@@ -454,6 +454,10 @@ main:has(.focus-bar) { --focus-h: 2.6rem; }
 .slack-pr-row { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; justify-content: space-between; }
 .slack-pr-info { margin: 2px 0 0 22px; font-size: 12px; }
 .slack-pr-left-out .slack-pr-name, .slack-pr-left-out .slack-pr-row > label > .muted { opacity: .6; }
+.slack-group { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--border, rgba(127, 127, 127, .3)); border-radius: 6px; }
+.slack-group-title { margin: 0; font-size: 14px; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.slack-channel-id { font-size: 11px; font-weight: 400; color: var(--muted); }
+.slack-pr-controls { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
 .slack-label { font-size: 10px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
 .slack-dialog textarea { width: 100%; padding: 8px 10px; font: 13px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
                          color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; resize: vertical; }
@@ -475,3 +479,5 @@ main:has(.focus-bar) { --focus-h: 2.6rem; }
 .decision-text { display: grid; gap: 4px; }
 .decision-text textarea { width: 100%; padding: 6px 8px; font: inherit; color: var(--fg); background: var(--bg);
                           border: 1px solid var(--line); border-radius: 6px; resize: vertical; }
+/* The branch's action buttons, one under the other. */
+.branch-actions { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 6px; }

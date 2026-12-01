@@ -174,6 +174,26 @@ def wait_until_posted(client, branch_id: str) -> dict:
     raise AssertionError("the post did not finish")
 
 
+def send_json(
+    id: str, kind: str, text: str, assignee_id, thread_ts, prs: list[dict]
+) -> dict:
+    """The body of ``/api/slack/send`` (or ``publish``): one message, in the
+    configured channel."""
+    return {
+        "id": id,
+        "kind": kind,
+        "thread_ts": thread_ts,
+        "groups": [
+            {
+                "channel": "DTEST",
+                "text": text,
+                "assignee_id": assignee_id,
+                "prs": prs,
+            }
+        ],
+    }
+
+
 def branches(client) -> dict:
     return {b["name"]: b for b in client.get("/api/snapshot").json()["branches"]}
 
@@ -196,11 +216,12 @@ def test_the_draft_is_the_stack_with_the_assignee_the_rules_chose(rig):
 
     assert response.status_code == 200
     draft = response.json()
-    assert draft["kind"] == "post" and draft["channel"] == "DTEST"
-    assert [pr["number"] for pr in draft["prs"]] == [1, 2]
-    assert draft["assignee"] == {"id": "UA", "name": "alan"}
-    assert "https://github.com/o/r/pull/1" in draft["text"]
-    assert "  - [Change b]" in draft["text"]  # b is indented under a
+    assert draft["kind"] == "post"
+    assert [g["channel"] for g in draft["groups"]] == [{"id": "DTEST", "name": None}]
+    assert [pr["number"] for pr in draft["groups"][0]["prs"]] == [1, 2]
+    assert draft["groups"][0]["assignee"] == {"id": "UA", "name": "alan"}
+    assert "https://github.com/o/r/pull/1" in draft["groups"][0]["text"]
+    assert "  - [Change b]" in draft["groups"][0]["text"]  # b is indented under a
 
 
 def test_a_redraft_covers_only_the_prs_named_and_lists_the_rest_unchecked(rig):
@@ -211,16 +232,27 @@ def test_a_redraft_covers_only_the_prs_named_and_lists_the_rest_unchecked(rig):
         json={
             "id": f"{repo_id}:b",
             "assignee_id": None,
-            "prs": [{"repo": "o/r", "number": 2, "assignee_id": None}],
+            "selection": [
+                {"repo": "o/r", "number": 1, "included": False},
+                {"repo": "o/r", "number": 2, "included": True},
+            ],
         },
     ).json()
 
-    assert [(pr["number"], pr["included"]) for pr in draft["prs"]] == [
+    assert [(pr["number"], pr["included"]) for pr in draft["groups"][0]["prs"]] == [
         (1, False),
         (2, True),
     ]
-    assert "pull/1" not in draft["text"] and "pull/2" in draft["text"]
-    assert draft["prs"][0]["ci"] in ("none", "running", "failed", "success")
+    assert (
+        "pull/1" not in draft["groups"][0]["text"]
+        and "pull/2" in draft["groups"][0]["text"]
+    )
+    assert draft["groups"][0]["prs"][0]["ci"] in (
+        "none",
+        "running",
+        "failed",
+        "success",
+    )
 
 
 def test_a_redraft_of_no_pr_is_a_409(rig):
@@ -228,7 +260,7 @@ def test_a_redraft_of_no_pr_is_a_409(rig):
 
     response = client.post(
         "/api/slack/draft",
-        json={"id": f"{repo_id}:b", "assignee_id": None, "prs": []},
+        json={"id": f"{repo_id}:b", "assignee_id": None, "selection": []},
     )
 
     assert response.status_code == 409
@@ -243,22 +275,23 @@ def test_posting_the_draft_sends_it_records_it_and_changes_the_cards(rig):
 
     response = client.post(
         "/api/slack/send",
-        json={
-            "id": f"{repo_id}:a",
-            "kind": "post",
-            "text": draft["text"],
-            "assignee_id": "UA",
-            "thread_ts": None,
-            "prs": [
-                {"repo": pr["repo"], "number": pr["number"]} for pr in draft["prs"]
+        json=send_json(
+            f"{repo_id}:a",
+            "post",
+            draft["groups"][0]["text"],
+            "UA",
+            None,
+            [
+                {"repo": pr["repo"], "number": pr["number"]}
+                for pr in draft["groups"][0]["prs"]
             ],
-        },
+        ),
     )
 
     assert response.status_code == 202  # accepted: it posts in the background
     assert response.json()["prs"] == [
         {"repo": pr["repo"], "number": pr["number"], "assignee_id": None}
-        for pr in draft["prs"]
+        for pr in draft["groups"][0]["prs"]
     ]
     assert wait_until_posted(client, f"{repo_id}:a")["posted"] is True
     (call,) = proxy.sent
@@ -286,25 +319,29 @@ def test_publish_compresses_the_branch_then_posts_the_confirmed_message(rig):
     draft = client.post(
         "/api/slack/draft", json={"id": f"{repo_id}:b", "assignee_id": None}
     ).json()
-    request = {
-        "id": f"{repo_id}:b",
-        "kind": "post",
-        "text": draft["text"],
-        "assignee_id": draft["assignee"]["id"],
-        "thread_ts": None,
-        "prs": [
+    request = send_json(
+        f"{repo_id}:b",
+        "post",
+        draft["groups"][0]["text"],
+        draft["groups"][0]["assignee"]["id"],
+        None,
+        [
             {"repo": pr["repo"], "number": pr["number"]}
-            for pr in draft["prs"]
+            for pr in draft["groups"][0]["prs"]
             if pr["included"]
         ],
-    }
+    )
 
     response = client.post("/api/slack/publish", json=request)
 
     assert response.status_code == 202
-    assert len(proxy.publish_calls) == 1
-    assert proxy.publish_calls[0][1:] == ("b", 2, False)
+    # both PRs of the post are published, bottom first, and posted once
+    assert [call[1:] for call in proxy.publish_calls] == [
+        ("a", 1, False),
+        ("b", 2, False),
+    ]
     assert wait_until_posted(client, f"{repo_id}:b")["posted"] is True
+    assert len(proxy.sent) == 1
     assert (
         "GitHub does not support stacked pull requests"
         in branches(client)["b"]["slack"]["notice"]
@@ -325,14 +362,14 @@ def test_publish_enables_agent_merge_for_a_draft_standalone_pr_after_ready(
     draft = client.post(
         "/api/slack/draft", json={"id": f"{repo_id}:a", "assignee_id": None}
     ).json()
-    request = {
-        "id": f"{repo_id}:a",
-        "kind": "post",
-        "text": draft["text"],
-        "assignee_id": draft["assignee"]["id"],
-        "thread_ts": None,
-        "prs": [{"repo": "o/r", "number": 1}],
-    }
+    request = send_json(
+        f"{repo_id}:a",
+        "post",
+        draft["groups"][0]["text"],
+        draft["groups"][0]["assignee"]["id"],
+        None,
+        [{"repo": "o/r", "number": 1}],
+    )
 
     response = client.post("/api/slack/publish", json=request)
 
@@ -358,14 +395,14 @@ def test_agent_merge_failure_is_reported_without_blocking_slack(rig, monkeypatch
     draft = client.post(
         "/api/slack/draft", json={"id": f"{repo_id}:a", "assignee_id": None}
     ).json()
-    request = {
-        "id": f"{repo_id}:a",
-        "kind": "post",
-        "text": draft["text"],
-        "assignee_id": draft["assignee"]["id"],
-        "thread_ts": None,
-        "prs": [{"repo": "o/r", "number": 1}],
-    }
+    request = send_json(
+        f"{repo_id}:a",
+        "post",
+        draft["groups"][0]["text"],
+        draft["groups"][0]["assignee"]["id"],
+        None,
+        [{"repo": "o/r", "number": 1}],
+    )
 
     response = client.post("/api/slack/publish", json=request)
 
@@ -380,18 +417,18 @@ def test_publish_marks_a_draft_ready_before_posting_it(draft_rig):
     draft = client.post(
         "/api/slack/draft", json={"id": f"{repo_id}:b", "assignee_id": None}
     ).json()
-    request = {
-        "id": f"{repo_id}:b",
-        "kind": "post",
-        "text": draft["text"],
-        "assignee_id": draft["assignee"]["id"],
-        "thread_ts": None,
-        "prs": [
+    request = send_json(
+        f"{repo_id}:b",
+        "post",
+        draft["groups"][0]["text"],
+        draft["groups"][0]["assignee"]["id"],
+        None,
+        [
             {"repo": pr["repo"], "number": pr["number"]}
-            for pr in draft["prs"]
+            for pr in draft["groups"][0]["prs"]
             if pr["included"]
         ],
-    }
+    )
 
     response = client.post("/api/slack/publish", json=request)
 
@@ -402,14 +439,14 @@ def test_publish_marks_a_draft_ready_before_posting_it(draft_rig):
 
 def test_it_cannot_be_posted_twice(rig):
     _, repo_id, proxy, client = rig
-    body = {
-        "id": f"{repo_id}:a",
-        "kind": "post",
-        "text": "hello https://github.com/o/r/pull/1",
-        "assignee_id": None,
-        "thread_ts": None,
-        "prs": [{"repo": "o/r", "number": 1}],
-    }
+    body = send_json(
+        f"{repo_id}:a",
+        "post",
+        "hello https://github.com/o/r/pull/1",
+        None,
+        None,
+        [{"repo": "o/r", "number": 1}],
+    )
     assert client.post("/api/slack/send", json=body).status_code == 202
     wait_until_posted(client, f"{repo_id}:a")
 
@@ -427,14 +464,14 @@ def test_a_posted_pr_is_reassigned_in_its_thread_before_a_bump_is_due(rig):
     )  # not posted
     client.post(
         "/api/slack/send",
-        json={
-            "id": f"{repo_id}:a",
-            "kind": "post",
-            "text": "hello https://github.com/o/r/pull/1 @alan",
-            "assignee_id": "UA",
-            "thread_ts": None,
-            "prs": [{"repo": "o/r", "number": 1, "assignee_id": "UA"}],
-        },
+        json=send_json(
+            f"{repo_id}:a",
+            "post",
+            "hello https://github.com/o/r/pull/1 @alan",
+            "UA",
+            None,
+            [{"repo": "o/r", "number": 1, "assignee_id": "UA"}],
+        ),
     )
     wait_until_posted(client, f"{repo_id}:a")
     thread = proxy.sent[0]
@@ -443,22 +480,24 @@ def test_a_posted_pr_is_reassigned_in_its_thread_before_a_bump_is_due(rig):
     assert (
         branches(client)["a"]["slack"]["bump_due"] is False
     )  # a bump is not an option yet
-    assert draft["kind"] == "reassign" and draft["assignee"]["name"] != "alan"
+    assert (
+        draft["kind"] == "reassign" and draft["groups"][0]["assignee"]["name"] != "alan"
+    )
     client.post(
         "/api/slack/send",
-        json={
-            "id": f"{repo_id}:a",
-            "kind": "reassign",
-            "text": draft["text"],
-            "assignee_id": draft["assignee"]["id"],
-            "thread_ts": draft["thread_ts"],
-            "prs": [{"repo": "o/r", "number": 1}],
-        },
+        json=send_json(
+            f"{repo_id}:a",
+            "reassign",
+            draft["groups"][0]["text"],
+            draft["groups"][0]["assignee"]["id"],
+            draft["thread_ts"],
+            [{"repo": "o/r", "number": 1}],
+        ),
     )
     slack = wait_until_posted(client, f"{repo_id}:a")
 
     assert slack["last_kind"] == "reassign"
-    assert slack["assignee"] == draft["assignee"]["name"]
+    assert slack["assignee"] == draft["groups"][0]["assignee"]["name"]
     assert (
         proxy.sent[1]["thread_ts"] == draft["thread_ts"] and thread is not proxy.sent[1]
     )
@@ -468,14 +507,14 @@ def test_a_branch_with_nothing_to_post_has_no_draft(rig):
     _, repo_id, _, client = rig
     client.post(
         "/api/slack/send",
-        json={
-            "id": f"{repo_id}:a",
-            "kind": "post",
-            "text": "x https://github.com/o/r/pull/1",
-            "assignee_id": None,
-            "thread_ts": None,
-            "prs": [{"repo": "o/r", "number": 1}],
-        },
+        json=send_json(
+            f"{repo_id}:a",
+            "post",
+            "x https://github.com/o/r/pull/1",
+            None,
+            None,
+            [{"repo": "o/r", "number": 1}],
+        ),
     )
 
     response = client.post(
@@ -491,14 +530,14 @@ def test_a_failed_send_records_nothing_and_says_why_on_the_card(rig):
 
     response = client.post(
         "/api/slack/send",
-        json={
-            "id": f"{repo_id}:a",
-            "kind": "post",
-            "text": "x https://github.com/o/r/pull/1",
-            "assignee_id": None,
-            "thread_ts": None,
-            "prs": [{"repo": "o/r", "number": 1}],
-        },
+        json=send_json(
+            f"{repo_id}:a",
+            "post",
+            "x https://github.com/o/r/pull/1",
+            None,
+            None,
+            [{"repo": "o/r", "number": 1}],
+        ),
     )
 
     assert response.status_code == 202
@@ -516,14 +555,9 @@ def test_unknown_branches_and_prs_are_404(rig):
     bad_id = client.post("/api/slack/draft", json={"id": "x", "assignee_id": None})
     no_pr = client.post(
         "/api/slack/send",
-        json={
-            "id": f"{repo_id}:a",
-            "kind": "post",
-            "text": "x",
-            "assignee_id": None,
-            "thread_ts": None,
-            "prs": [{"repo": "o/r", "number": 99}],
-        },
+        json=send_json(
+            f"{repo_id}:a", "post", "x", None, None, [{"repo": "o/r", "number": 99}]
+        ),
     )
 
     assert (no_branch.status_code, bad_id.status_code, no_pr.status_code) == (
@@ -540,14 +574,7 @@ def test_without_slack_configured_the_endpoints_do_not_exist_to_use(tmp_path):
     draft = client.post("/api/slack/draft", json={"id": "1:a", "assignee_id": None})
     send = client.post(
         "/api/slack/send",
-        json={
-            "id": "1:a",
-            "kind": "post",
-            "text": "x",
-            "assignee_id": None,
-            "thread_ts": None,
-            "prs": [],
-        },
+        json=send_json("1:a", "post", "x", None, None, []),
     )
 
     assert draft.status_code == 404 and send.status_code == 404
@@ -592,14 +619,14 @@ def test_a_post_another_process_records_shows_up_on_the_card_without_a_restart(r
 
 def test_publish_puts_the_pr_on_the_merge_queue(rig):
     _, repo_id, _, client = rig
-    request = {
-        "id": f"{repo_id}:a",
-        "kind": "post",
-        "text": "please review",
-        "assignee_id": "UA",
-        "thread_ts": None,
-        "prs": [{"repo": "o/r", "number": 1}],
-    }
+    request = send_json(
+        f"{repo_id}:a",
+        "post",
+        "please review",
+        "UA",
+        None,
+        [{"repo": "o/r", "number": 1}],
+    )
 
     response = client.post("/api/slack/publish", json=request)
 
@@ -853,18 +880,18 @@ def post_request(client, repo_id: int) -> dict:
     draft = client.post(
         "/api/slack/draft", json={"id": f"{repo_id}:a", "assignee_id": None}
     ).json()
-    return {
-        "id": f"{repo_id}:a",
-        "kind": "post",
-        "text": draft["text"],
-        "assignee_id": draft["assignee"]["id"],
-        "thread_ts": None,
-        "prs": [
+    return send_json(
+        f"{repo_id}:a",
+        "post",
+        draft["groups"][0]["text"],
+        draft["groups"][0]["assignee"]["id"],
+        None,
+        [
             {"repo": pr["repo"], "number": pr["number"]}
-            for pr in draft["prs"]
+            for pr in draft["groups"][0]["prs"]
             if pr["included"]
         ],
-    }
+    )
 
 
 def test_a_draft_published_with_a_slack_post_reads_publishing_while_it_runs(tmp_path):
@@ -904,3 +931,143 @@ def test_a_failed_publish_with_a_slack_post_gives_the_draft_its_publish_step_bac
         "publish",
         "you",
     )
+
+
+def two_repo_app(tmp_path, publisher):
+    """Stack a-b in repo o/r (channel DTEST) and x in repo o/other (channel
+    DOTHER); returns the app, the two repo ids and the proxy."""
+    store = StackStore(default_db_path())
+    ids = []
+    for name, remote, branches_ in (
+        ("r", "o/r", {"a": "main", "b": "a"}),
+        ("other", "o/other", {"x": "main"}),
+    ):
+        path = tmp_path / name
+        path.mkdir()
+        repo_id = store.ensure_repo(
+            RepoIdentity(
+                git_common_dir=path / ".git",
+                path=path,
+                remote_url=f"git@github.com:{remote}.git",
+            )
+        )
+        for branch, parent in branches_.items():
+            store.set_parent(repo_id, branch, parent)
+        ids.append(repo_id)
+    store.close()
+    numbers = {"a": 1, "b": 2, "x": 3}
+
+    async def fetch(branch: str, root: Path) -> PrSnapshot:
+        number = numbers[branch]
+        return PrSnapshot(
+            status(number), facts(number, f"DI-{number}: Change {branch}")
+        )
+
+    proxy = FakeProxy()
+    app = create_app(
+        fetch=fetch,
+        slack_settings=SlackConfig(
+            channel="DTEST",
+            reviewers=(WILL, ALAN),
+            rules=(AssignRule(to="alan"),),
+            repos=(("o/other", SlackConfig(channel="DOTHER", reviewers=(WILL,))),),
+        ),
+        slack_proxy=proxy,  # type: ignore[arg-type]
+        publisher=publisher,
+        tick=0.05,
+    )
+    asyncio.run(app.state.refresher.run_once())
+    return app, ids, proxy
+
+
+def both_channels(ids: list[int], *, texts=("in DTEST", "in DOTHER")) -> dict:
+    return {
+        "id": f"{ids[0]}:a",
+        "kind": "post",
+        "thread_ts": None,
+        "groups": [
+            {
+                "channel": "DTEST",
+                "text": texts[0],
+                "assignee_id": None,
+                "prs": [{"repo": "o/r", "number": 1}, {"repo": "o/r", "number": 2}],
+            },
+            {
+                "channel": "DOTHER",
+                "text": texts[1],
+                "assignee_id": None,
+                "prs": [{"repo": "o/other", "number": 3}],
+            },
+        ],
+    }
+
+
+def test_publishing_several_prs_of_two_repos_posts_once_per_channel(tmp_path):
+    calls: list[tuple[str, int]] = []
+
+    def publisher(repo_root, branch, pr_number, *, is_draft):
+        calls.append((branch, pr_number))
+        return PublishOutcome(True, "")
+
+    app, ids, proxy = two_repo_app(tmp_path, publisher)
+    with TestClient(app) as client:
+        draft = client.post(
+            "/api/slack/draft", json={"id": f"{ids[0]}:a", "assignee_id": None}
+        ).json()
+        response = client.post("/api/slack/publish", json=both_channels(ids))
+        wait_until_posted(client, f"{ids[1]}:x")
+        wait_until_posted(client, f"{ids[0]}:b")
+
+    # the dialog lists every ready PR; only the opening stack is checked
+    assert [
+        (g["channel"]["id"], [p["included"] for p in g["prs"]]) for g in draft["groups"]
+    ] == [
+        ("DTEST", [True, True]),
+        ("DOTHER", [False]),
+    ]
+    assert response.status_code == 202
+    assert sorted(calls) == [("a", 1), ("b", 2), ("x", 3)]
+    assert calls.index(("a", 1)) < calls.index(
+        ("b", 2)
+    )  # a stack publishes bottom first
+    assert sorted((m["channel"], m["text"]) for m in proxy.sent) == [
+        ("DOTHER", "in DOTHER"),
+        ("DTEST", "in DTEST"),
+    ]
+
+
+def test_a_pr_that_fails_to_publish_keeps_its_channels_message_back_and_leaves_the_other(
+    tmp_path,
+):
+    def publisher(repo_root, branch, pr_number, *, is_draft):
+        if branch == "a":
+            return PublishOutcome(False, "compress failed")
+        return PublishOutcome(True, "")
+
+    app, ids, proxy = two_repo_app(tmp_path, publisher)
+    with TestClient(app) as client:
+        response = client.post("/api/slack/publish", json=both_channels(ids))
+        wait_until_posted(client, f"{ids[1]}:x")
+        wait_until_posted(client, f"{ids[0]}:a")
+        wait_until_posted(client, f"{ids[0]}:b")
+        got = branches(client)
+
+    assert response.status_code == 202
+    assert [m["channel"] for m in proxy.sent] == ["DOTHER"]
+    assert "compress failed" in got["a"]["slack"]["notice"]
+    assert "Not published" in got["b"]["slack"]["notice"]
+    assert got["x"]["slack"]["posted"] is True
+    assert got["a"]["slack"]["posted"] is False
+
+
+def test_a_channel_the_config_does_not_list_is_a_409(tmp_path):
+    app, ids, proxy = two_repo_app(tmp_path, FakePublisher([]))
+    body = both_channels(ids)
+    body["groups"][1]["channel"] = "CFORGED"
+    with TestClient(app) as client:
+        send = client.post("/api/slack/send", json=body)
+        publish = client.post("/api/slack/publish", json=body)
+
+    assert send.status_code == publish.status_code == 409
+    assert "CFORGED" in send.json()["detail"]
+    assert proxy.sent == []

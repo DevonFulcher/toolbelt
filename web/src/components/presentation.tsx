@@ -47,7 +47,15 @@ export const WHO_TONE: Record<Who, Tone> = {
   none: "gray",
 };
 
-export function Pill({ tone, title, children }: { tone: Tone; title?: string; children: string }) {
+/** A pill; with an `href` it is a link that opens in a new tab. */
+export function Pill({ tone, title, href, children }: { tone: Tone; title?: string; href?: string | null; children: string }) {
+  if (href) {
+    return (
+      <a className={`pill tone-${tone}`} title={title} href={href} target="_blank" rel="noopener">
+        {children}
+      </a>
+    );
+  }
   return (
     <span className={`pill tone-${tone}`} title={title}>
       {children}

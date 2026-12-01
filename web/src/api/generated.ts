@@ -830,6 +830,7 @@ export interface LoadedStatus {
   merge: MergeValue;
   next: NextActionInfo;
   now: Chip[];
+  open_comment_url: string | null;
   open_comments: number;
   open_comments_bot: number;
   pr: PrState;
@@ -1529,18 +1530,34 @@ export interface SlackPrRef {
   repo: string;
 }
 /**
- * A message waiting for the user to confirm. The text shows a person as
+ * Messages waiting for the user to confirm. The text shows a person as
  * ``@name``; it becomes a real Slack mention when sent.
  */
 export interface SlackDraft {
-  assignee: SlackPerson | null;
-  candidates: SlackPerson[];
-  channel: string;
+  channels: SlackChannel[];
+  groups: SlackDraftGroup[];
   kind: "post" | "bump" | "reassign";
-  prs: SlackDraftPr[];
-  text: string;
   thread_link: string | null;
   thread_ts: string | null;
+}
+/**
+ * A channel a PR can be posted to: its ID and, when the config names it,
+ * its name.
+ */
+export interface SlackChannel {
+  id: string;
+  name: string | null;
+}
+/**
+ * The message for one channel: a post is one message per channel, however
+ * many PRs and stacks it covers.
+ */
+export interface SlackDraftGroup {
+  assignee: SlackPerson | null;
+  candidates: SlackPerson[];
+  channel: SlackChannel;
+  prs: SlackDraftPr[];
+  text: string;
 }
 /**
  * Someone who can be asked to review: Slack display name and user ID.
@@ -1552,10 +1569,13 @@ export interface SlackPerson {
 export interface SlackDraftPr {
   additions: number;
   assignee: SlackPerson | null;
+  branch_id: string;
+  channel: string;
   ci: CiState;
   deletions: number;
   has_conflicts: boolean;
   included: boolean;
+  needs_publish: boolean;
   next: NextActionInfo | null;
   number: number;
   open_comments: number;
@@ -1572,33 +1592,51 @@ export interface SlackDraftPr {
 export interface SlackDraftRequest {
   assignee_id: string | null;
   id: string;
-  prs?: SlackPrRef[] | null;
   reassign?: boolean;
+  selection?: SlackDraftSelection[] | null;
 }
 /**
- * The body of ``POST /api/slack/publish``: publish the PR, and when
- * ``post_in_slack`` post the confirmed message (the other fields) as well.
- * Without a post only ``id`` matters.
+ * One PR of the post the dialog shows, as the user left it.
+ */
+export interface SlackDraftSelection {
+  assignee_id?: string | null;
+  channel?: string | null;
+  included: boolean;
+  number: number;
+  repo: string;
+}
+/**
+ * The body of ``POST /api/slack/publish``: publish the PRs of ``groups``
+ * that are not ready yet, and when ``post_in_slack`` post the confirmed
+ * messages as well. Without a post only ``id`` matters (the one PR of that
+ * branch is published).
  */
 export interface SlackPublishRequest {
-  assignee_id?: string | null;
+  groups?: SlackPostGroup[];
   id: string;
   kind?: "post" | "bump" | "reassign";
   post_in_slack?: boolean;
-  prs?: SlackPrRef[];
-  text?: string;
   thread_ts?: string | null;
 }
 /**
- * The body of ``POST /api/slack/send``: post the confirmed (possibly
- * edited) message and record it.
+ * The confirmed (possibly edited) message for one channel and the PRs it
+ * covers. ``channel`` must be one the config lists (a bump or reassignment:
+ * the one its thread is in).
  */
-export interface SlackSendRequest {
+export interface SlackPostGroup {
   assignee_id: string | null;
-  id: string;
-  kind: "post" | "bump" | "reassign";
+  channel: string;
   prs: SlackPrRef[];
   text: string;
+}
+/**
+ * The body of ``POST /api/slack/send``: post the confirmed (possibly
+ * edited) messages, one per channel, and record them.
+ */
+export interface SlackSendRequest {
+  groups: SlackPostGroup[];
+  id: string;
+  kind: "post" | "bump" | "reassign";
   thread_ts: string | null;
 }
 export interface Snapshot {

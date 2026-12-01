@@ -32,6 +32,7 @@ import { AcknowledgeButton, AcknowledgeComments } from "./AcknowledgeControls";
 import { DecisionsDialog } from "./DecisionsDialog";
 import { RefreshButton } from "./RefreshButton";
 import { RemoveBranchControls } from "./RemoveBranchControls";
+import { ReviewInCritButton } from "./ReviewInCritButton";
 import { SetParentControls } from "./SetParentControls";
 import { SlackDialog } from "./SlackDialog";
 import { Timeline } from "./Timeline";
@@ -206,13 +207,6 @@ export const Card = memo(
       s.view.view === "stacked" && s.view.root !== id ? serializeState({ ...s.view, root: id }) : null,
     );
     const branch = useApp((s) => s.branchesById[id]);
-    // The Review view of this branch's changes against its parent (the trunk,
-    // for a branch directly on it).
-    const view = useApp((s) => s.view);
-    const reviewState: ViewState | null =
-      branch.parent === null
-        ? null
-        : { ...view, view: "review", repo: String(branch.repo_id), base: branch.parent, head: branch.name, file: "" };
     // Stacked view only: this card and what is stacked below it can be rolled
     // up into one line. `rolled` is the roll-up (as JSON, so the selector
     // returns a primitive) while it is.
@@ -346,19 +340,6 @@ export const Card = memo(
                 open in stacked view →
               </a>
             )}{" "}
-            {reviewState !== null && (
-              <a
-                className="stack-open"
-                href={serializeState(reviewState)}
-                title={`Review what ${branch.name} changes against ${reviewState.base}`}
-                onClick={(event) => {
-                  event.preventDefault();
-                  store.getState().setView(reviewState);
-                }}
-              >
-                review changes →
-              </a>
-            )}{" "}
             {focusHref !== null && hasChildren && (
               <a
                 className="stack-open"
@@ -372,8 +353,11 @@ export const Card = memo(
                 focus on this subtree →
               </a>
             )}{" "}
-            {extras?.set_parent && <SetParentControls id={id} name={branch.name} info={extras.set_parent} />}{" "}
-            {extras?.remove && <RemoveBranchControls id={id} name={branch.name} info={extras.remove} />}
+            <div className="branch-actions">
+              <ReviewInCritButton id={id} name={branch.name} />
+              {extras?.set_parent && <SetParentControls id={id} name={branch.name} info={extras.set_parent} />}
+              {extras?.remove && <RemoveBranchControls id={id} name={branch.name} info={extras.remove} />}
+            </div>
           </Slot>
           <Slot id="ancestors" label="Ancestors" state={branch.removed ? "na" : "ok"}>
             {branch.removed ? NO_BRANCH : String(branch.depth)}
@@ -635,6 +619,10 @@ function NextSlot({
         <SlackButton id={id} status={status} posting={slackPosting} publishing />
       ) : status.next.kind === "bump_slack" ? (
         <SlackButton id={id} status={status} posting={slackPosting} />
+      ) : status.next.kind === "address_review" ? (
+        <Pill tone={WHO_TONE[status.next.who]} title={reviewLinkTitle(status)} href={reviewLinkHref(status)}>
+          {status.next.label}
+        </Pill>
       ) : (
         <Pill tone={WHO_TONE[status.next.who]} title={status.next.kind}>
           {status.next.label}
@@ -1028,6 +1016,16 @@ function TimelineSlot({
   );
 }
 
+/** Where the review comments are: the one unresolved thread a person started,
+ * else (several, or none known) the PR. `null` without a PR link. */
+function reviewLinkHref(status: LoadedStatus): string | null {
+  return status.open_comment_url ?? status.pr_url;
+}
+
+function reviewLinkTitle(status: LoadedStatus): string {
+  return status.open_comment_url !== null ? "open the review comment on GitHub" : "open the PR on GitHub";
+}
+
 function LoadedPrSlots({ status }: { status: LoadedStatus }) {
   const { detail } = status;
   const hasPr = status.pr !== "none";
@@ -1084,7 +1082,7 @@ function LoadedPrSlots({ status }: { status: LoadedStatus }) {
           )}
           <Slot id="comments" label="Human comments">
             {humanComments > 0 ? (
-              <Pill tone="amber" title="unresolved human review threads">
+              <Pill tone="amber" title={`unresolved human review threads: ${reviewLinkTitle(status)}`} href={reviewLinkHref(status)}>
                 {`${humanComments} comment${humanComments === 1 ? "" : "s"}`}
               </Pill>
             ) : (

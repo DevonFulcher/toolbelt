@@ -5,6 +5,7 @@ default_config_path``)::
 
     slack:
       channel: C0A0TFP0XC6        # Slack channel ID posts go to; omit to turn Slack off
+      name: team-reviews          # optional: the channel's name, shown beside its ID
       bump_after_hours: 24        # hours a post waits for a look before a bump, weekends not counted
       reviewers:                  # who may be asked: Slack display name and user ID
         - {name: will.james, id: U08129C20GZ}
@@ -17,6 +18,7 @@ default_config_path``)::
       repos:                      # a repo with its own channel and reviewers
         - repo: acme/platform     # owner/name or just the name
           channel: C0CHXJGM82F
+          name: team-platform     # optional, as above
           reviewers:
             - {name: will.james, id: U08129C20GZ}
           assign: []              # as above; optional (without rules, whoever was asked longest ago)
@@ -26,6 +28,11 @@ A PR of a repo listed under ``repos`` is posted to that repo's ``channel`` and
 asks only its ``reviewers``; the top-level ``channel``, ``reviewers``, ``assign``
 and ``default`` apply to every other repo, and ``bump_after_hours`` and
 ``workspace`` to all.
+
+The channels listed (the top-level one and each of ``repos``) are the ones a PR
+can be posted to: the publish dialog lets the user move a PR to any of them, and
+then asks that channel's ``reviewers``. Two entries with the same ``channel``
+share it: the first one's reviewers are offered.
 
 Without ``channel`` toolbelt never reads or posts to Slack and a task's next
 action ignores it. A direct message works as the channel (its ID, ``D...``),
@@ -66,6 +73,8 @@ class SlackConfig:
     default: str | None = None
     workspace: str | None = None
     repos: tuple[tuple[str, SlackConfig], ...] = ()
+    #: The channel's name, shown beside its ID (``None``: only the ID).
+    name: str | None = None
 
     def for_repo(self, repo: str) -> SlackConfig:
         """The settings for a PR of ``repo`` (``owner/name``): the entry of
@@ -74,6 +83,24 @@ class SlackConfig:
             if name.lower() in (repo.lower(), repo.lower().split("/")[-1]):
                 return config
         return self
+
+    def channels(self) -> tuple[SlackConfig, ...]:
+        """The settings of each distinct channel a PR can be posted to: the
+        top-level one first, then those of ``repos`` (the first entry of a
+        channel listed twice)."""
+        found: dict[str, SlackConfig] = {}
+        for config in (self, *(config for _, config in self.repos)):
+            found.setdefault(config.channel, config)
+        return tuple(found.values())
+
+    def for_channel(self, channel: str, repo: str) -> SlackConfig:
+        """The settings for a PR of ``repo`` posted in ``channel``: those of
+        ``repo`` when it posts there anyway, else the first entry for the
+        channel. ``channel`` must be one of ``channels()``."""
+        own = self.for_repo(repo)
+        if own.channel == channel:
+            return own
+        return next(config for config in self.channels() if config.channel == channel)
 
     def permalink(self, channel: str, ts: str) -> str | None:
         """The link to the message at ``ts`` in ``channel`` (``None`` without a
@@ -114,6 +141,7 @@ def slack_config(config_file: Path) -> SlackConfig | None:
             ),
             default=entry.get("default"),
             workspace=section.get("workspace"),
+            name=str(entry["name"]) if entry.get("name") else None,
         )
 
     return replace(

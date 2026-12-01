@@ -34,7 +34,12 @@ from toolbelt.ui import api_models, pr_states, snapshot
 from toolbelt.ui.app import create_app
 from toolbelt.ui.branch_links import agent_link, owning_tracker, task_link
 from toolbelt.ui.merge_pr import MergeOutcome
-from toolbelt.ui.pr_activity import PrFacts, ReviewSubmission, TimelineItem
+from toolbelt.ui.pr_activity import (
+    PrFacts,
+    ReviewComment,
+    ReviewSubmission,
+    TimelineItem,
+)
 from toolbelt.ui.pr_fetch import PrSnapshot
 
 AGENT_LINK = "claude://claude.ai/epitaxy/local_0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
@@ -675,6 +680,40 @@ class TestPrDetail:
         status = snapshot.loaded_status(open_status(), parent=None, facts=None, now=NOW)
 
         assert status.detail is None
+
+    def test_one_unresolved_human_thread_is_linked_and_several_or_none_are_not(self):
+        thread = ReviewComment(
+            kind="thread",
+            author="sam",
+            body="Rename",
+            url="https://github.com/o/r/pull/5#c1",
+        )
+        review = ReviewComment(
+            kind="review",
+            author="sam",
+            body="Looks off",
+            url="https://github.com/o/r/pull/5#r1",
+        )
+
+        def url(comments, **overrides) -> str | None:
+            status = snapshot.loaded_status(
+                open_status(**overrides),
+                parent=None,
+                facts=make_facts(review_comments=tuple(comments)),
+                now=NOW,
+            )
+            return status.open_comment_url
+
+        assert url([review, thread], open_comments=1) == thread.url
+        # A bot's thread is not a person's: the count says there is no human one.
+        assert url([thread], open_comments=1, bot_comments=1) is None
+        assert url([thread, thread], open_comments=2) is None
+        assert url([review], open_comments=0) is None
+        # Facts not loaded: nothing to link to but the PR.
+        no_facts = snapshot.loaded_status(
+            open_status(open_comments=1), parent=None, facts=None, now=NOW
+        )
+        assert no_facts.open_comment_url is None
 
     def test_the_snapshot_status_carries_the_detail(
         self, tmp_path, make_client, fetcher

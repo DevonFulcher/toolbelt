@@ -1,14 +1,16 @@
 """Drafts and sends the Slack messages for PRs: what the card's Post in Slack
 and Bump in Slack buttons do.
 
-``draft`` writes the message toolbelt would post for a branch (a post for the
-branch and the PRs of its stack that are ready and not posted yet, or a bump
-for the PRs of one thread that nobody has looked at) and who to ask. ``send``
-posts the text the user confirmed (possibly edited), through ``SlackProxy``,
-and records it so the PR reads as posted and its post age starts: the posts
-are the source of truth, so nothing reads Slack to find out.
+``draft`` writes the messages toolbelt would post (a post lists every PR that
+is ready to be published or posted, in any repo, checks those of the opening
+branch's stack and writes one message per channel; or a bump for the PRs of one
+thread that nobody has looked at) and who to ask. ``send`` posts the texts the
+user confirmed (possibly edited), one message per channel, through
+``SlackProxy``, and records them so the PRs read as posted and their post age
+starts: the posts are the source of truth, so nothing reads Slack to find out.
 
-The channel is always the configured one. The client never names it.
+A channel is always one the config lists (``SlackConfig.channels``): the client
+may move a PR to another of them, never name any other.
 """
 
 import asyncio
@@ -17,6 +19,7 @@ import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Literal
 
 from toolbelt.git.stack.status import PrState
 from toolbelt.git.stack.store import Parents, SlackPostRow, SlackSessionRow
@@ -49,7 +52,7 @@ class SlackUnknown(Exception):
 
 
 @dataclass(frozen=True)
-class _Pr:
+class SlackPr:
     """A tracked branch's PR, as the message needs it."""
 
     repo_id: int
@@ -60,6 +63,24 @@ class _Pr:
     title: str
     additions: int
     deletions: int
+
+
+@dataclass(frozen=True)
+class _Candidate:
+    """A PR a post can cover, and whether it is ready to be in it."""
+
+    pr: SlackPr
+    #: Its next action is to post it in Slack or to publish it (its card reads
+    #: Publish PR): posting it publishes it first. Not one an agent holds.
+    ready: bool
+
+
+@dataclass(frozen=True)
+class PostMessage:
+    """One confirmed message and the tracked PRs it covers."""
+
+    group: api.SlackPostGroup
+    prs: list[SlackPr]
 
 
 Sender = Callable[..., Awaitable[SentMessage]]
@@ -109,7 +130,7 @@ class SlackService:
 
     # ---- reading what is tracked -------------------------------------------
 
-    def _pr(self, repo_id: int, branch: str) -> _Pr | None:
+    def _pr(self, repo_id: int, branch: str) -> SlackPr | None:
         fetched = self._fetched(repo_id, branch)
         slug = self._slug_of(repo_id)
         if (
@@ -120,7 +141,7 @@ class SlackService:
         ):
             return None
         facts = fetched.facts
-        return _Pr(
+        return SlackPr(
             repo_id=repo_id,
             branch=branch,
             repo=slug,
@@ -131,17 +152,29 @@ class SlackService:
             deletions=facts.deletions,
         )
 
-    def _pr_of(self, ref: api.SlackPrRef) -> _Pr:
+    def _pr_of(self, ref: api.SlackPrRef) -> SlackPr:
         for branch in self._branches():
             pr = self._pr(branch.repo_id, branch.branch)
             if pr is not None and (pr.repo, pr.number) == (ref.repo, ref.number):
                 return pr
         raise SlackUnknown(f"{ref.repo}#{ref.number} is not a tracked PR")
 
-    def _person(self, person_id: str | None, repo: str) -> Person | None:
-        """The reviewer with this id among those of ``repo`` (``owner/name``)."""
-        reviewers = self._config.for_repo(repo).reviewers
-        return next((p for p in reviewers if p.id == person_id), None)
+    def _person(self, person_id: str | None, config: SlackConfig) -> Person | None:
+        """The reviewer with this id among those of ``config``."""
+        return next((p for p in config.reviewers if p.id == person_id), None)
+
+    def _channel_options(self) -> list[api.SlackChannel]:
+        return [
+            api.SlackChannel(id=config.channel, name=config.name)
+            for config in self._config.channels()
+        ]
+
+    def _config_of_channel(self, channel: str, repo: str) -> SlackConfig:
+        """The settings for a PR of ``repo`` posted in ``channel``; refuses a
+        channel the config does not list."""
+        if channel not in {config.channel for config in self._config.channels()}:
+            raise SlackNotApplicable(f"{channel} is not a channel Slack is set up for.")
+        return self._config.for_channel(channel, repo)
 
     # ---- the draft -----------------------------------------------------------
 
@@ -154,120 +187,206 @@ class SlackService:
         repo_id: int,
         branch: str,
         assignee_id: str | None,
-        include: list[api.SlackPrRef] | None = None,
+        selection: list[api.SlackDraftSelection] | None = None,
         reassign: bool = False,
     ) -> api.SlackDraft:
-        """``include`` names the PRs of a post's stack to cover, each with who
-        is asked about it (``None``: the ones that are ready). ``reassign``
-        drafts moving the posted PR to another reviewer."""
+        """``selection`` is every PR a post lists, as the user left it (``None``:
+        check the ready PRs of the branch's stack). ``reassign`` drafts moving
+        the posted PR to another reviewer."""
         if reassign:
             return self._draft_reassign(repo_id, branch, assignee_id)
         kind = self._next_kind(repo_id, branch)
-        if kind == "post_slack":
-            return self._draft_post(repo_id, branch, assignee_id, include)
-        if kind == "publish":
-            return self._draft_publish(repo_id, branch, assignee_id, include)
+        if kind in ("post_slack", "publish"):
+            return self._draft_post(repo_id, branch, assignee_id, selection)
         if kind == "bump_slack":
             return self._draft_bump(repo_id, branch, assignee_id)
         raise SlackNotApplicable(
             "Nothing to post or bump: the branch's next action is not about Slack."
         )
 
+    def _stack_root(self, repo_id: int, branch: str) -> str:
+        parents = self._parents(repo_id)
+        while parents.get(branch) in parents:
+            branch = parents[branch]
+        return branch
+
+    def _candidates(self) -> list[_Candidate]:
+        """Every PR a post can cover, in any repo: those whose next action is
+        to post (or publish) it, and those an agent holds whose task would be
+        to post it. A stack's PRs come bottom first."""
+        repo_ids = list(dict.fromkeys(tracked.repo_id for tracked in self._branches()))
+        found = []
+        for repo_id in repo_ids:
+            parents = self._parents(repo_id)
+            roots = [name for name in parents if parents.get(name) not in parents]
+            for name in (n for root in roots for n in descendants(parents, root)):
+                action = self._next_action(repo_id, name)
+                if action is None or (pr := self._pr(repo_id, name)) is None:
+                    continue
+                if action.kind in ("post_slack", "publish"):
+                    found.append(_Candidate(pr, True))
+                elif _held_post(action):
+                    found.append(_Candidate(pr, False))
+        return found
+
     def _draft_post(
         self,
         repo_id: int,
         branch: str,
         assignee_id: str | None,
-        include: list[api.SlackPrRef] | None,
+        selection: list[api.SlackDraftSelection] | None,
     ) -> api.SlackDraft:
-        parents = self._parents(repo_id)
-        above: list[str] = []
-        current = branch
-        while parents.get(current) in parents:
-            current = parents[current]
-            above.append(current)
-        order = [*reversed(above)]
-        order += descendants(parents, branch)
-        ready: set[str] = set()
-        candidates: list[_Pr] = []
-        for name in order:
-            action = self._next_action(repo_id, name)
-            if action is None or (pr := self._pr(repo_id, name)) is None:
-                continue
-            if action.kind == "post_slack":
-                ready.add(name)
-            elif not _held_post(action):
-                continue
-            candidates.append(pr)
-        return self._compose_post(repo_id, assignee_id, include, candidates, ready)
+        candidates = self._candidates()
+        picked = {(sel.repo, sel.number): sel for sel in selection or []}
+        opener = self._next_kind(repo_id, branch)
+        stack = self._stack_root(repo_id, branch)
 
-    def _draft_publish(
-        self,
-        repo_id: int,
-        branch: str,
-        assignee_id: str | None,
-        include: list[api.SlackPrRef] | None,
-    ) -> api.SlackDraft:
-        action = self._next_action(repo_id, branch)
-        pr = self._pr(repo_id, branch)
-        if action is None or action.kind != "publish" or pr is None:
-            raise SlackNotApplicable("This draft PR is no longer ready to publish.")
-        return self._compose_post(repo_id, assignee_id, include, [pr], {branch})
+        def checked(candidate: _Candidate) -> bool:
+            pr = candidate.pr
+            if selection is not None:
+                sel = picked.get((pr.repo, pr.number))
+                return sel is not None and sel.included
+            if not candidate.ready or pr.repo_id != repo_id:
+                return False
+            if opener == "publish":  # a draft is published on its own
+                return pr.branch == branch
+            return self._stack_root(repo_id, pr.branch) == stack
 
-    def _compose_post(
-        self,
-        repo_id: int,
-        assignee_id: str | None,
-        include: list[api.SlackPrRef] | None,
-        candidates: list[_Pr],
-        ready: set[str],
-    ) -> api.SlackDraft:
-        parents = self._parents(repo_id)
-        if include is None:
-            wanted: dict[tuple[str, int], str | None] = {
-                (pr.repo, pr.number): None for pr in candidates if pr.branch in ready
-            }
-        else:
-            wanted = {(ref.repo, ref.number): ref.assignee_id for ref in include}
-        prs = [pr for pr in candidates if (pr.repo, pr.number) in wanted]
-        if not prs:
+        included = {(c.pr.repo, c.pr.number) for c in candidates if checked(c)}
+        if not included:
             raise SlackNotApplicable("Pick at least one PR to post.")
-        numbers = {pr.branch: pr.number for pr in prs}
+        channel_of: dict[tuple[str, int], str] = {}
+        for candidate in candidates:
+            pr = candidate.pr
+            sel = picked.get((pr.repo, pr.number))
+            channel_of[(pr.repo, pr.number)] = (
+                sel.channel
+                if sel is not None and sel.channel
+                else self._config.for_repo(pr.repo).channel
+            )
+
         history = self._posts()
-        lines = sum(pr.additions + pr.deletions for pr in prs)
-        chosen = self._person(assignee_id, prs[0].repo) or choose_assignee(
-            self._config.for_repo(prs[0].repo),
-            repo=prs[0].repo,
-            lines=lines,
-            history=history,
-        )
-        asked = {
-            key: self._person(person_id, prs[0].repo) or chosen
-            for key, person_id in wanted.items()
-        }
-        text = compose_post(
-            [
-                PostPr(
-                    number=pr.number,
-                    url=pr.url,
-                    title=pr.title,
-                    additions=pr.additions,
-                    deletions=pr.deletions,
-                    assignee=asked[(pr.repo, pr.number)],
-                    parent_number=numbers.get(parents.get(pr.branch, "")),
-                )
-                for pr in prs
+        groups = []
+        for config in self._config.channels():
+            members = [
+                c
+                for c in candidates
+                if channel_of[(c.pr.repo, c.pr.number)] == config.channel
             ]
+            if members:
+                group, history = self._post_group(
+                    config.channel, members, included, picked, assignee_id, history
+                )
+                groups.append(group)
+        for key, channel in channel_of.items():  # a channel the config lacks
+            self._config_of_channel(channel, key[0])
+        return api.SlackDraft(
+            kind="post",
+            groups=groups,
+            channels=self._channel_options(),
+            thread_ts=None,
+            thread_link=None,
         )
-        return self._draft_of(
-            "post",
-            text,
-            chosen,
-            candidates,
-            None,
-            included={(pr.repo, pr.number) for pr in prs},
-            asked=asked,
-            repo=prs[0].repo,
+
+    def _post_group(
+        self,
+        channel: str,
+        members: list[_Candidate],
+        included: set[tuple[str, int]],
+        picked: dict[tuple[str, int], api.SlackDraftSelection],
+        assignee_id: str | None,
+        history: list[SlackPostRow],
+    ) -> tuple[api.SlackDraftGroup, list[SlackPostRow]]:
+        """The message for one channel. One person is asked about a whole stack
+        (the rules choose; a stack asked about after another prefers someone
+        else), unless the user picked who to ask about a PR. Returns the
+        history with who this group asked added, for the next group to avoid."""
+        config_of = {
+            (c.pr.repo, c.pr.number): self._config_of_channel(channel, c.pr.repo)
+            for c in members
+        }
+        stacks: dict[tuple[int, str], list[_Candidate]] = {}
+        for candidate in members:
+            root = self._stack_root(candidate.pr.repo_id, candidate.pr.branch)
+            stacks.setdefault((candidate.pr.repo_id, root), []).append(candidate)
+        stack_person: dict[tuple[int, str], Person | None] = {}
+        for stack, stack_members in stacks.items():
+            covered = [
+                c for c in stack_members if (c.pr.repo, c.pr.number) in included
+            ] or stack_members
+            first = covered[0].pr
+            config = config_of[(first.repo, first.number)]
+            person = self._person(assignee_id, config) or choose_assignee(
+                config,
+                repo=first.repo,
+                lines=sum(c.pr.additions + c.pr.deletions for c in covered),
+                history=history,
+            )
+            stack_person[stack] = person
+            if person is not None:
+                history = [
+                    *history,
+                    SlackPostRow(
+                        channel=channel,
+                        ts="",
+                        thread_ts="",
+                        repo=first.repo,
+                        pr_number=first.number,
+                        kind="post",
+                        posted_at=self._wall_clock(),
+                        assignee_id=person.id,
+                        assignee_name=person.name,
+                    ),
+                ]
+        asked: dict[tuple[str, int], Person | None] = {}
+        for stack, stack_members in stacks.items():
+            for candidate in stack_members:
+                key = (candidate.pr.repo, candidate.pr.number)
+                sel = picked.get(key)
+                asked[key] = (
+                    self._person(sel.assignee_id if sel else None, config_of[key])
+                    or stack_person[stack]
+                )
+        covered_prs = [c.pr for c in members if (c.pr.repo, c.pr.number) in included]
+        numbers = {(pr.repo_id, pr.branch): pr.number for pr in covered_prs}
+        text = ""
+        if covered_prs:
+            text = compose_post(
+                [
+                    PostPr(
+                        number=pr.number,
+                        url=pr.url,
+                        title=pr.title,
+                        additions=pr.additions,
+                        deletions=pr.deletions,
+                        assignee=asked[(pr.repo, pr.number)],
+                        parent_number=numbers.get(
+                            (pr.repo_id, self._parents(pr.repo_id).get(pr.branch, ""))
+                        ),
+                    )
+                    for pr in covered_prs
+                ]
+            )
+        first_config = config_of[(members[0].pr.repo, members[0].pr.number)]
+        return (
+            self._group_of(
+                first_config,
+                text,
+                asked[(covered_prs[0].repo, covered_prs[0].number)]
+                if covered_prs
+                else None,
+                [
+                    self._draft_pr(
+                        c.pr,
+                        (c.pr.repo, c.pr.number) in included,
+                        asked[(c.pr.repo, c.pr.number)],
+                        channel,
+                        c.ready,
+                    )
+                    for c in members
+                ],
+            ),
+            history,
         )
 
     def _draft_bump(
@@ -278,7 +397,7 @@ class SlackService:
         history = self._posts()
         last = _last_post(history, pr)
         assert last is not None
-        self._require_configured_channel(last, pr)
+        config = self._require_configured_channel(last, pr)
         due = self._bump_due_in_thread(last.channel, last.thread_ts, history)
         asked = frozenset(
             row.assignee_name
@@ -287,8 +406,8 @@ class SlackService:
             and row.channel == last.channel
             and row.thread_ts == last.thread_ts
         )
-        chosen = self._person(assignee_id, pr.repo) or choose_assignee(
-            self._config.for_repo(pr.repo),
+        chosen = self._person(assignee_id, config) or choose_assignee(
+            config,
             repo=pr.repo,
             lines=pr.additions + pr.deletions,
             history=history,
@@ -299,15 +418,7 @@ class SlackService:
             [BumpPr(p.repo, p.number, p.url, p.additions, p.deletions) for p in due],
             chosen,
         )
-        return self._draft_of(
-            "bump",
-            text,
-            chosen,
-            due,
-            last.thread_ts,
-            included={(p.repo, p.number) for p in due},
-            repo=pr.repo,
-        )
+        return self._thread_draft("bump", text, chosen, due, last, config)
 
     def _draft_reassign(
         self, repo_id: int, branch: str, assignee_id: str | None
@@ -327,14 +438,14 @@ class SlackService:
             raise SlackNotApplicable(
                 f"{pr.repo}#{pr.number} is not posted in Slack: post it first."
             )
-        self._require_configured_channel(last, pr)
+        config = self._require_configured_channel(last, pr)
         asked = frozenset(
             row.assignee_name
             for row in history
             if (row.repo, row.pr_number) == (pr.repo, pr.number) and row.assignee_name
         )
-        chosen = self._person(assignee_id, pr.repo) or choose_assignee(
-            self._config.for_repo(pr.repo),
+        chosen = self._person(assignee_id, config) or choose_assignee(
+            config,
             repo=pr.repo,
             lines=pr.additions + pr.deletions,
             history=history,
@@ -345,19 +456,11 @@ class SlackService:
             BumpPr(pr.repo, pr.number, pr.url, pr.additions, pr.deletions),
             chosen,
         )
-        return self._draft_of(
-            "reassign",
-            text,
-            chosen,
-            [pr],
-            last.thread_ts,
-            included={(pr.repo, pr.number)},
-            repo=pr.repo,
-        )
+        return self._thread_draft("reassign", text, chosen, [pr], last, config)
 
     def _bump_due_in_thread(
         self, channel: str, thread_ts: str, history: list[SlackPostRow]
-    ) -> list[_Pr]:
+    ) -> list[SlackPr]:
         """The PRs whose latest post is in this thread and whose bump is due."""
         now = self._wall_clock()
         due = []
@@ -378,47 +481,58 @@ class SlackService:
                 due.append(pr)
         return due
 
-    def _draft_of(
+    def _thread_draft(
         self,
-        kind: str,
+        kind: Literal["bump", "reassign"],
         text: str,
         chosen: Person | None,
-        prs: list[_Pr],
-        thread_ts: str | None,
-        *,
-        included: set[tuple[str, int]],
-        asked: dict[tuple[str, int], Person | None] | None = None,
-        repo: str,
+        prs: list[SlackPr],
+        last: SlackPostRow,
+        config: SlackConfig,
     ) -> api.SlackDraft:
-        """``prs`` is every PR the dialog lists, ``included`` the ones the text
-        is about and ``asked`` who each of them asks about (else ``chosen``);
-        ``repo`` (``owner/name``) picks the channel and reviewers."""
-        asked = asked or {}
-        config = self._config.for_repo(repo)
+        """A reply in the thread of ``last``: one message, in its channel."""
         return api.SlackDraft(
-            kind=kind,  # type: ignore[arg-type]
-            channel=config.channel,
+            kind=kind,
+            groups=[
+                self._group_of(
+                    config,
+                    text,
+                    chosen,
+                    [
+                        self._draft_pr(pr, True, chosen, last.channel, False)
+                        for pr in prs
+                    ],
+                )
+            ],
+            channels=self._channel_options(),
+            thread_ts=last.thread_ts,
+            thread_link=config.permalink(last.channel, last.thread_ts),
+        )
+
+    def _group_of(
+        self,
+        config: SlackConfig,
+        text: str,
+        chosen: Person | None,
+        prs: list[api.SlackDraftPr],
+    ) -> api.SlackDraftGroup:
+        return api.SlackDraftGroup(
+            channel=api.SlackChannel(id=config.channel, name=config.name),
             text=text,
             assignee=_person_model(chosen),
             candidates=[
                 api.SlackPerson(id=p.id, name=p.name) for p in config.reviewers
             ],
-            prs=[
-                self._draft_pr(
-                    pr,
-                    (pr.repo, pr.number) in included,
-                    asked.get((pr.repo, pr.number), chosen),
-                )
-                for pr in prs
-            ],
-            thread_ts=thread_ts,
-            thread_link=(
-                config.permalink(config.channel, thread_ts) if thread_ts else None
-            ),
+            prs=prs,
         )
 
     def _draft_pr(
-        self, pr: _Pr, included: bool, asked: Person | None
+        self,
+        pr: SlackPr,
+        included: bool,
+        asked: Person | None,
+        channel: str,
+        needs_publish: bool,
     ) -> api.SlackDraftPr:
         fetched = self._fetched(pr.repo_id, pr.branch)
         assert fetched is not None and fetched.status is not None
@@ -430,6 +544,8 @@ class SlackService:
             title=pr.title,
             additions=pr.additions,
             deletions=pr.deletions,
+            branch_id=f"{pr.repo_id}:{pr.branch}",
+            channel=channel,
             assignee=_person_model(asked),
             included=included,
             pr=status.pr,
@@ -438,18 +554,21 @@ class SlackService:
             open_comments=status.open_comments,
             has_conflicts=status.has_conflicts,
             next=self._next_action(pr.repo_id, pr.branch),
+            needs_publish=needs_publish,
         )
 
-    def _require_configured_channel(self, last: SlackPostRow, pr: _Pr) -> None:
-        """A bump replies in the thread of the last post, which must be in the
-        configured channel: a thread elsewhere (an imported post in another
-        channel) is never replied to."""
-        channel = self._config.for_repo(pr.repo).channel
-        if last.channel != channel:
+    def _require_configured_channel(
+        self, last: SlackPostRow, pr: SlackPr
+    ) -> SlackConfig:
+        """A bump replies in the thread of the last post, which must be in a
+        channel the config lists: a thread elsewhere (an imported post in
+        another channel) is never replied to. Returns that channel's settings."""
+        if last.channel not in {config.channel for config in self._config.channels()}:
             raise SlackNotApplicable(
                 f"{pr.repo}#{pr.number} was last posted in {last.channel}, not in "
-                f"the configured channel {channel}."
+                "a channel Slack is set up for."
             )
+        return self._config.for_channel(last.channel, pr.repo)
 
     def _record(self, session_id: str | None, purpose: str, cost_usd: float) -> None:
         """Records what a session cost under its id (a session with no id stays
@@ -462,21 +581,37 @@ class SlackService:
     # ---- sending ---------------------------------------------------------------
 
     async def send(self, request: api.SlackSendRequest) -> api.SlackAccepted:
-        """Checks the message can go, then posts it in the background: the
-        Slack session takes tens of seconds, so this returns at once and the
-        PRs read ``posting`` (see ``SlackTracker``) until it is done. Raises
-        when it cannot go (already posted or being posted, not that thread)."""
-        prs = self.validate_send(request)
-        self._begin_posting(prs)
-        return self._accept(request, prs)
+        """Checks the messages can go, then posts them in the background (one
+        post per channel): the Slack session takes tens of seconds, so this
+        returns at once and the PRs read ``posting`` (see ``SlackTracker``)
+        until it is done. Raises when they cannot go (already posted or being
+        posted, not that thread, not a channel the config lists)."""
+        groups = self.validate_send(request)
+        self._begin_posting([pr for group in groups for pr in group.prs])
+        for group in groups:
+            self._start_post(request, group)
+        return _accepted(request)
 
-    def begin_publish(self, request: api.SlackSendRequest) -> list[_Pr]:
+    def needs_publish(self, pr: SlackPr) -> bool:
+        """Whether posting the PR publishes it first: its next action is to post
+        or publish it. Refuses one that is neither that nor held by an agent
+        that would do so (it changed since it was drafted)."""
+        action = self._next_action(pr.repo_id, pr.branch)
+        if action is not None and action.kind in ("post_slack", "publish"):
+            return True
+        if action is not None and _held_post(action):
+            return False
+        raise SlackNotApplicable(
+            f"{pr.repo}#{pr.number} is no longer ready to publish."
+        )
+
+    def begin_publish(self, request: api.SlackSendRequest) -> list[PostMessage]:
         """Reserve the selected PRs while compression and GitHub run."""
-        prs = self.validate_send(request)
-        self._begin_posting(prs)
-        return prs
+        groups = self.validate_send(request)
+        self._begin_posting([pr for group in groups for pr in group.prs])
+        return groups
 
-    def begin_publish_without_post(self, repo_id: int, branch: str) -> _Pr:
+    def begin_publish_without_post(self, repo_id: int, branch: str) -> SlackPr:
         """Reserve the PR for a publish that posts nothing, and remember that
         Slack does not apply to it (so its card has no Post or Bump step, not
         even for the moment between the publish and its next lookup). Raises
@@ -499,7 +634,7 @@ class SlackService:
         return pr
 
     def end_publish_without_post(
-        self, pr: _Pr, *, failed: bool, notice: str | None
+        self, pr: SlackPr, *, failed: bool, notice: str | None
     ) -> None:
         """The publish is over; ``notice`` shows on the card. A failed one gives
         the PR its Slack step back (it was not published)."""
@@ -509,7 +644,7 @@ class SlackService:
         self._tracker.end_publishing([(pr.repo, pr.number)], notice)
         self._changed({(pr.repo_id, pr.branch)})
 
-    def fail_publish(self, prs: list[_Pr], notice: str) -> None:
+    def fail_publish(self, prs: list[SlackPr], notice: str) -> None:
         """Release a publish reservation and show its failure on the cards."""
         keys = [(pr.repo, pr.number) for pr in prs]
         branches = {(pr.repo_id, pr.branch) for pr in prs}
@@ -519,58 +654,84 @@ class SlackService:
     def send_published(
         self,
         request: api.SlackSendRequest,
-        prs: list[_Pr],
+        group: PostMessage,
         *,
-        publish_notice: str | None = None,
-    ) -> api.SlackAccepted:
-        """Start Slack posting after the publish reservation did its preparation."""
-        return self._accept(request, prs, notice=publish_notice)
+        publish_notices: dict[tuple[str, int], str] | None = None,
+    ) -> None:
+        """Start Slack posting of one message after the publish reservation did
+        its preparation. ``publish_notices`` is what the publish had to say about
+        each PR; it shows on that PR's card beside what the post has to say."""
+        self._start_post(request, group, notices=publish_notices or {})
 
-    def _begin_posting(self, prs: list[_Pr]) -> None:
+    def _begin_posting(self, prs: list[SlackPr]) -> None:
         keys = [(pr.repo, pr.number) for pr in prs]
         branches = {(pr.repo_id, pr.branch) for pr in prs}
         self._tracker.begin_posting(keys)
         self._changed(branches)
 
-    def _accept(
+    def _start_post(
         self,
         request: api.SlackSendRequest,
-        prs: list[_Pr],
+        group: PostMessage,
         *,
-        notice: str | None = None,
-    ) -> api.SlackAccepted:
-        task = asyncio.create_task(self._post(request, prs, notice=notice))
+        notices: dict[tuple[str, int], str] | None = None,
+    ) -> None:
+        task = asyncio.create_task(
+            self._post(request.kind, request.thread_ts, group, notices or {})
+        )
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
-        return api.SlackAccepted(prs=request.prs)
 
-    def validate_send(self, request: api.SlackSendRequest) -> list[_Pr]:
-        """Check a post before any publish preparation rewrites the branch."""
-        prs = [self._pr_of(ref) for ref in request.prs]
-        if not prs:
+    def validate_send(self, request: api.SlackSendRequest) -> list[PostMessage]:
+        """Check the posts before any publish preparation rewrites a branch."""
+        if not request.groups:
             raise SlackNotApplicable("The message names no PR.")
+        if request.kind != "post" and len(request.groups) != 1:
+            raise SlackNotApplicable("A bump or reassignment is one message.")
+        channels = {config.channel for config in self._config.channels()}
         history = self._posts()
-        for pr in prs:
-            last = _last_post(history, pr)
-            if self._tracker.is_posting(pr.repo, pr.number):
+        groups = []
+        seen: set[tuple[str, int]] = set()
+        for message in request.groups:
+            prs = [self._pr_of(ref) for ref in message.prs]
+            if not prs:
+                raise SlackNotApplicable("The message names no PR.")
+            if message.channel not in channels:
                 raise SlackNotApplicable(
-                    f"{pr.repo}#{pr.number} is already being posted in Slack."
+                    f"{message.channel} is not a channel Slack is set up for."
                 )
-            if request.kind == "post" and last is not None:
-                raise SlackNotApplicable(
-                    f"{pr.repo}#{pr.number} is already posted in Slack."
-                )
-            if request.kind != "post" and (
-                last is None or last.thread_ts != request.thread_ts
-            ):
-                raise SlackNotApplicable(
-                    f"{pr.repo}#{pr.number} was not posted in that thread."
-                )
-            if request.kind != "post" and last is not None:
-                self._require_configured_channel(last, pr)
-        if request.kind == "reassign" and len(prs) != 1:
-            raise SlackNotApplicable("A reassignment is about one PR.")
-        return prs
+            for pr in prs:
+                if (pr.repo, pr.number) in seen:
+                    raise SlackNotApplicable(
+                        f"{pr.repo}#{pr.number} is in more than one message."
+                    )
+                seen.add((pr.repo, pr.number))
+                last = _last_post(history, pr)
+                if self._tracker.is_posting(pr.repo, pr.number):
+                    raise SlackNotApplicable(
+                        f"{pr.repo}#{pr.number} is already being posted in Slack."
+                    )
+                if request.kind == "post" and last is not None:
+                    raise SlackNotApplicable(
+                        f"{pr.repo}#{pr.number} is already posted in Slack."
+                    )
+                if request.kind != "post" and (
+                    last is None or last.thread_ts != request.thread_ts
+                ):
+                    raise SlackNotApplicable(
+                        f"{pr.repo}#{pr.number} was not posted in that thread."
+                    )
+                if request.kind != "post" and last is not None:
+                    self._require_configured_channel(last, pr)
+                    if last.channel != message.channel:
+                        raise SlackNotApplicable(
+                            f"{pr.repo}#{pr.number} was posted in {last.channel}, "
+                            f"not in {message.channel}."
+                        )
+            if request.kind == "reassign" and len(prs) != 1:
+                raise SlackNotApplicable("A reassignment is about one PR.")
+            groups.append(PostMessage(message, prs))
+        return groups
 
     async def idle(self) -> None:
         """Returns when no post is in flight."""
@@ -579,63 +740,79 @@ class SlackService:
 
     async def _post(
         self,
-        request: api.SlackSendRequest,
-        prs: list[_Pr],
-        *,
-        notice: str | None = None,
+        kind: str,
+        thread_ts: str | None,
+        group: PostMessage,
+        notices: dict[tuple[str, int], str],
     ) -> None:
-        keys = [(pr.repo, pr.number) for pr in prs]
-        branches = {(pr.repo_id, pr.branch) for pr in prs}
+        branches = {(pr.repo_id, pr.branch) for pr in group.prs}
+        slack_notice: str | None = None
         try:
-            slack_notice = await self._post_and_record(request, prs)
-            notice = _join_notices(notice, slack_notice)
+            slack_notice = await self._post_and_record(kind, thread_ts, group)
         except Exception as error:  # a failed post says why, and records nothing
             LOGGER.exception("posting in Slack failed")
-            notice = _join_notices(notice, f"Posting in Slack failed: {error}")
+            slack_notice = f"Posting in Slack failed: {error}"
         finally:
-            self._tracker.end_posting(keys, notice)
+            for pr in group.prs:
+                key = (pr.repo, pr.number)
+                self._tracker.end_posting(
+                    [key], _join_notices(notices.get(key), slack_notice)
+                )
             self._changed(branches)
 
     async def _post_and_record(
-        self, request: api.SlackSendRequest, prs: list[_Pr]
+        self, kind: str, thread_ts: str | None, group: PostMessage
     ) -> str | None:
         """Posts and records it; returns what Slack's copy lacked, if anything."""
-        config = self._config.for_repo(prs[0].repo)
-        mentions = {p.name: p.id for p in config.reviewers}
-        text = to_slack(request.text, mentions)
+        message = group.group
+        configs = {
+            (pr.repo, pr.number): self._config.for_channel(message.channel, pr.repo)
+            for pr in group.prs
+        }
+        mentions = {
+            p.name: p.id for config in configs.values() for p in config.reviewers
+        }
+        text = to_slack(message.text, mentions)
         sent = await self._send(
-            channel=config.channel,
+            channel=message.channel,
             text=text,
-            thread_ts=request.thread_ts if request.kind != "post" else None,
+            thread_ts=thread_ts if kind != "post" else None,
         )
-        self._record(sent.session_id, request.kind, sent.cost_usd)
-        asked = {(ref.repo, ref.number): ref.assignee_id for ref in request.prs}
+        self._record(sent.session_id, kind, sent.cost_usd)
+        asked = {(ref.repo, ref.number): ref.assignee_id for ref in message.prs}
 
-        def person_for(pr: _Pr) -> Person | None:
+        def person_for(pr: SlackPr) -> Person | None:
             """Who was asked about this PR: its own assignee, else the message's."""
             return self._person(
-                asked.get((pr.repo, pr.number)) or request.assignee_id, pr.repo
+                asked.get((pr.repo, pr.number)) or message.assignee_id,
+                configs[(pr.repo, pr.number)],
             )
 
         self._save(
             [
                 SlackPostRow(
-                    channel=config.channel,
+                    channel=message.channel,
                     ts=sent.ts,
                     thread_ts=sent.thread_ts,
                     repo=pr.repo,
                     pr_number=pr.number,
-                    kind=request.kind,
+                    kind=kind,
                     posted_at=self._wall_clock(),
                     assignee_id=asked_of.id if asked_of else None,
                     assignee_name=asked_of.name if asked_of else None,
                 )
-                for pr in prs
+                for pr in group.prs
                 for asked_of in [person_for(pr)]
             ]
         )
         self._tracker.reload()
         return _verify(text, sent)
+
+
+def _accepted(request: api.SlackSendRequest) -> api.SlackAccepted:
+    return api.SlackAccepted(
+        prs=[ref for message in request.groups for ref in message.prs]
+    )
 
 
 def _held_post(action: api.NextActionInfo) -> bool:
@@ -648,7 +825,7 @@ def _held_post(action: api.NextActionInfo) -> bool:
     )
 
 
-def _last_post(history: list[SlackPostRow], pr: _Pr) -> SlackPostRow | None:
+def _last_post(history: list[SlackPostRow], pr: SlackPr) -> SlackPostRow | None:
     rows = [r for r in history if (r.repo, r.pr_number) == (pr.repo, pr.number)]
     return max(rows, key=lambda r: r.posted_at) if rows else None
 

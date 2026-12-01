@@ -16,7 +16,7 @@ import type {
   Snapshot,
   SlackDraft,
   SlackPublishRequest,
-  SlackPrRef,
+  SlackDraftSelection,
   SlackSendRequest,
   SlackAccepted,
   ReviewChangedFile,
@@ -183,19 +183,20 @@ async function postJson<T>(path: string, body: unknown, fetchImpl: typeof fetch)
   return (await response.json()) as T;
 }
 
-/** The Slack message toolbelt would post (or bump) for the branch's PR. `prs` names
- * the PRs of a post's stack to cover, each with who is asked about it (omitted: the
- * PRs that are ready; the draft lists the others, unchecked). `reassign` drafts
- * asking someone else to review the PR, in the thread it was posted in. */
+/** The Slack messages toolbelt would post (or bump) for the branch's PR. `selection` is
+ * every PR a post lists as the user left it (checked or not, which channel, who is asked
+ * about it); omitted, the PRs of the branch's stack that are ready are checked and the
+ * draft lists the others, unchecked. `reassign` drafts asking someone else to review the
+ * PR, in the thread it was posted in. */
 export function fetchSlackDraft(
   id: string,
-  options: { assigneeId?: string | null; prs?: SlackPrRef[]; reassign?: boolean } = {},
+  options: { assigneeId?: string | null; selection?: SlackDraftSelection[]; reassign?: boolean } = {},
   fetchImpl: typeof fetch = fetch,
 ): Promise<SlackDraft> {
   const body = {
     id,
     assignee_id: options.assigneeId ?? null,
-    ...(options.prs === undefined ? {} : { prs: options.prs }),
+    ...(options.selection === undefined ? {} : { selection: options.selection }),
     ...(options.reassign ? { reassign: true } : {}),
   };
   return postJson<SlackDraft>("/api/slack/draft", body, fetchImpl);
@@ -281,6 +282,13 @@ export async function unqueueMerge(id: string, fetchImpl: typeof fetch = fetch):
  * queue `notice`), and rejects with the server's reason when it is not ready. */
 export async function mergeBranch(id: string, fetchImpl: typeof fetch = fetch): Promise<void> {
   await postJson<unknown>("/api/merge", { id }, fetchImpl);
+}
+
+/** Open the branch's changes against its parent in crit. This resolves once crit
+ * has started (it opens the review in the browser), and rejects with the server's
+ * reason when it cannot (no parent, crit not installed). */
+export async function reviewInCrit(id: string, fetchImpl: typeof fetch = fetch): Promise<void> {
+  await postJson<unknown>("/api/review-in-crit", { id }, fetchImpl);
 }
 
 /** Repoint the branch's stack parent (`toolbelt git set-parent`). It runs in the

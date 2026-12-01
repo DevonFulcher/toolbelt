@@ -322,6 +322,19 @@ def loaded_status(
         merge = "conflicts" if status.has_conflicts else "clean"
     open_comments = status.open_comments if has_pr else 0
     open_comments_bot = status.bot_comments if has_pr else 0
+    open_threads = [
+        comment
+        for comment in (facts.review_comments if facts is not None else ())
+        if comment.kind == "thread"
+    ]
+    open_comment_url = (
+        open_threads[0].url
+        if has_pr
+        and status.pr in (PrState.OPEN, PrState.DRAFT)
+        and open_comments - open_comments_bot == 1
+        and len(open_threads) == 1
+        else None
+    )
     unacknowledged = (
         facts.review_comments
         if facts is not None
@@ -361,6 +374,7 @@ def loaded_status(
             "merge": merge,
             "open_comments": open_comments,
             "open_comments_bot": open_comments_bot,
+            "open_comment_url": open_comment_url,
             "next": {
                 "label": action.label,
                 "who": action.who,

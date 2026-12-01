@@ -201,3 +201,48 @@ slack:
         "ws",
     )
     assert config.channel == "C1"
+
+
+def test_channels_are_the_top_level_one_and_those_of_the_repos_with_their_names(
+    tmp_path: Path,
+):
+    file = tmp_path / "config.yaml"
+    file.write_text(
+        """
+slack:
+  channel: C1
+  name: reviews
+  reviewers:
+    - {name: will, id: U1}
+  repos:
+    - repo: acme/platform
+      channel: C2
+      name: platform
+      reviewers:
+        - {name: ana, id: U2}
+    - repo: acme/other
+      channel: C2
+      reviewers:
+        - {name: bob, id: U3}
+    - repo: acme/third
+      channel: C1
+"""
+    )
+    config = slack_config(file)
+    assert config is not None
+
+    assert [(c.channel, c.name) for c in config.channels()] == [
+        ("C1", "reviews"),
+        ("C2", "platform"),
+    ]
+    # a repo posting to its own channel keeps its own reviewers; another repo
+    # moved there gets the first entry of that channel
+    assert [p.name for p in config.for_channel("C2", "acme/platform").reviewers] == [
+        "ana"
+    ]
+    assert [p.name for p in config.for_channel("C2", "acme/unlisted").reviewers] == [
+        "ana"
+    ]
+    assert [p.name for p in config.for_channel("C1", "acme/platform").reviewers] == [
+        "will"
+    ]

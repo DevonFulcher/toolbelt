@@ -86,10 +86,12 @@ class Rig:
         self.changed: list[set] = []
         self.read_back: str | None = "OK"
         self.skipped: set[tuple[str, int]] = set()
+        #: Branches of a second repo (id 2, ``o/other``): none until a test adds some.
+        self.other_parents: dict[str, str] = {}
         self.tracker = SlackTracker(
             posts=lambda: list(self.rows),
             skipped=lambda: set(self.skipped),
-            slug_of=lambda repo_id: "o/r",
+            slug_of=lambda repo_id: "o/r" if repo_id == 1 else "o/other",
             bump_after=timedelta(hours=24),
         )
         self.service = SlackService(
@@ -97,11 +99,14 @@ class Rig:
             tracker=self.tracker,
             send_message=self.send_message,
             branches=lambda: [
-                TrackedBranch(1, name, Path("/r")) for name in self.parents
+                *(TrackedBranch(1, name, Path("/r")) for name in self.parents),
+                *(TrackedBranch(2, name, Path("/o")) for name in self.other_parents),
             ],
             fetched=lambda repo_id, name: self.looked_up.get(name),
-            parents=lambda repo_id: self.parents,
-            slug_of=lambda repo_id: "o/r",
+            parents=lambda repo_id: (
+                self.parents if repo_id == 1 else self.other_parents
+            ),
+            slug_of=lambda repo_id: "o/r" if repo_id == 1 else "o/other",
             next_action=self.next_action,
             posts=lambda: list(self.rows),
             save=self.rows.extend,
@@ -156,20 +161,38 @@ class Rig:
         self.tracker.reload()
 
 
-def request(kind="post", text=None, numbers=(1,), **overrides) -> api.SlackSendRequest:
+def request(
+    kind="post",
+    text=None,
+    numbers=(1,),
+    *,
+    channel="DTEST",
+    assignee_id="UA",
+    thread_ts=None,
+) -> api.SlackSendRequest:
     if text is None:
         links = " ".join(f"https://github.com/o/r/pull/{n}" for n in numbers)
         text = f"hello @alan {links}".strip()
-    base = {
-        "id": "1:a",
-        "kind": kind,
-        "text": text,
-        "assignee_id": "UA",
-        "thread_ts": None,
-        "prs": [api.SlackPrRef(repo="o/r", number=n) for n in numbers],
-    }
-    base.update(overrides)
-    return api.SlackSendRequest(**base)  # type: ignore[arg-type]
+    return api.SlackSendRequest(
+        id="1:a",
+        kind=kind,  # type: ignore[arg-type]
+        thread_ts=thread_ts,
+        groups=[
+            api.SlackPostGroup(
+                channel=channel,
+                text=text,
+                assignee_id=assignee_id,
+                prs=[api.SlackPrRef(repo="o/r", number=n) for n in numbers],
+            )
+        ],
+    )
+
+
+def selected(number: int, **fields) -> api.SlackDraftSelection:
+    """A PR of the draft's dialog, checked (``included=False`` to uncheck)."""
+    return api.SlackDraftSelection(
+        repo="o/r", number=number, **{"included": True, **fields}
+    )
 
 
 def post(rig: Rig, send_request: api.SlackSendRequest) -> api.SlackAccepted:
@@ -203,15 +226,20 @@ def test_a_post_covers_the_branch_and_its_stack_bottom_first_with_one_assignee()
 
     draft = rig.service.draft(1, "b", None)  # asked from the top of the stack
 
-    assert draft.kind == "post" and draft.channel == "DTEST"
-    assert [pr.number for pr in draft.prs] == [1, 2]  # not the separate branch c
-    assert draft.assignee == api.SlackPerson(id="UA", name="alan")
-    assert draft.text.splitlines()[0:2] == [
+    assert draft.kind == "post" and draft.groups[0].channel.id == "DTEST"
+    # the separate branch c is listed too, unchecked
+    assert [(pr.number, pr.included) for pr in draft.groups[0].prs] == [
+        (1, True),
+        (2, True),
+        (3, False),
+    ]
+    assert draft.groups[0].assignee == api.SlackPerson(id="UA", name="alan")
+    assert draft.groups[0].text.splitlines()[0:2] == [
         "- [Bottom](https://github.com/o/r/pull/1) @alan `+100/-10`",
         "  - [Top](https://github.com/o/r/pull/2) @alan `+50/-5`",
     ]
     assert draft.thread_ts is None
-    assert [c.name for c in draft.candidates] == ["will", "alan", "dan"]
+    assert [c.name for c in draft.groups[0].candidates] == ["will", "alan", "dan"]
 
 
 def test_a_publish_draft_contains_only_the_selected_draft_pr():
@@ -222,7 +250,11 @@ def test_a_publish_draft_contains_only_the_selected_draft_pr():
     draft = rig.service.draft(1, "b", None)
 
     assert draft.kind == "post"
-    assert [(pr.number, pr.pr, pr.included) for pr in draft.prs] == [(2, "draft", True)]
+    assert [(pr.number, pr.pr, pr.included) for pr in draft.groups[0].prs] == [
+        (1, "open", False),
+        (2, "draft", True),
+        (3, "open", False),
+    ]
 
 
 def test_a_stack_member_an_agent_holds_is_listed_unchecked_and_left_out_of_the_text():
@@ -231,9 +263,13 @@ def test_a_stack_member_an_agent_holds_is_listed_unchecked_and_left_out_of_the_t
 
     draft = rig.service.draft(1, "b", None)
 
-    assert [(pr.number, pr.included) for pr in draft.prs] == [(1, False), (2, True)]
-    assert "Bottom" not in draft.text and "Top" in draft.text
-    held = draft.prs[0]
+    assert [(pr.number, pr.included) for pr in draft.groups[0].prs] == [
+        (1, False),
+        (2, True),
+        (3, False),
+    ]
+    assert "Bottom" not in draft.groups[0].text and "Top" in draft.groups[0].text
+    held = draft.groups[0].prs[0]
     assert held.next is not None
     assert (held.next.label, held.next.would_be.label) == (  # type: ignore[union-attr]
         "With an agent",
@@ -248,7 +284,7 @@ def test_a_held_member_is_not_listed_when_it_would_do_something_else():
 
     draft = rig.service.draft(1, "b", None)
 
-    assert [pr.number for pr in draft.prs] == [2]
+    assert [pr.number for pr in draft.groups[0].prs] == [2, 3]
 
 
 def test_each_listed_pr_says_where_it_stands():
@@ -268,7 +304,7 @@ def test_each_listed_pr_says_where_it_stands():
         facts=rig.looked_up["a"].facts,
     )
 
-    bottom = rig.service.draft(1, "b", None).prs[0]
+    bottom = rig.service.draft(1, "b", None).groups[0].prs[0]
 
     assert (bottom.pr, bottom.ci, bottom.review) == (
         PrState.OPEN,
@@ -286,11 +322,15 @@ def test_a_post_covers_the_prs_asked_for_including_one_an_agent_holds():
         1,
         "b",
         None,
-        [api.SlackPrRef(repo="o/r", number=1), api.SlackPrRef(repo="o/r", number=2)],
+        [selected(1), selected(2)],
     )
 
-    assert [(pr.number, pr.included) for pr in draft.prs] == [(1, True), (2, True)]
-    assert draft.text.splitlines()[0:2] == [
+    assert [(pr.number, pr.included) for pr in draft.groups[0].prs] == [
+        (1, True),
+        (2, True),
+        (3, False),
+    ]
+    assert draft.groups[0].text.splitlines()[0:2] == [
         "- [Bottom](https://github.com/o/r/pull/1) @alan `+100/-10`",
         "  - [Top](https://github.com/o/r/pull/2) @alan `+50/-5`",
     ]
@@ -299,10 +339,16 @@ def test_a_post_covers_the_prs_asked_for_including_one_an_agent_holds():
 def test_unchecking_a_pr_leaves_it_listed_but_out_of_the_text():
     rig = Rig()
 
-    draft = rig.service.draft(1, "b", None, [api.SlackPrRef(repo="o/r", number=2)])
+    draft = rig.service.draft(1, "b", None, [selected(2)])
 
-    assert [(pr.number, pr.included) for pr in draft.prs] == [(1, False), (2, True)]
-    assert draft.text.splitlines()[0].startswith("- [Top]")  # no parent: top level
+    assert [(pr.number, pr.included) for pr in draft.groups[0].prs] == [
+        (1, False),
+        (2, True),
+        (3, False),
+    ]
+    assert (
+        draft.groups[0].text.splitlines()[0].startswith("- [Top]")
+    )  # no parent: top level
 
 
 def test_the_person_asked_about_each_pr_of_a_redraft_is_kept():
@@ -312,15 +358,12 @@ def test_the_person_asked_about_each_pr_of_a_redraft_is_kept():
         1,
         "b",
         None,
-        [
-            api.SlackPrRef(repo="o/r", number=1, assignee_id="UW"),
-            api.SlackPrRef(repo="o/r", number=2, assignee_id="UD"),
-        ],
+        [selected(1, assignee_id="UW"), selected(2, assignee_id="UD")],
     )
 
-    assert [pr.assignee.name for pr in draft.prs] == ["will", "dan"]  # type: ignore[union-attr]
-    assert "@will" in draft.text.splitlines()[0]
-    assert "@dan" in draft.text.splitlines()[1]
+    assert [pr.assignee.name for pr in draft.groups[0].prs[:2]] == ["will", "dan"]  # type: ignore[union-attr]
+    assert "@will" in draft.groups[0].text.splitlines()[0]
+    assert "@dan" in draft.groups[0].text.splitlines()[1]
 
 
 def test_a_post_of_no_pr_is_refused():
@@ -336,9 +379,12 @@ def test_a_post_leaves_out_stack_members_that_are_not_ready():
 
     draft = rig.service.draft(1, "b", None)
 
-    assert [pr.number for pr in draft.prs] == [2]
-    assert draft.text.splitlines()[0].startswith(
-        "- [Top]"
+    assert [(pr.number, pr.included) for pr in draft.groups[0].prs] == [
+        (2, True),
+        (3, False),
+    ]
+    assert (
+        draft.groups[0].text.splitlines()[0].startswith("- [Top]")
     )  # no parent in the post: top level
 
 
@@ -347,8 +393,8 @@ def test_the_assignee_can_be_chosen_instead_of_the_rules():
 
     draft = rig.service.draft(1, "c", "UD")
 
-    assert draft.assignee == api.SlackPerson(id="UD", name="dan")
-    assert "@dan" in draft.text
+    assert draft.groups[0].assignee == api.SlackPerson(id="UD", name="dan")
+    assert "@dan" in draft.groups[0].text
 
 
 def test_a_branch_whose_next_action_is_not_about_slack_has_no_draft():
@@ -370,10 +416,12 @@ def test_a_bump_replies_in_the_thread_and_asks_someone_other_than_who_was_asked(
     draft = rig.service.draft(1, "c", None)
 
     assert draft.kind == "bump" and draft.thread_ts == "1.0"
-    assert draft.assignee is not None and draft.assignee.name != "alan"
-    assert "has no comments or reviews yet" in draft.text
-    assert "https://github.com/o/r/pull/3" in draft.text
-    assert [pr.number for pr in draft.prs] == [3]
+    assert (
+        draft.groups[0].assignee is not None and draft.groups[0].assignee.name != "alan"
+    )
+    assert "has no comments or reviews yet" in draft.groups[0].text
+    assert "https://github.com/o/r/pull/3" in draft.groups[0].text
+    assert [pr.number for pr in draft.groups[0].prs] == [3]
 
 
 def test_a_bump_names_every_pr_of_the_thread_that_is_due_and_only_those():
@@ -385,7 +433,7 @@ def test_a_bump_names_every_pr_of_the_thread_that_is_due_and_only_those():
 
     draft = rig.service.draft(1, "a", None)
 
-    assert [pr.number for pr in draft.prs] == [1, 2]
+    assert [pr.number for pr in draft.groups[0].prs] == [1, 2]
 
 
 # ---- sending -------------------------------------------------------------------
@@ -402,7 +450,7 @@ def test_sending_posts_the_text_to_the_configured_channel_with_mentions_and_reco
     assert call["text"] == (
         "hello <@UA> https://github.com/o/r/pull/1 https://github.com/o/r/pull/2"
     )
-    assert accepted.prs == request(numbers=(1, 2)).prs
+    assert accepted.prs == request(numbers=(1, 2)).groups[0].prs
     assert notice(rig, 1) is None and notice(rig, 2) is None  # verified
     assert {(r.repo, r.pr_number, r.kind, r.assignee_name) for r in rig.rows} == {
         ("o/r", 1, "post", "alan"),
@@ -423,16 +471,14 @@ def test_after_sending_the_tracker_sees_the_pr_as_posted():
     assert info is not None and info.posted and info.last_kind == "post"
 
 
-def test_the_channel_is_never_taken_from_the_request():
+def test_a_channel_the_config_does_not_list_is_refused():
     rig = Rig()
-    forged = api.SlackSendRequest.model_validate(
-        {**request().model_dump(), "id": "1:a"}
-    )
 
-    post(rig, forged)
+    with pytest.raises(SlackNotApplicable, match="CFORGED"):
+        post(rig, request(channel="CFORGED"))
 
-    assert rig.sent[0]["channel"] == "DTEST"
-    assert "channel" not in api.SlackSendRequest.model_fields
+    assert rig.sent == []
+    assert rig.rows == []
 
 
 def test_a_pr_already_posted_is_not_posted_again():
@@ -630,10 +676,12 @@ def test_a_posted_pr_can_be_reassigned_in_its_thread_before_a_bump_is_due():
     draft = rig.service.draft(1, "a", None, reassign=True)
 
     assert draft.kind == "reassign" and draft.thread_ts == "1.0"
-    assert draft.assignee is not None and draft.assignee.name != "will"
-    assert [pr.number for pr in draft.prs] == [1]
-    name = draft.assignee.name
-    assert draft.text == (
+    assert (
+        draft.groups[0].assignee is not None and draft.groups[0].assignee.name != "will"
+    )
+    assert [pr.number for pr in draft.groups[0].prs] == [1]
+    name = draft.groups[0].assignee.name
+    assert draft.groups[0].text == (
         f"@{name}, would you mind if I reassign "
         "[r#1](https://github.com/o/r/pull/1) to you? Thanks!"
     )
@@ -646,7 +694,9 @@ def test_a_reassignment_skips_everyone_this_pr_has_been_asked_of():
 
     draft = rig.service.draft(1, "a", None, reassign=True)
 
-    assert draft.assignee is not None and draft.assignee.name == "dan"
+    assert (
+        draft.groups[0].assignee is not None and draft.groups[0].assignee.name == "dan"
+    )
 
 
 def test_a_reassignment_can_name_who_to_ask():
@@ -655,8 +705,8 @@ def test_a_reassignment_can_name_who_to_ask():
 
     draft = rig.service.draft(1, "a", "UD", reassign=True)
 
-    assert draft.assignee == api.SlackPerson(id="UD", name="dan")
-    assert "@dan, would you mind" in draft.text
+    assert draft.groups[0].assignee == api.SlackPerson(id="UD", name="dan")
+    assert "@dan, would you mind" in draft.groups[0].text
 
 
 @pytest.mark.parametrize(
@@ -728,11 +778,13 @@ def test_a_repo_with_its_own_channel_posts_there_and_asks_only_its_reviewers():
     )
 
     draft = rig.service.draft(1, "a", None)
-    assert draft.channel == "DTEAM"
-    assert [p.name for p in draft.candidates] == ["ana"]
-    assert draft.assignee is not None and draft.assignee.name == "ana"
+    assert draft.groups[0].channel.id == "DTEAM"
+    assert [p.name for p in draft.groups[0].candidates] == ["ana"]
+    assert (
+        draft.groups[0].assignee is not None and draft.groups[0].assignee.name == "ana"
+    )
 
-    post(rig, request(text="hi @ana", numbers=(1,)))
+    post(rig, request(text="hi @ana", numbers=(1,), channel="DTEAM"))
 
     (call,) = rig.sent
     assert call["channel"] == "DTEAM" and "<@UN>" in call["text"]
@@ -774,7 +826,7 @@ def test_every_pr_of_a_draft_carries_who_it_asks():
 
     draft = rig.service.draft(1, "b", None)
 
-    assert [pr.assignee for pr in draft.prs] == [
+    assert [pr.assignee for pr in draft.groups[0].prs[:2]] == [
         api.SlackPerson(id="UA", name="alan")
     ] * 2
 
@@ -783,9 +835,17 @@ def with_assignees(send_request: api.SlackSendRequest, *ids: str | None):
     """The request with each of its PRs asking the person ``ids`` names."""
     return send_request.model_copy(
         update={
-            "prs": [
-                ref.model_copy(update={"assignee_id": person})
-                for ref, person in zip(send_request.prs, ids, strict=True)
+            "groups": [
+                send_request.groups[0].model_copy(
+                    update={
+                        "prs": [
+                            ref.model_copy(update={"assignee_id": person})
+                            for ref, person in zip(
+                                send_request.groups[0].prs, ids, strict=True
+                            )
+                        ]
+                    }
+                )
             ]
         }
     )
@@ -811,3 +871,217 @@ def test_a_pr_with_no_assignee_of_its_own_is_asked_the_messages_assignee():
         (1, "will"),
         (2, "dan"),
     }
+
+
+# ---- several PRs and channels in one dialog ------------------------------------
+
+ANA = Person("ana", "UN")
+TWO_CHANNELS = SlackConfig(
+    channel="DTEST",
+    name="reviews",
+    reviewers=(WILL, ALAN, DAN),
+    rules=(AssignRule(to="alan"),),
+    repos=(("o/other", SlackConfig(channel="DOTHER", reviewers=(ANA,))),),
+)
+
+
+def two_repo_rig() -> Rig:
+    """Stack a-b and c in o/r (channel DTEST), and x in o/other (channel DOTHER)."""
+    rig = Rig()
+    rig.service._config = TWO_CHANNELS
+    rig.other_parents = {"x": "main"}
+    rig.looked_up["x"] = fetched(10, "DI-10: Elsewhere")
+    rig.kinds["x"] = "post_slack"
+    return rig
+
+
+def test_a_post_lists_every_ready_pr_of_every_repo_in_a_section_per_channel():
+    rig = two_repo_rig()
+
+    draft = rig.service.draft(1, "c", None)
+
+    assert [g.channel for g in draft.groups] == [
+        api.SlackChannel(id="DTEST", name="reviews"),
+        api.SlackChannel(id="DOTHER", name=None),
+    ]
+    assert [(pr.number, pr.included) for pr in draft.groups[0].prs] == [
+        (1, False),
+        (2, False),
+        (3, True),  # only the stack of the branch the dialog was opened from
+    ]
+    other = draft.groups[1]
+    assert [(pr.number, pr.included, pr.channel) for pr in other.prs] == [
+        (10, False, "DOTHER")
+    ]
+    assert other.text == "" and [p.name for p in other.candidates] == ["ana"]
+    assert [c.id for c in draft.channels] == ["DTEST", "DOTHER"]
+
+
+def test_prs_going_to_the_same_channel_are_one_message_and_one_post_per_channel():
+    rig = two_repo_rig()
+    everything = [selected(1), selected(2), selected(3)]
+    everything.append(api.SlackDraftSelection(repo="o/other", number=10, included=True))
+
+    draft = rig.service.draft(1, "a", None, everything)
+
+    assert [g.text.count("/pull/") for g in draft.groups] == [3, 1]
+    request_ = api.SlackSendRequest(
+        id="1:a",
+        kind="post",
+        thread_ts=None,
+        groups=[
+            api.SlackPostGroup(
+                channel=g.channel.id,
+                text=g.text,
+                assignee_id=g.assignee.id if g.assignee else None,
+                prs=[
+                    api.SlackPrRef(repo=pr.repo, number=pr.number)
+                    for pr in g.prs
+                    if pr.included
+                ],
+            )
+            for g in draft.groups
+        ],
+    )
+
+    accepted = post(rig, request_)
+
+    assert sorted(call["channel"] for call in rig.sent) == ["DOTHER", "DTEST"]
+    assert {(r.channel, r.pr_number) for r in rig.rows} == {
+        ("DTEST", 1),
+        ("DTEST", 2),
+        ("DTEST", 3),
+        ("DOTHER", 10),
+    }
+    assert [(r.repo, r.number) for r in accepted.prs] == [
+        ("o/r", 1),
+        ("o/r", 2),
+        ("o/r", 3),
+        ("o/other", 10),
+    ]
+
+
+def test_a_pr_moved_to_another_channel_is_in_its_message_and_asks_its_reviewers():
+    rig = two_repo_rig()
+
+    draft = rig.service.draft(
+        1, "c", None, [selected(3, channel="DOTHER"), selected(1, included=False)]
+    )
+
+    assert [(pr.number, pr.channel) for pr in draft.groups[0].prs] == [
+        (1, "DTEST"),
+        (2, "DTEST"),
+    ]
+    moved = draft.groups[1]
+    assert [pr.number for pr in moved.prs] == [3, 10]
+    assert moved.text.startswith("- [Alone](https://github.com/o/r/pull/3) @ana")
+    assert [p.name for p in moved.candidates] == ["ana"]
+    assert [pr.included for pr in moved.prs] == [True, False]
+
+
+def test_the_person_chosen_for_a_pr_who_does_not_review_its_new_channel_is_replaced():
+    rig = two_repo_rig()
+
+    draft = rig.service.draft(
+        1, "c", None, [selected(3, channel="DOTHER", assignee_id="UW")]
+    )
+
+    assert draft.groups[1].prs[0].assignee == api.SlackPerson(id="UN", name="ana")
+
+
+def test_a_draft_into_a_channel_the_config_does_not_list_is_refused():
+    rig = two_repo_rig()
+
+    with pytest.raises(SlackNotApplicable, match="CFORGED"):
+        rig.service.draft(1, "c", None, [selected(3, channel="CFORGED")])
+
+
+def test_one_person_is_asked_about_a_stack_and_another_about_the_next_stack():
+    rig = Rig()
+    rig.service._config = SlackConfig(channel="DTEST", reviewers=(WILL, ALAN, DAN))
+
+    draft = rig.service.draft(1, "a", None, [selected(1), selected(2), selected(3)])
+
+    asked_about = {pr.number: pr.assignee.name for pr in draft.groups[0].prs}  # type: ignore[union-attr]
+    assert asked_about[1] == asked_about[2]  # a stack asks one person
+    assert asked_about[3] != asked_about[1]  # the next stack asks someone else
+
+
+def test_a_failed_post_in_one_channel_leaves_the_other_posted():
+    rig = two_repo_rig()
+    gate = rig.send_message
+
+    async def refuses_dother(**kwargs):
+        if kwargs["channel"] == "DOTHER":
+            raise RuntimeError("Slack refused")
+        return await gate(**kwargs)
+
+    rig.service._send = refuses_dother
+    request_ = api.SlackSendRequest(
+        id="1:a",
+        kind="post",
+        thread_ts=None,
+        groups=[
+            api.SlackPostGroup(
+                channel="DTEST",
+                text="one https://github.com/o/r/pull/1",
+                assignee_id=None,
+                prs=[api.SlackPrRef(repo="o/r", number=1)],
+            ),
+            api.SlackPostGroup(
+                channel="DOTHER",
+                text="two",
+                assignee_id=None,
+                prs=[api.SlackPrRef(repo="o/other", number=10)],
+            ),
+        ],
+    )
+
+    post(rig, request_)
+
+    assert [r.pr_number for r in rig.rows] == [1]
+    assert notice(rig, 1) is None
+    other = rig.tracker.info(2, "x", rig.looked_up["x"], NOW)
+    assert (
+        other is not None and other.notice == "Posting in Slack failed: Slack refused"
+    )
+    assert not other.posting
+
+
+def test_a_pr_is_in_one_message_only():
+    rig = Rig()
+    twice = request(numbers=(1,))
+    twice.groups.append(twice.groups[0])
+
+    with pytest.raises(SlackNotApplicable, match="more than one message"):
+        post(rig, twice)
+
+
+def test_a_pr_posted_in_another_listed_channel_can_still_be_bumped_there():
+    rig = two_repo_rig()
+    rig.kinds["a"] = "bump_slack"
+    rig.post_row(1, hours_ago=30, thread="1.0")
+    rig.rows[0] = SlackPostRow(**{**rig.rows[0].__dict__, "channel": "DOTHER"})
+    rig.tracker.reload()
+
+    draft = rig.service.draft(1, "a", None)
+
+    assert draft.groups[0].channel.id == "DOTHER"
+    assert [p.name for p in draft.groups[0].candidates] == ["ana"]
+    post(rig, request("bump", thread_ts="1.0", channel="DOTHER", text="@ana hi"))
+    assert rig.sent[0]["channel"] == "DOTHER"
+    with pytest.raises(SlackNotApplicable, match="not in DTEST"):
+        post(rig, request("bump", thread_ts="1.0", channel="DTEST"))
+
+
+def test_publishing_posts_a_pr_an_agent_holds_without_publishing_it():
+    rig = Rig()
+    rig.held.add("a")
+    pr_a, pr_b = (rig.service._pr(1, name) for name in ("a", "b"))
+    assert pr_a is not None and pr_b is not None
+
+    assert rig.service.needs_publish(pr_b) is True
+    assert rig.service.needs_publish(pr_a) is False
+    rig.kinds["b"] = "wait_review"
+    with pytest.raises(SlackNotApplicable, match="no longer ready"):
+        rig.service.needs_publish(pr_b)

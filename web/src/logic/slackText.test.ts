@@ -46,6 +46,8 @@ describe("prInfo", () => {
     title: "One",
     additions: 1,
     deletions: 1,
+    branch_id: "1:one",
+    channel: "DTEST",
     assignee: null,
     included: true,
     pr: "open",
@@ -54,6 +56,7 @@ describe("prInfo", () => {
     open_comments: 0,
     has_conflicts: false,
     next: { label: "Post in Slack", who: "you", kind: "post_slack", would_be: null },
+    needs_publish: true,
     ...over,
   });
 

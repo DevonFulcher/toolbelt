@@ -19,8 +19,8 @@ request to know whether something is happening.
 
 | Action | In progress | Failure |
 | --- | --- | --- |
-| Post or bump in Slack | `posting` on the PR's Slack info | `notice` on the PR's Slack info |
-| Publish a PR and post in Slack | `posting` on the selected PRs' Slack info; a draft among them reads "Publishing PR…" and waits on others, like the no-post publish below | `notice` on the PR's Slack info |
+| Post or bump in Slack (one message per channel) | `posting` on the PR's Slack info | `notice` on the PR's Slack info (a channel's failed post leaves the other channels' posts standing) |
+| Publish PRs and post in Slack (any ready PRs, across repos) | `posting` on every selected PR's Slack info; a draft among them reads "Publishing PR…" and waits on others, like the no-post publish below. The server publishes each stack bottom first (stacks side by side), then posts one message per channel once every PR of that message is published | `notice` on each PR's Slack info: a PR that fails to publish says why, the PRs above it in its stack say they were not published, and the PRs of its message (not posted) say so; other channels' messages still go |
 | Publish a PR without a Slack post | `publishing` on the PR's Slack info; its Next reads "Publishing PR…" and waits on others, so the card leaves Priorities (the publish is assumed to succeed) | `notice` on the same (the PR is then for Slack again) |
 | Run an agent by hand | `starting` on the task's agent info | `start_error` on the same |
 | Validate a task | `starting` on the task's agent info | `start_error` on the same |

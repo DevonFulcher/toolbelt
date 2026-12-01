@@ -9,6 +9,7 @@ This is what the `pr-publish` skill does by hand.
 ```yaml
 slack:
   channel: C0A0TFP0XC6        # where posts go; omit to turn Slack off
+  name: team-reviews          # optional: the channel's name, shown beside its ID
   bump_after_hours: 24
   reviewers:                  # who may be asked: Slack display name and user ID
     - {name: will.james, id: U08129C20GZ}
@@ -19,11 +20,20 @@ slack:
     - {max_lines: 150, rotate: [patrick.yost, will.james]}
   default: will.james
   workspace: fivetran         # the Slack subdomain (fivetran.slack.com): links to threads
+  repos:                      # a repo with its own channel and reviewers (assign/default optional)
+    - repo: acme/platform
+      channel: C0CHXJGM82F
+      name: team-platform
+      reviewers:
+        - {name: will.james, id: U08129C20GZ}
 ```
 
 A direct message works as the channel (give your own user ID), which is how to
-try it without posting anywhere else. The channel comes only from this file: the
-page never names one.
+try it without posting anywhere else. The channels are the ones in this file (the
+top-level one and each of `repos`): a PR goes to its repo's channel and the dialog
+can move it to another of them, then asking that channel's reviewers. The page
+cannot name any other channel; one the file does not list is refused. A channel
+without a `name` shows as its ID.
 
 ## What the card shows
 
@@ -50,14 +60,23 @@ press **Post**. Posting takes tens of seconds, so it runs in the background: the
 dialog closes at once, the button reads "Posting in Slack…" and **Slack status**
 says so, and when it is done the status reads posted and links to the thread. If
 it failed, nothing was recorded and the card says why (the button is there to try
-again); if Slack's copy lacked a link or mention, the card says which. A post covers the branch and the PRs of its stack that are
-ready, bottom first and indented under the PR each is stacked on, with the
-person the rules chose (change it in the dialog).
+again); if Slack's copy lacked a link or mention, the card says which. The dialog lists every PR that is ready to be posted, in any repo,
+with the PRs of the stack it was opened from checked; the others are unchecked
+and can be checked to publish and post them together. PRs going to the same
+channel are one message (one post per channel), with a section per channel: its
+own text, who it asks, and a channel picker on each PR. Within a message a stack
+is bottom first, each PR indented under the one it is stacked on, and one person
+is asked about a whole stack (the rules choose; another stack in the same
+message gets someone else when it can). Change who is asked per PR or for the
+whole message in the dialog. Publishing compresses every checked PR (a stack
+bottom first, stacks side by side) and marks drafts ready, then posts each
+channel's message once all of its PRs are published; one that fails to publish
+holds back its channel's message and says why on the cards.
 
-When the stack has several PRs the dialog lists each with a checkbox, who is
-asked about it and a line on where it stands (`+added/-deleted`, CI, review, open
-comments, conflicts). Unchecking a PR leaves it out of the message; the PRs of
-the stack that an agent holds (they read "With an agent" or "Autonomous agent"
+Each PR is listed with a checkbox, who is asked about it and a line on where it
+stands (`+added/-deleted`, CI, review, open
+comments, conflicts). Unchecking a PR leaves it out of the message; the PRs
+that an agent holds (they read "With an agent" or "Autonomous agent"
 because the post is what they would do next) are listed unchecked, with that
 note, and can be checked to include them. Checking or unchecking writes the
 message again on the server, so edits to the text are replaced. A bump is a threaded reply
@@ -133,7 +152,7 @@ toolbelt validates the links and writes the posts. `--ask` is who was asked: a
 recipient) as given; without it nobody is recorded as asked. The message may be in any channel
 or a direct message. The posts go into the stack DB, and a running `tt ui`
 notices and updates its cards without a restart. A bump never replies in a channel
-other than the configured one, so a message elsewhere only marks the PR as posted.
+the config does not list, so a message elsewhere only marks the PR as posted.
 
 ## Reconciling a message
 

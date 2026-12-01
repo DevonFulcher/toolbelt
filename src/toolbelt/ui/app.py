@@ -132,6 +132,7 @@ from toolbelt.ui.claims_feed import (
 )
 from toolbelt.ui.client_build import CLIENT_DIST, served_build
 from toolbelt.ui.conflict_commit import conflict_for
+from toolbelt.ui.crit_review import CritUnavailable, open_in_crit
 from toolbelt.ui.estimate_feed import EstimateJob, ModelHub
 from toolbelt.ui.estimate_feed import accuracy as estimate_track_record
 from toolbelt.ui.forwarder_ledger import SettingsLedger
@@ -220,7 +221,12 @@ from toolbelt.ui.set_parent import (
 from toolbelt.ui.sibling_conflicts import SiblingConflictTracker
 from toolbelt.ui.slack_config import SlackConfig
 from toolbelt.ui.slack_proxy import SlackProxy
-from toolbelt.ui.slack_service import SlackNotApplicable, SlackService, SlackUnknown
+from toolbelt.ui.slack_service import (
+    SlackNotApplicable,
+    SlackPr,
+    SlackService,
+    SlackUnknown,
+)
 from toolbelt.ui.slack_tracker import (
     NO_SLACK,
     BumpWatcher,
@@ -682,6 +688,7 @@ def create_app(
     merger: Callable[[Path, str, str | None], MergeOutcome] = run_toolbelt_merge,
     publisher: PublishRunner = publish_pr,
     set_parenter: Callable[[Path, str], SetParentOutcome] = run_toolbelt_set_parent,
+    crit_opener: Callable[[Path, str, str], None] = open_in_crit,
     remover: Callable[[RemoveRequest], RemoveOutcome] = run_toolbelt_remove,
     worktree_of: Callable[[Path, str], Path | None] = checked_out_worktree,
     github: GithubRequests | None = None,
@@ -1624,17 +1631,24 @@ def create_app(
                 api.SlackSendRequest(
                     id=row_id(repo_id, branch),
                     kind="post",
-                    text=draft.text,
-                    assignee_id=draft.assignee.id if draft.assignee else None,
                     thread_ts=None,
-                    prs=[
-                        api.SlackPrRef(
-                            repo=pr.repo,
-                            number=pr.number,
-                            assignee_id=pr.assignee.id if pr.assignee else None,
+                    groups=[
+                        api.SlackPostGroup(
+                            channel=group.channel.id,
+                            text=group.text,
+                            assignee_id=group.assignee.id if group.assignee else None,
+                            prs=[
+                                api.SlackPrRef(
+                                    repo=pr.repo,
+                                    number=pr.number,
+                                    assignee_id=pr.assignee.id if pr.assignee else None,
+                                )
+                                for pr in group.prs
+                                if pr.included
+                            ],
                         )
-                        for pr in draft.prs
-                        if pr.included
+                        for group in draft.groups
+                        if any(pr.included for pr in group.prs)
                     ],
                 )
             )
@@ -1884,6 +1898,29 @@ def create_app(
         except MergeQueueRefused as refused:
             raise HTTPException(status_code=409, detail=str(refused)) from refused
         return {"merging": True}
+
+    @app.post("/api/review-in-crit", status_code=202)
+    async def review_in_crit(body: api.ReviewInCritRequest) -> dict[str, bool]:
+        """Open the branch's changes against its parent in crit, started in the
+        branch's worktree (else the repo's checkout); crit opens the review in
+        the browser on this machine."""
+        repo_id, name = branch_ref(body.id)
+        parents = await asyncio.to_thread(_all_parents, repo_id)
+        parent = parents.get(name)
+        if parent is None:
+            raise HTTPException(
+                status_code=409,
+                detail=f"'{name}' has no parent to compare its changes against.",
+            )
+        repo_path = await asyncio.to_thread(_repo_path, repo_id)
+        if repo_path is None:
+            raise HTTPException(status_code=404, detail="no such repo")
+        worktree = await asyncio.to_thread(worktree_of, repo_path, name)
+        try:
+            await asyncio.to_thread(crit_opener, worktree or repo_path, parent, name)
+        except CritUnavailable as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
+        return {"opened": True}
 
     @app.post("/api/set-parent", status_code=202)
     async def set_branch_parent(body: api.SetParentRequest) -> dict[str, bool]:
@@ -2151,7 +2188,7 @@ def create_app(
                 repo_id,
                 name,
                 body.assignee_id,
-                body.prs,
+                body.selection,
                 body.reassign,
             )
         except SlackNotApplicable as error:
@@ -2167,13 +2204,104 @@ def create_app(
         except SlackUnknown as error:
             raise HTTPException(status_code=404, detail=str(error)) from error
 
+    async def publish_branch(
+        repo_id: int, name: str, pr_number: int
+    ) -> tuple[str | None, str | None]:
+        """Compress the branch, mark its draft PR ready, enable Copilot agent
+        merge and queue it to merge once ready. Returns why it failed (``None``:
+        it did not) and what is worth telling about Copilot (``None``: all well)."""
+        repo = next(
+            (
+                path
+                for registered, path, _ in _registered_repos()
+                if registered == repo_id
+            ),
+            None,
+        )
+        slug = slug_of_repo(repo_id)
+        assert repo is not None and slug is not None
+        tracked = TrackedBranch(repo_id=repo_id, branch=name, path=repo)
+        try:
+            snapshot = await refresher.snapshot(tracked, max_age=0)
+            if snapshot.facts is None or snapshot.status.pr not in (
+                PrState.OPEN,
+                PrState.DRAFT,
+            ):
+                raise RuntimeError("This branch has no open PR.")
+            if snapshot.facts.number != pr_number:
+                raise RuntimeError("The branch's PR changed before publishing.")
+            outcome = await asyncio.to_thread(
+                publisher,
+                repo,
+                name,
+                snapshot.facts.number,
+                is_draft=snapshot.status.pr is PrState.DRAFT,
+            )
+            if not outcome.ok:
+                raise RuntimeError(
+                    outcome.output or "The branch could not be prepared for review."
+                )
+            await refresher.snapshot(tracked, max_age=0)
+        except Exception as error:  # noqa: BLE001 - reported on the PR's Slack info
+            return f"Publishing PR failed: {error}", None
+
+        copilot_notice = None
+        parents = await asyncio.to_thread(_all_parents, repo_id)
+        if parents[name] in parents:
+            copilot_notice = (
+                f"Copilot Agent Merge was not enabled for "
+                f"{slug}#{snapshot.facts.number}: "
+                "GitHub does not support stacked pull requests."
+            )
+        else:
+            try:
+                await requests.put_json(
+                    f"agents/repos/{slug}/pulls/{snapshot.facts.number}/agent-merge",
+                    {"allowed_actions": ["fix_ci", "resolve_merge_conflicts"]},
+                    caller="publish",
+                )
+            except (RuntimeError, HTTPError) as error:
+                copilot_notice = (
+                    f"Copilot Agent Merge was not enabled for "
+                    f"{slug}#{snapshot.facts.number}: {error}"
+                )
+
+        # Publishing queues the PR to merge once it is ready. A PR that is
+        # already ready to merge (or in a state the queue does not take)
+        # is left for the Merge button.
+        with contextlib.suppress(MergeQueueRefused):
+            merge_queue.queue(repo_id, name, just_published=True)
+        return None, copilot_notice
+
+    def require_publishable(repo_id: int, name: str) -> int:
+        """The number of the branch's open PR; refuses (409, 404) when it has none
+        or no GitHub remote can be named."""
+        if not any(registered == repo_id for registered, _, _ in _registered_repos()):
+            raise HTTPException(status_code=404, detail="no such repo")
+        current = refresher.get(repo_id, name)
+        if (
+            current is None
+            or current.facts is None
+            or current.status is None
+            or current.status.pr not in (PrState.OPEN, PrState.DRAFT)
+        ):
+            raise HTTPException(status_code=409, detail="This branch has no open PR.")
+        if slug_of_repo(repo_id) is None:
+            raise HTTPException(
+                status_code=404, detail="no GitHub remote for this repo"
+            )
+        return current.facts.number
+
     @app.post("/api/slack/publish", response_model=api.SlackAccepted, status_code=202)
     async def slack_publish(
         body: api.SlackPublishRequest, background_tasks: BackgroundTasks
     ) -> api.SlackAccepted:
-        """Publish the PR (compress it, mark a draft ready) in the background
-        and, when ``post_in_slack``, post the confirmed message after. Without
-        a post the PR is remembered as not for Slack (see ``SlackTracker``)."""
+        """Publish PRs (compress them, mark a draft ready) in the background
+        and, when ``post_in_slack``, post the confirmed messages after, one per
+        channel and once every PR of that message is published: the PRs of a
+        stack publish bottom first, stacks side by side. Without a post the PR
+        of ``id`` is published and remembered as not for Slack (see
+        ``SlackTracker``)."""
         service = slack_on()
         if body.post_in_slack and body.kind != "post":
             raise HTTPException(
@@ -2184,130 +2312,125 @@ def create_app(
         if name not in parents:
             raise HTTPException(status_code=404, detail="no such branch")
 
-        if body.post_in_slack:
+        if not body.post_in_slack:
+            action = branch_next(repo_id, name)
+            if action is None or action.kind not in (POST_SLACK, PUBLISH, PUBLISHING):
+                raise HTTPException(
+                    status_code=409,
+                    detail="This PR is no longer ready to publish.",
+                )
+            pr_number = require_publishable(repo_id, name)
             try:
-                service.validate_send(body)
+                alone = service.begin_publish_without_post(repo_id, name)
             except SlackNotApplicable as error:
                 raise HTTPException(status_code=409, detail=str(error)) from error
             except SlackUnknown as error:
                 raise HTTPException(status_code=404, detail=str(error)) from error
 
-        repo = next(
-            (
-                path
-                for registered_id, path, _ in _registered_repos()
-                if registered_id == repo_id
-            ),
-            None,
-        )
-        if repo is None:
-            raise HTTPException(status_code=404, detail="no such repo")
-        tracked = TrackedBranch(repo_id=repo_id, branch=name, path=repo)
-        action = branch_next(repo_id, name)
-        if action is None or action.kind not in (POST_SLACK, PUBLISH, PUBLISHING):
-            raise HTTPException(
-                status_code=409,
-                detail="This PR is no longer ready to publish.",
-            )
-        current = refresher.get(repo_id, name)
-        if (
-            current is None
-            or current.facts is None
-            or current.status is None
-            or current.status.pr not in (PrState.OPEN, PrState.DRAFT)
-        ):
-            raise HTTPException(status_code=409, detail="This branch has no open PR.")
-        slug = slug_of_repo(repo_id)
-        if slug is None:
-            raise HTTPException(
-                status_code=404, detail="no GitHub remote for this repo"
-            )
-        if body.post_in_slack:
-            target = (slug, current.facts.number)
-            if not any((pr.repo, pr.number) == target for pr in body.prs):
-                raise HTTPException(
-                    status_code=409,
-                    detail="Keep this PR selected in the Slack post before publishing.",
+            async def publish_only() -> None:
+                failure, notice = await publish_branch(repo_id, name, pr_number)
+                service.end_publish_without_post(
+                    alone, failed=failure is not None, notice=failure or notice
                 )
 
+            background_tasks.add_task(publish_only)
+            return api.SlackAccepted(prs=[])
+
         try:
-            if body.post_in_slack:
-                prs = service.begin_publish(body)
-            else:
-                prs = [service.begin_publish_without_post(repo_id, name)]
+            groups = service.validate_send(body)
+            to_publish = [
+                pr for group in groups for pr in group.prs if service.needs_publish(pr)
+            ]
+        except SlackNotApplicable as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
+        except SlackUnknown as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
+        numbers = {
+            (pr.repo_id, pr.branch): require_publishable(pr.repo_id, pr.branch)
+            for pr in to_publish
+        }
+        parents_of = {
+            repo: await asyncio.to_thread(_all_parents, repo)
+            for repo in {pr.repo_id for pr in to_publish}
+        }
+        try:
+            groups = service.begin_publish(body)
         except SlackNotApplicable as error:
             raise HTTPException(status_code=409, detail=str(error)) from error
         except SlackUnknown as error:
             raise HTTPException(status_code=404, detail=str(error)) from error
 
-        pr_number = current.facts.number
+        def stack_of(pr: SlackPr) -> tuple[int, str]:
+            """The PR's stack: its repo and the bottom branch it is stacked on."""
+            tree, root = parents_of[pr.repo_id], pr.branch
+            while tree.get(root) in tree:
+                root = tree[root]
+            return pr.repo_id, root
+
+        def depth(pr: SlackPr) -> int:
+            tree, branch, steps = parents_of[pr.repo_id], pr.branch, 0
+            while tree.get(branch) in tree:
+                branch, steps = tree[branch], steps + 1
+            return steps
+
+        async def publish_stack(stack: list[SlackPr]) -> None:
+            """Publishes the stack's PRs bottom first; one that fails leaves the
+            PRs above it unpublished."""
+            for index, pr in enumerate(stack):
+                key = (pr.repo, pr.number)
+                failure, notice = await publish_branch(
+                    pr.repo_id, pr.branch, numbers[(pr.repo_id, pr.branch)]
+                )
+                if failure is not None:
+                    failures[key] = failure
+                    for above in stack[index + 1 :]:
+                        failures[(above.repo, above.number)] = (
+                            f"Not published: {pr.repo}#{pr.number} failed to publish "
+                            "first."
+                        )
+                    return
+                if notice is not None:
+                    notices[key] = notice
+
+        failures: dict[tuple[str, int], str] = {}
+        notices: dict[tuple[str, int], str] = {}
 
         async def publish_and_post() -> None:
-            try:
-                snapshot = await refresher.snapshot(tracked, max_age=0)
-                if snapshot.facts is None or snapshot.status.pr not in (
-                    PrState.OPEN,
-                    PrState.DRAFT,
-                ):
-                    raise RuntimeError("This branch has no open PR.")
-                if snapshot.facts.number != pr_number:
-                    raise RuntimeError("The branch's PR changed before publishing.")
-                outcome = await asyncio.to_thread(
-                    publisher,
-                    repo,
-                    name,
-                    snapshot.facts.number,
-                    is_draft=snapshot.status.pr is PrState.DRAFT,
+            stacks: dict[tuple[int, str], list[SlackPr]] = {}
+            for pr in sorted(to_publish, key=depth):
+                stacks.setdefault(stack_of(pr), []).append(pr)
+            await asyncio.gather(*(publish_stack(stack) for stack in stacks.values()))
+            for group in groups:
+                broken = next(
+                    (pr for pr in group.prs if (pr.repo, pr.number) in failures),
+                    None,
                 )
-                if not outcome.ok:
-                    raise RuntimeError(
-                        outcome.output or "The branch could not be prepared for review."
+                for pr in group.prs:
+                    key = (pr.repo, pr.number)
+                    if broken is not None:
+                        service.fail_publish(
+                            [pr],
+                            failures.get(key)
+                            or (
+                                f"Published, but not posted in Slack: "
+                                f"{broken.repo}#{broken.number} failed to publish."
+                            ),
+                        )
+                if broken is None:
+                    service.send_published(
+                        body,
+                        group,
+                        publish_notices={
+                            (pr.repo, pr.number): notices[(pr.repo, pr.number)]
+                            for pr in group.prs
+                            if (pr.repo, pr.number) in notices
+                        },
                     )
-                await refresher.snapshot(tracked, max_age=0)
-            except Exception as error:  # noqa: BLE001 - reported on the PR's Slack info
-                failure = f"Publishing PR failed: {error}"
-                if body.post_in_slack:
-                    service.fail_publish(prs, failure)
-                else:
-                    service.end_publish_without_post(
-                        prs[0], failed=True, notice=failure
-                    )
-                return
-
-            copilot_notice = None
-            if parents[name] in parents:
-                copilot_notice = (
-                    f"Copilot Agent Merge was not enabled for "
-                    f"{slug}#{snapshot.facts.number}: "
-                    "GitHub does not support stacked pull requests."
-                )
-            else:
-                try:
-                    await requests.put_json(
-                        f"agents/repos/{slug}/pulls/{snapshot.facts.number}/agent-merge",
-                        {"allowed_actions": ["fix_ci", "resolve_merge_conflicts"]},
-                        caller="publish",
-                    )
-                except (RuntimeError, HTTPError) as error:
-                    copilot_notice = (
-                        f"Copilot Agent Merge was not enabled for "
-                        f"{slug}#{snapshot.facts.number}: {error}"
-                    )
-            if body.post_in_slack:
-                service.send_published(body, prs, publish_notice=copilot_notice)
-            else:
-                service.end_publish_without_post(
-                    prs[0], failed=False, notice=copilot_notice
-                )
-
-            # Publishing queues the PR to merge once it is ready. A PR that is
-            # already ready to merge (or in a state the queue does not take)
-            # is left for the Merge button.
-            with contextlib.suppress(MergeQueueRefused):
-                merge_queue.queue(repo_id, name, just_published=True)
 
         background_tasks.add_task(publish_and_post)
-        return api.SlackAccepted(prs=body.prs)
+        return api.SlackAccepted(
+            prs=[ref for group in body.groups for ref in group.prs]
+        )
 
     @app.post("/api/agents/enabled", response_model=api.AgentsEnabled)
     async def set_agents_enabled(body: api.AgentsEnabled) -> api.AgentsEnabled:

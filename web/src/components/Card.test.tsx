@@ -184,17 +184,58 @@ describe("a card's labelled slots", () => {
     expect(a.descendants[2]).toBe("1");
   });
 
-  test("a branch card links to the Review view of its changes against its parent", () => {
-    const { store } = showCards([branch(1, "devon/a"), branch(1, "devon/b", { parent: "main" })]);
+  test("a branch card has a Review in crit button, with or without a parent, that asks the server to open crit", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, status: 202, json: async () => ({ opened: true }) })));
+    showCards([branch(1, "devon/a"), branch(1, "devon/b", { parent: "main" })]);
     const card = (name: string) => document.querySelector(`article[data-id="1:${name}"]`) as HTMLElement;
 
-    // A branch with no known parent has nothing to compare against.
-    expect(within(card("devon/a")).queryByRole("link", { name: "review changes →" })).toBeNull();
-    const link = within(card("devon/b")).getByRole("link", { name: "review changes →" });
-    expect(link).toHaveAttribute("href", "?view=review&repo=1&base=main&head=devon%2Fb");
-    fireEvent.click(link);
+    expect(within(card("devon/a")).getByRole("button", { name: "Review in crit" })).toBeEnabled();
+    fireEvent.click(within(card("devon/b")).getByRole("button", { name: "Review in crit" }));
 
-    expect(store.getState().view).toMatchObject({ view: "review", repo: "1", base: "main", head: "devon/b", file: "" });
+    await waitFor(() => expect(fetch).toHaveBeenCalled());
+    expect(vi.mocked(fetch).mock.calls[0][0]).toBe("/api/review-in-crit");
+    expect(JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body))).toEqual({ id: "1:devon/b" });
+    await waitFor(() => expect(within(card("devon/b")).getByRole("button", { name: "Review in crit" })).toBeEnabled());
+    vi.unstubAllGlobals();
+  });
+
+  test("when crit cannot be opened the card says why", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({ ok: false, status: 409, json: async () => ({ detail: "crit is not installed" }) })),
+    );
+    showCards([branch(1, "devon/a")]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Review in crit" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("crit is not installed");
+    vi.unstubAllGlobals();
+  });
+
+  test("Human comments and Address review link to the one review comment, or to the PR when there are several", () => {
+    const address = { label: "Address review", who: "you", kind: "address_review" } as const;
+    showCards([
+      branch(1, "devon/one", {
+        status: pr({
+          review: "reviewed",
+          open_comments: 1,
+          open_comment_url: "https://github.com/o/r/pull/5#discussion_r1",
+          next: address,
+        }),
+      }),
+      branch(1, "devon/many", { status: pr({ review: "reviewed", open_comments: 3, next: address }) }),
+      branch(1, "devon/none", { status: pr({ pr_url: null, open_comments: 2, next: address }) }),
+    ]);
+    const card = (name: string) => document.querySelector(`article[data-id="1:${name}"]`) as HTMLElement;
+
+    const one = within(card("devon/one"));
+    expect(one.getByRole("link", { name: "1 comment" })).toHaveAttribute("href", "https://github.com/o/r/pull/5#discussion_r1");
+    expect(one.getByRole("link", { name: "Address review" })).toHaveAttribute("href", "https://github.com/o/r/pull/5#discussion_r1");
+    const many = within(card("devon/many"));
+    expect(many.getByRole("link", { name: "3 comments" })).toHaveAttribute("href", "https://github.com/o/r/pull/5");
+    expect(many.getByRole("link", { name: "Address review" })).toHaveAttribute("href", "https://github.com/o/r/pull/5");
+    // No PR link known: the pills stay plain text.
+    expect(within(card("devon/none")).queryByRole("link", { name: "Address review" })).toBeNull();
   });
 
   test("the task age counts from when the task started, and says so when unknown", () => {
@@ -530,11 +571,36 @@ describe("a card whose next action is about Slack", () => {
       status: 200,
       json: async () => ({
         kind: kind === "bump_slack" ? "bump" : "post",
-        channel: path === "/api/slack/draft" ? "DTEST" : "?",
-        text: "the message",
-        assignee: null,
-        candidates: [],
-        prs: [],
+        groups: [
+          {
+            channel: { id: path === "/api/slack/draft" ? "DTEST" : "?", name: null },
+            text: "the message",
+            assignee: null,
+            candidates: [],
+            prs: [
+              {
+                repo: "o/r",
+                number: 8,
+                url: "https://github.com/o/r/pull/8",
+                title: "A change",
+                additions: 1,
+                deletions: 1,
+                branch_id: "1:a",
+                channel: "DTEST",
+                assignee: null,
+                included: true,
+                pr: "open",
+                ci: "success",
+                review: "requested",
+                open_comments: 0,
+                has_conflicts: false,
+                next: null,
+                needs_publish: true,
+              },
+            ],
+          },
+        ],
+        channels: [{ id: "DTEST", name: null }],
         thread_ts: null,
         thread_link: null,
       }),
