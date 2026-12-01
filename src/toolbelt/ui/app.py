@@ -688,7 +688,7 @@ def create_app(
     merger: Callable[[Path, str, str | None], MergeOutcome] = run_toolbelt_merge,
     publisher: PublishRunner = publish_pr,
     set_parenter: Callable[[Path, str], SetParentOutcome] = run_toolbelt_set_parent,
-    crit_opener: Callable[[Path, str, str], None] = open_in_crit,
+    crit_opener: Callable[[Path, str, str, str | None], None] = open_in_crit,
     remover: Callable[[RemoveRequest], RemoveOutcome] = run_toolbelt_remove,
     worktree_of: Callable[[Path, str], Path | None] = checked_out_worktree,
     github: GithubRequests | None = None,
@@ -1901,13 +1901,24 @@ def create_app(
 
     @app.post("/api/review-in-crit", status_code=202)
     async def review_in_crit(body: api.ReviewInCritRequest) -> dict[str, bool]:
-        """Open the branch's changes against its parent in crit, started in the
-        branch's worktree (else the repo's checkout); crit opens the review in
-        the browser on this machine."""
+        """Open the branch in crit, started in the branch's worktree (else the
+        repo's checkout); crit opens the review in the browser on this machine.
+        A branch with an open PR is opened as that PR (crit takes its base and
+        head from GitHub, and reviews just this PR's layer of a stack); any
+        other as its changes against its parent."""
         repo_id, name = branch_ref(body.id)
         parents = await asyncio.to_thread(_all_parents, repo_id)
         parent = parents.get(name)
-        if parent is None:
+        looked_up = refresher.get(repo_id, name)
+        status = looked_up.status if looked_up is not None else None
+        pr_url = (
+            status.url
+            if status is not None
+            and status.url
+            and status.pr in (PrState.OPEN, PrState.DRAFT)
+            else None
+        )
+        if parent is None and pr_url is None:
             raise HTTPException(
                 status_code=409,
                 detail=f"'{name}' has no parent to compare its changes against.",
@@ -1917,7 +1928,9 @@ def create_app(
             raise HTTPException(status_code=404, detail="no such repo")
         worktree = await asyncio.to_thread(worktree_of, repo_path, name)
         try:
-            await asyncio.to_thread(crit_opener, worktree or repo_path, parent, name)
+            await asyncio.to_thread(
+                crit_opener, worktree or repo_path, parent or "", name, pr_url
+            )
         except CritUnavailable as error:
             raise HTTPException(status_code=409, detail=str(error)) from error
         return {"opened": True}

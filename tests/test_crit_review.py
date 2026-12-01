@@ -75,7 +75,7 @@ def test_crit_is_started_on_the_range_against_the_remote_parent(
 ):
     calls, _ = started
 
-    open_in_crit(tmp_path, "main", "devon/a")
+    open_in_crit(tmp_path, "main", "devon/a", None)
 
     assert calls == [["/bin/crit", "--range", "origin/main..devon/a"]]
 
@@ -84,13 +84,34 @@ def test_a_second_click_while_crit_is_open_does_not_start_another(
     started, tmp_path: Path
 ):
     calls, processes = started
-    open_in_crit(tmp_path, "main", "devon/a")
+    open_in_crit(tmp_path, "main", "devon/a", None)
 
     with pytest.raises(CritUnavailable, match="already open"):
-        open_in_crit(tmp_path, "main", "devon/a")
+        open_in_crit(tmp_path, "main", "devon/a", None)
     assert len(calls) == 1
 
     # Once that crit has ended, it can be opened again.
     processes[0].running = False
-    open_in_crit(tmp_path, "main", "devon/a")
+    open_in_crit(tmp_path, "main", "devon/a", None)
+    assert len(calls) == 2
+
+
+def test_a_pr_is_started_as_a_pr_and_never_as_a_range(started, tmp_path: Path):
+    calls, _ = started
+
+    open_in_crit(tmp_path, "main", "devon/a", "https://github.com/o/r/pull/7")
+
+    assert calls == [["/bin/crit", "--pr", "https://github.com/o/r/pull/7"]]
+
+
+def test_a_second_click_on_a_pr_is_refused_but_another_pr_opens(
+    started, tmp_path: Path
+):
+    calls, _ = started
+    open_in_crit(tmp_path, "main", "devon/a", "https://github.com/o/r/pull/7")
+
+    with pytest.raises(CritUnavailable, match="already open"):
+        open_in_crit(tmp_path, "main", "devon/a", "https://github.com/o/r/pull/7")
+    open_in_crit(tmp_path, "devon/a", "devon/b", "https://github.com/o/r/pull/8")
+
     assert len(calls) == 2

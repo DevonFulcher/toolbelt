@@ -1,11 +1,14 @@
-"""Opens a branch's changes in crit (https://crit.md) from the page, as typing
-`crit --range <parent>..<branch>` in the branch's checkout would: crit serves
-the review in the browser and keeps running until the review is finished, so it
-is started detached and the page only learns that it started.
+"""Opens a branch in crit (https://crit.md) from the page, as typing the crit
+command in the branch's checkout would: crit serves the review in the browser
+and keeps running until the review is finished, so it is started detached and
+the page only learns that it started.
 
-The parent is compared as GitHub has it (``origin/<parent>``, fetched first):
-a local branch of the same name is often behind, and then the range would show
-what the parent has since gained as this branch's changes.
+A branch with an open PR is opened as that PR (`crit --pr <url>`): crit takes
+the PR's base and head from GitHub, so the review is what GitHub shows and, for
+a stacked PR, just its own layer. Any other branch is `crit --range
+<parent>..<branch>`, with the parent as GitHub has it (``origin/<parent>``,
+fetched first): a local branch of the same name is often behind, and then the
+range would show what the parent has since gained as this branch's changes.
 """
 
 import shutil
@@ -64,23 +67,30 @@ def comparison_base(directory: Path, base: str) -> str:
     return f"origin/{base}" if found == 0 else base
 
 
-def open_in_crit(directory: Path, base: str, head: str) -> None:
-    """Start `crit --range <base>..<head>` in ``directory`` (a checkout of the
-    branch's repo) and return at once."""
+def open_in_crit(directory: Path, base: str, head: str, pr_url: str | None) -> None:
+    """Start crit on the PR ``pr_url`` (when there is one), else on
+    ``<base>..<head>``, in ``directory`` (a checkout of the branch's repo), and
+    return at once."""
     executable = shutil.which("crit")
     if executable is None:
         raise CritUnavailable("crit is not installed: `brew install crit`.")
-    base_ref = comparison_base(directory, base)
-    key = (directory, f"{base_ref}..{head}")
+    if pr_url is not None:
+        review = ["--pr", pr_url]
+        label = pr_url
+    else:
+        base_ref = comparison_base(directory, base)
+        review = ["--range", f"{base_ref}..{head}"]
+        label = f"{head} against {base_ref}"
+    key = (directory, " ".join(review))
     running = _started.get(key)
     if running is not None and running.poll() is None:
         raise CritUnavailable(
-            f"crit is already open for {head} against {base_ref}: switch to its "
-            "tab (finish or close that review to open a new one)."
+            f"crit is already open for {label}: switch to its tab (finish or "
+            "close that review to open a new one)."
         )
     try:
         _started[key] = logged_process.Popen(
-            [executable, "--range", f"{base_ref}..{head}"],
+            [executable, *review],
             cwd=directory,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
