@@ -70,7 +70,7 @@ query($owner: String!, $repo: String!, $branch: String!) {{
         author {{ login }}
         reviewRequests(first: 20) {{ nodes {{ {_REVIEWER} }} }}
         reviewThreads(first: 100) {{ nodes {{ isResolved comments(first: 1) {{ nodes {{ author {{ __typename login }} body url }} }} last: comments(last: 1) {{ nodes {{ author {{ login }} createdAt }} }} }} }}
-        reviews(last: 100) {{ nodes {{ submittedAt body url author {{ __typename login }} }} }}
+        reviews(last: 100) {{ nodes {{ state submittedAt body url author {{ __typename login }} }} }}
         head: commits(last: 1) {{ nodes {{ commit {{
           statusCheckRollup {{ state contexts(first: 100) {{ nodes {{
             __typename
@@ -123,7 +123,7 @@ query($owner: String!, $repo: String!, $number: Int!) {
     pullRequest(number: $number) {
       title url author { login }
       reviewThreads(first: 100) { nodes { isResolved comments(first: 1) { nodes { author { __typename login } body url } } } }
-      reviews(last: 100) { nodes { submittedAt body url author { __typename login } } }
+      reviews(last: 100) { nodes { state submittedAt body url author { __typename login } } }
     }
   }
 }
@@ -402,6 +402,27 @@ def timeline_items(nodes: list[dict]) -> tuple[TimelineItem, ...]:
     )
 
 
+def _review_decision(node: dict) -> str:
+    """GitHub's ``reviewDecision``, which it leaves empty for a repo that does
+    not require reviews even once someone approved: then it is worked out the
+    way GitHub does for a required one, from each person's latest approval or
+    change request (a later plain comment does not undo either; bots do not
+    count)."""
+    if node["reviewDecision"]:
+        return node["reviewDecision"]
+    latest: dict[str, str] = {}
+    for review in node["reviews"]["nodes"]:
+        author = review.get("author") or {}
+        login = _login(author)
+        if not login or author.get("__typename") == "Bot" or is_bot(login):
+            continue
+        if review.get("state") in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED"):
+            latest[login] = review["state"]
+    if "CHANGES_REQUESTED" in latest.values():
+        return "CHANGES_REQUESTED"
+    return "APPROVED" if "APPROVED" in latest.values() else ""
+
+
 def _review_submissions(nodes: list[dict]) -> tuple[ReviewSubmission, ...]:
     """Human review bodies to display; these are not unresolved threads."""
     submissions = []
@@ -481,7 +502,7 @@ def parse_snapshot(payload: dict) -> PrSnapshot:
         {
             "state": node["state"],
             "isDraft": node["isDraft"],
-            "reviewDecision": node["reviewDecision"],
+            "reviewDecision": _review_decision(node),
             "reviewRequests": list(reviewers),
             "statusCheckRollup": _check_entries(node),
             "url": node["url"],

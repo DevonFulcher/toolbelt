@@ -479,7 +479,7 @@ def test_the_query_fetches_review_submission_body_and_author_type():
     from toolbelt.ui.pr_fetch import PR_QUERY
 
     assert (
-        "reviews(last: 100) { nodes { submittedAt body url author { __typename login } } }"
+        "reviews(last: 100) { nodes { state submittedAt body url author { __typename login } } }"
         in PR_QUERY
     )
 
@@ -912,3 +912,46 @@ def test_review_comments_survive_the_cached_lookup_round_trip():
         facts_from_dict(facts_to_dict(facts)).review_comments == facts.review_comments
     )
     assert len(facts.review_comments) == 1
+
+
+def _decided(*reviews: tuple[str, str], decision=None, typename="User"):
+    nodes = [
+        {
+            "state": state,
+            "submittedAt": f"2026-10-02T0{at}:00:00Z",
+            "body": "",
+            "url": "u",
+            "author": {"__typename": typename, "login": login},
+        }
+        for at, (login, state) in enumerate(reviews)
+    ]
+    node = pr_node(reviews={"nodes": nodes}, reviewDecision=decision)
+    return parse_snapshot(response(node)).status.review.value
+
+
+def test_an_approval_counts_when_the_repo_leaves_the_review_decision_empty():
+    assert _decided(("sam", "APPROVED")) == "approved"
+
+
+def test_a_later_comment_does_not_undo_an_approval_but_a_change_request_does():
+    assert _decided(("sam", "APPROVED"), ("sam", "COMMENTED")) == "approved"
+    assert _decided(("sam", "APPROVED"), ("sam", "CHANGES_REQUESTED")) == "reviewed"
+    assert _decided(("sam", "CHANGES_REQUESTED"), ("sam", "APPROVED")) == "approved"
+    assert _decided(("sam", "APPROVED"), ("sam", "DISMISSED")) == "none"
+
+
+def test_one_change_request_outweighs_another_persons_approval():
+    assert _decided(("sam", "APPROVED"), ("kim", "CHANGES_REQUESTED")) == "reviewed"
+
+
+def test_a_bot_approval_or_a_plain_comment_is_not_an_approval():
+    assert (
+        _decided(("copilot-pull-request-reviewer", "APPROVED"), typename="Bot")
+        == "none"
+    )
+    assert _decided(("sam", "COMMENTED")) == "none"
+
+
+def test_githubs_own_review_decision_is_kept_when_it_has_one():
+    assert _decided(("sam", "APPROVED"), decision="REVIEW_REQUIRED") == "none"
+    assert _decided(decision="APPROVED") == "approved"
