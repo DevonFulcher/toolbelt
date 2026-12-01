@@ -1060,7 +1060,7 @@ function LoadedPrSlots({ status }: { status: LoadedStatus }) {
             ) : (
               <Pill tone={PR_TONE[status.pr]}>{status.pr}</Pill>
             )}
-            {status.pr_number !== null && <CopyButton text={String(status.pr_number)} what="PR number" />}
+            {status.pr_url && <CopyButton text={status.pr_url} what="PR URL" />}
           </Slot>
           {status.ci !== "none" ? (
             <Slot id="ci" label="CI">

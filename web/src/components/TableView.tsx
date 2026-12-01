@@ -220,7 +220,7 @@ function PrLink({ status }: { status: LoadedStatus }) {
       ) : (
         <Pill tone={tone}>{text}</Pill>
       )}
-      {status.pr_number !== null && <CopyButton text={String(status.pr_number)} what="PR number" />}
+      {status.pr_url && <CopyButton text={status.pr_url} what="PR URL" />}
     </>
   );
 }

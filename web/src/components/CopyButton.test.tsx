@@ -21,7 +21,7 @@ test("copies the text without activating what the button sits in, and says it co
 
 test("says so when the clipboard refuses", async () => {
   vi.stubGlobal("navigator", { clipboard: { writeText: vi.fn().mockRejectedValue(new Error("denied")) } });
-  render(<CopyButton text="1" what="PR number" />);
-  fireEvent.click(screen.getByRole("button", { name: "Copy PR number" }));
+  render(<CopyButton text="https://github.com/o/r/pull/1" what="PR URL" />);
+  fireEvent.click(screen.getByRole("button", { name: "Copy PR URL" }));
   await waitFor(() => expect(screen.getByRole("button", { name: "Copy failed" })).toBeTruthy());
 });
