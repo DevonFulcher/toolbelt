@@ -31,7 +31,8 @@ and ``default`` apply to every other repo, and ``bump_after_hours`` and
 
 The channels listed (the top-level one and each of ``repos``) are the ones a PR
 can be posted to: the publish dialog lets the user move a PR to any of them, and
-then asks that channel's ``reviewers``. Two entries with the same ``channel``
+then asks that channel's ``reviewers``. A PR can also go as a direct message to the
+reviewer asked about it (anyone in any ``reviewers`` list). Two entries with the same ``channel``
 share it: the first one's reviewers are offered.
 
 Without ``channel`` toolbelt never reads or posts to Slack and a task's next
@@ -91,6 +92,15 @@ class SlackConfig:
         found: dict[str, SlackConfig] = {}
         for config in (self, *(config for _, config in self.repos)):
             found.setdefault(config.channel, config)
+        return tuple(found.values())
+
+    def all_reviewers(self) -> tuple[Person, ...]:
+        """Everyone who may be asked, in any channel (by Slack user ID, the first
+        entry's name): who a direct message can go to."""
+        found: dict[str, Person] = {}
+        for config in (self, *(config for _, config in self.repos)):
+            for person in config.reviewers:
+                found.setdefault(person.id, person)
         return tuple(found.values())
 
     def for_channel(self, channel: str, repo: str) -> SlackConfig:

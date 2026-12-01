@@ -90,18 +90,27 @@ def compose_post(prs: list[PostPr]) -> str:
     return "\n".join([*bullets, "", "Thanks for your time!"])
 
 
-def compose_bump(prs: list[BumpPr], assignee: Person | None) -> str:
-    """A threaded reply under the original post for PRs nobody has looked at."""
+def _bump(prs: list[BumpPr], ask: str) -> str:
     links = [_link(pr) for pr in prs]
     if len(links) == 1:
         subject = f"{links[0]} has"
     else:
         subject = f"{', '.join(links[:-1])} and {links[-1]} have"
-    ask = f"@{assignee.name}, would you" if assignee else "Would someone"
     return (
         f"It has been over a working day and {subject} no comments or reviews yet. "
         f"{ask} mind taking a look? Thanks!"
     )
+
+
+def compose_bump(prs: list[BumpPr], assignee: Person | None) -> str:
+    """A threaded reply under the original post for PRs nobody has looked at."""
+    return _bump(prs, f"@{assignee.name}, would you" if assignee else "Would someone")
+
+
+def compose_direct_bump(prs: list[BumpPr]) -> str:
+    """The bump of a post made as a direct message: it asks its one recipient,
+    who needs no mention."""
+    return _bump(prs, "Would you")
 
 
 def compose_reassign(pr: BumpPr, assignee: Person | None) -> str:

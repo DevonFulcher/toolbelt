@@ -1071,3 +1071,37 @@ def test_a_channel_the_config_does_not_list_is_a_409(tmp_path):
     assert send.status_code == publish.status_code == 409
     assert "CFORGED" in send.json()["detail"]
     assert proxy.sent == []
+
+
+def test_a_dm_to_a_configured_reviewer_is_drafted_and_one_to_anyone_else_is_a_409(rig):
+    _, repo_id, proxy, client = rig
+    selection = [
+        {"repo": "o/r", "number": 1, "included": True, "channel": "dm:UW"},
+        {"repo": "o/r", "number": 2, "included": True, "channel": "dm:UW"},
+    ]
+
+    drafted = client.post(
+        "/api/slack/draft",
+        json={"id": f"{repo_id}:a", "assignee_id": None, "selection": selection},
+    )
+    forged = client.post(
+        "/api/slack/draft",
+        json={
+            "id": f"{repo_id}:a",
+            "assignee_id": None,
+            "selection": [{**selection[0], "channel": "dm:UNKNOWN"}],
+        },
+    )
+    body = send_json(
+        f"{repo_id}:a", "post", "hi", None, None, [{"repo": "o/r", "number": 1}]
+    )
+    body["groups"][0]["channel"] = "dm:UNKNOWN"
+    sent = client.post("/api/slack/send", json=body)
+    published = client.post("/api/slack/publish", json=body)
+
+    assert drafted.status_code == 200
+    (group,) = drafted.json()["groups"]
+    assert group["channel"] == {"id": "dm:UW", "name": "DM to will"}
+    assert "@" not in group["text"]
+    assert forged.status_code == sent.status_code == published.status_code == 409
+    assert proxy.sent == []

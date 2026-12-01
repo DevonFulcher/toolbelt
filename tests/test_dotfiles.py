@@ -422,13 +422,13 @@ def test_optional_link_with_missing_source_is_skipped(machine: Machine) -> None:
     manifest = machine.private / "dotfiles.toml"
     manifest.write_text(
         manifest.read_text()
-        + '''
+        + """
 [[link]]
 src = "~/git/work-only/skill"
 dest = "~/.agents/skills/work-only"
 kind = "dir"
 optional = true
-'''
+"""
     )
     plan = plan_for(machine)
     assert machine.home / ".agents/skills/work-only" not in {

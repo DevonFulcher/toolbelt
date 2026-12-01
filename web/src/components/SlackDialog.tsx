@@ -59,7 +59,12 @@ const coverOf = (group: SlackDraftGroup, picks: Picks): string =>
     .map((pr) => `${keyOf(pr)}:${picks[keyOf(pr)].assignee}`)
     .join("|");
 
-const channelLabel = (channel: SlackChannel): string => (channel.name ? `${channel.name} (${channel.id})` : channel.id);
+/** A destination that is a direct message to one reviewer: `dm:<Slack user ID>`. */
+const DM_PREFIX = "dm:";
+const DM_OPTION = "dm";
+const isDm = (channel: string): boolean => channel.startsWith(DM_PREFIX);
+const channelLabel = (channel: SlackChannel): string =>
+  channel.name && !isDm(channel.id) ? `${channel.name} (${channel.id})` : (channel.name ?? channel.id);
 const candidateOptions = (group: SlackDraftGroup): SelectOption[] =>
   group.candidates.map((person) => ({ value: person.id, label: person.name }));
 const nameOf = (group: SlackDraftGroup, personId: string | null): string | undefined =>
@@ -180,8 +185,11 @@ export function SlackDialog({
       },
     });
 
-  const moveTo = (pr: SlackDraftPr, channel: string): void =>
-    redraft({ ...picks, [keyOf(pr)]: { ...picks[keyOf(pr)], channel } });
+  const moveTo = (pr: SlackDraftPr, channel: string, assignee?: string): void =>
+    redraft({
+      ...picks,
+      [keyOf(pr)]: { ...picks[keyOf(pr)], channel, assignee: assignee ?? picks[keyOf(pr)].assignee },
+    });
 
   // Asking someone else changes the name in the message, keeping any edits made to it.
   // Of several PRs in one message, asking about one changes only the lines linking that PR.
@@ -350,11 +358,12 @@ export function SlackDialog({
             const askedAbout = members.map((pr) => picks[keyOf(pr)].assignee);
             const same = askedAbout.every((who) => who === askedAbout[0]);
             const label = channelLabel(group.channel);
+            const direct = isDm(channel);
             return (
               <section key={channel} className="slack-group" aria-label={`Message for ${label}`}>
                 <h3 className="slack-group-title">
                   {group.channel.name ?? channel}
-                  {group.channel.name && <code className="slack-channel-id">{channel}</code>}
+                  {group.channel.name && !direct && <code className="slack-channel-id">{channel}</code>}
                 </h3>
                 {draft.kind !== "post" && (
                   <p className="muted">
@@ -403,23 +412,30 @@ export function SlackDialog({
                               <span className="muted">{pr.title}</span>
                             </label>
                             <span className="slack-pr-controls">
-                              {draft.channels.length > 1 && (
-                                <StableSelect
-                                  ariaLabel={`Channel for ${keyOf(pr)}`}
-                                  value={pick?.channel ?? channel}
-                                  disabled={busy}
-                                  onChange={(value) => moveTo(pr, value)}
-                                  options={draft.channels.map((option) => ({
+                              <StableSelect
+                                ariaLabel={`Channel for ${keyOf(pr)}`}
+                                value={isDm(pick?.channel ?? channel) ? DM_OPTION : (pick?.channel ?? channel)}
+                                disabled={busy}
+                                onChange={(value) =>
+                                  value === DM_OPTION ? moveTo(pr, `${DM_PREFIX}${pick?.assignee}`) : moveTo(pr, value)
+                                }
+                                options={[
+                                  ...draft.channels.map((option) => ({
                                     value: option.id,
                                     label: option.name ?? option.id,
-                                  }))}
-                                />
-                              )}
+                                  })),
+                                  // A message to the reviewer asked about the PR: needs one chosen.
+                                  { value: DM_OPTION, label: "Direct message", disabled: pick?.assignee == null },
+                                ]}
+                              />
                               <StableSelect
                                 ariaLabel={`Ask about ${keyOf(pr)}`}
                                 value={pick?.assignee ?? ""}
                                 disabled={busy || !pick?.included}
-                                onChange={(value) => askAbout(group, pr, value)}
+                                onChange={(value) =>
+                                  // Asking someone else about a PR in a DM moves it to that person's DM.
+                                  direct ? moveTo(pr, `${DM_PREFIX}${value}`, value) : askAbout(group, pr, value)
+                                }
                                 options={[
                                   ...(pick?.assignee == null ? [{ value: "", label: "nobody chosen" }] : []),
                                   ...candidateOptions(group),
@@ -447,7 +463,7 @@ export function SlackDialog({
                   <>
                     {draft.kind === "post" && (
                       <p className="muted">
-                        Posts to <code>{channel}</code> about{" "}
+                        Posts to {direct ? <strong>{group.channel.name}</strong> : <code>{channel}</code>} about{" "}
                         {members.map((pr, index) => (
                           <span key={pr.url}>
                             {index > 0 && ", "}
@@ -457,30 +473,32 @@ export function SlackDialog({
                         .
                       </p>
                     )}
-                    <label className="slack-field">
-                      <span className="slack-label">{members.length > 1 ? "Ask everyone" : "Ask"}</span>
-                      <StableSelect
-                        ariaLabel={`Ask everyone in ${label}`}
-                        value={same ? (askedAbout[0] ?? "") : ""}
-                        disabled={busy}
-                        onChange={(value) => askAll(group, value)}
-                        options={[
-                          ...(askedAbout[0] == null || !same
-                            ? [
-                                {
-                                  value: "",
-                                  label:
-                                    members.length > 1 && askedAbout.some((who) => who !== null)
-                                      ? "different people"
-                                      : "nobody chosen",
-                                  disabled: true,
-                                },
-                              ]
-                            : []),
-                          ...candidateOptions(group),
-                        ]}
-                      />
-                    </label>
+                    {!direct && (
+                      <label className="slack-field">
+                        <span className="slack-label">{members.length > 1 ? "Ask everyone" : "Ask"}</span>
+                        <StableSelect
+                          ariaLabel={`Ask everyone in ${label}`}
+                          value={same ? (askedAbout[0] ?? "") : ""}
+                          disabled={busy}
+                          onChange={(value) => askAll(group, value)}
+                          options={[
+                            ...(askedAbout[0] == null || !same
+                              ? [
+                                  {
+                                    value: "",
+                                    label:
+                                      members.length > 1 && askedAbout.some((who) => who !== null)
+                                        ? "different people"
+                                        : "nobody chosen",
+                                    disabled: true,
+                                  },
+                                ]
+                              : []),
+                            ...candidateOptions(group),
+                          ]}
+                        />
+                      </label>
+                    )}
                     <label className="slack-field">
                       <span className="slack-label">Message</span>
                       <textarea

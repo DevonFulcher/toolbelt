@@ -491,11 +491,88 @@ describe("the Post in Slack dialog", () => {
       expect(screen.getByLabelText("Channel for o/other#7")).toHaveValue("DOTHER");
     });
 
-    test("there is no channel picker when there is only one channel", async () => {
+    test("with one channel the picker still offers a direct message to the reviewer asked about the PR", async () => {
       serve({});
-      await openAll();
+      await open();
 
-      expect(screen.queryByLabelText("Channel for o/r#1")).toBeNull();
+      const picker = screen.getByLabelText("Channel for o/r#1");
+      expect(picker).toHaveValue("DTEST");
+      expect(
+        within(picker)
+          .getAllByRole("option")
+          .map((option) => option.textContent),
+      ).toEqual(["DTEST", "Direct message"]);
+    });
+
+    describe("a direct message to the reviewer", () => {
+      const dmGroup = (): SlackDraftGroup => ({
+        channel: { id: "dm:UA", name: "DM to alan" },
+        text: "[Bottom](https://github.com/o/r/pull/1) `+20/-4`\n\nThanks for your time!",
+        assignee: { id: "UA", name: "alan" },
+        candidates: [
+          { id: "UW", name: "will" },
+          { id: "UA", name: "alan" },
+        ],
+        prs: [draftPr(1, "Bottom", { channel: "dm:UA" })],
+      });
+
+      test("choosing it moves the PR to the DM of its reviewer and asks the server again", async () => {
+        const calls = serve({ redrafts: [{ ...draft(), groups: [dmGroup()] }] });
+        await open();
+
+        fireEvent.change(screen.getByLabelText("Channel for o/r#1"), { target: { value: "dm" } });
+
+        await waitFor(() => expect(screen.getByRole("region", { name: "Message for DM to alan" })).toBeInTheDocument());
+        expect(bodyOf(calls, 1).selection).toEqual([
+          { repo: "o/r", number: 1, included: true, channel: "dm:UA", assignee_id: "UA" },
+        ]);
+        const section = screen.getByRole("region", { name: "Message for DM to alan" });
+        expect(within(section).getByRole("heading")).toHaveTextContent("DM to alan");
+        expect(within(section).queryByText("dm:UA")).toBeNull();
+        expect(screen.getByLabelText("Channel for o/r#1")).toHaveValue("dm");
+        // the recipient is fixed: there is no Ask-everyone picker to disagree with it
+        expect(screen.queryByLabelText(/Ask everyone/)).toBeNull();
+      });
+
+      test("asking someone else about a PR in a DM moves it to that person's DM", async () => {
+        const calls = serve({ draft: { ...draft(), groups: [dmGroup()] }, redrafts: [draft()] });
+        await open();
+
+        fireEvent.change(screen.getByLabelText("Ask about o/r#1"), { target: { value: "UW" } });
+
+        await waitFor(() => expect(calls).toHaveLength(2));
+        expect(bodyOf(calls, 1).selection).toEqual([
+          { repo: "o/r", number: 1, included: true, channel: "dm:UW", assignee_id: "UW" },
+        ]);
+      });
+
+      test("Post sends the DM as a message to the dm destination", async () => {
+        const calls = serve({ draft: { ...draft(), groups: [dmGroup()] } });
+        await open();
+
+        fireEvent.click(screen.getByRole("button", { name: "Post" }));
+
+        await waitFor(() => expect(calls).toHaveLength(2));
+        expect(bodyOf(calls, 1).groups).toEqual([
+          {
+            channel: "dm:UA",
+            text: dmGroup().text,
+            assignee_id: "UA",
+            prs: [{ repo: "o/r", number: 1, assignee_id: "UA" }],
+          },
+        ]);
+      });
+
+      test("a PR with nobody asked cannot be moved to a DM", async () => {
+        serve({ draft: draft({}, { prs: [draftPr(1, "Bottom", { assignee: null })] }) });
+        await open();
+
+        const option = within(screen.getByLabelText("Channel for o/r#1")).getByRole("option", {
+          name: "Direct message",
+        });
+
+        expect(option).toBeDisabled();
+      });
     });
 
     test("moving a PR to another channel asks the server again and shows it there with that channel's reviewers", async () => {

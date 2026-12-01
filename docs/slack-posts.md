@@ -73,6 +73,19 @@ bottom first, stacks side by side) and marks drafts ready, then posts each
 channel's message once all of its PRs are published; one that fails to publish
 holds back its channel's message and says why on the cards.
 
+A PR can also go as a **direct message** to the reviewer asked about it: pick
+"Direct message" in its channel picker (an opt-in, per PR; the default is its
+repo's channel). PRs headed for the same reviewer's DM are one message, a
+different reviewer is a message of their own, and the text mentions nobody. The
+recipient can be anyone in any `reviewers` list; choosing someone else for a PR
+in a DM moves it to that person's DM. Slack accepts a user ID where it takes a
+channel, so the message is sent to the user; the post is recorded under the DM
+channel Slack reports (`D...`, from the message link). A bump of such a post
+replies in that DM thread and asks the same reviewer again (no one else is
+chosen); a DM thread cannot be reassigned. Only a `D...` channel whose post asked
+a configured reviewer counts as a DM toolbelt posted: a message in any other
+unlisted channel is still never replied to.
+
 Each PR is listed with a checkbox, who is asked about it and a line on where it
 stands (`+added/-deleted`, CI, review, open
 comments, conflicts). Unchecking a PR leaves it out of the message; the PRs

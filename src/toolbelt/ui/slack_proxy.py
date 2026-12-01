@@ -32,6 +32,7 @@ TIMEOUT_SECONDS = 240.0
 Runner = Callable[[list[str], str], Awaitable[str]]
 
 _LINK_TS = re.compile(r"/p(\d{10})(\d{6})")
+_LINK_CHANNEL = re.compile(r"/archives/([A-Z0-9]+)/p")
 
 
 class SlackProxyError(RuntimeError):
@@ -59,6 +60,10 @@ class SentMessage:
     read_back: str | None
     cost_usd: float
     session_id: str | None = None
+    #: The channel Slack posted in, from the link (a direct message goes to a
+    #: user ID but lives in a channel of its own, ``D...``); ``None`` when the
+    #: link names none.
+    channel: str | None = None
 
 
 #: ``claude`` gives up with this on stderr when the machine is too busy to hand
@@ -117,13 +122,18 @@ async def claude_runner(args: list[str], prompt: str) -> str:
 def _send_prompt(channel: str, text: str, thread_ts: str | None) -> str:
     thread = f'\n  thread_ts: "{thread_ts}"' if thread_ts else ""
     read_ts = thread_ts or "the timestamp of the message you sent"
+    read_channel = (
+        "the channel ID in the message link the send returned (the part after /archives/)"
+        if channel.startswith("U")
+        else f'"{channel}"'
+    )
     return f"""Do exactly these steps and nothing else.
 
 1. Call the Slack tool slack_send_message once with:
   channel_id: "{channel}"
   message: the text between the lines BEGIN and END below, exactly as written, character for character (without the BEGIN and END lines). Change nothing, add nothing, do not reformat.{thread}
   unfurl_app_links: false
-2. Call slack_read_thread once with channel_id "{channel}" and message_ts "{read_ts}" (limit 100, response_format "concise") and find the message you just sent: the parent message if you posted at the top level, otherwise the last reply by you in the thread.
+2. Call slack_read_thread once with channel_id {read_channel} and message_ts "{read_ts}" (limit 100, response_format "concise") and find the message you just sent: the parent message if you posted at the top level, otherwise the last reply by you in the thread.
 3. Answer with only a JSON object: {{"link": "<the message link the send returned>", "read_back": "<the text of that message exactly as slack_read_thread returned it>"}}. If the send failed, answer {{"error": "<the error>"}} instead.
 
 BEGIN
@@ -181,6 +191,7 @@ class SlackProxy:
             )
         ts = f"{match.group(1)}.{match.group(2)}"
         read_back = answer.get("read_back")
+        in_channel = _LINK_CHANNEL.search(link)
         return SentMessage(
             link=link,
             ts=ts,
@@ -188,4 +199,5 @@ class SlackProxy:
             read_back=str(read_back) if read_back else None,
             cost_usd=session.cost_usd,
             session_id=session.session_id,
+            channel=in_channel.group(1) if in_channel else None,
         )

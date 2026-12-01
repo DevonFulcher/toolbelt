@@ -162,3 +162,19 @@ class TestStalledStdin:
         with pytest.raises(SlackProxyError, match="boom"):
             asyncio.run(claude_runner([], "p"))
         assert len(calls) == 1
+
+
+def test_the_channel_slack_posted_in_is_read_from_the_link():
+    sent, _ = send(envelope({"link": LINK, "read_back": "x"}))
+
+    assert sent.channel == "D04460UT8GK"
+
+
+def test_a_message_to_a_user_id_is_read_back_from_the_channel_of_the_link():
+    runner = Runner(envelope({"link": LINK, "read_back": "x"}))
+
+    asyncio.run(SlackProxy(runner).send(channel="U04460UT8GK", text="hi"))
+
+    prompt = runner.calls[0][1]
+    assert 'channel_id: "U04460UT8GK"' in prompt
+    assert "the channel ID in the message link the send returned" in prompt

@@ -1085,3 +1085,148 @@ def test_publishing_posts_a_pr_an_agent_holds_without_publishing_it():
     rig.kinds["b"] = "wait_review"
     with pytest.raises(SlackNotApplicable, match="no longer ready"):
         rig.service.needs_publish(pr_b)
+
+
+# ---- direct messages ------------------------------------------------------------
+
+
+def dm_rig() -> Rig:
+    """Posts go to a DM channel D123 when sent to a user ID (as Slack does)."""
+    rig = Rig()
+    gate = rig.send_message
+
+    async def send_to_user(**kwargs):
+        sent = await gate(**kwargs)
+        if kwargs["channel"].startswith("U"):
+            return SentMessage(
+                link=f"https://s.slack.com/archives/D123/p{sent.ts.replace('.', '')}",
+                ts=sent.ts,
+                thread_ts=sent.thread_ts,
+                read_back=sent.read_back,
+                cost_usd=sent.cost_usd,
+                session_id=sent.session_id,
+                channel="D123",
+            )
+        return sent
+
+    rig.service._send = send_to_user
+    return rig
+
+
+def to_dm(number: int, user: str = "UD") -> api.SlackDraftSelection:
+    return selected(number, channel=f"dm:{user}")
+
+
+def test_prs_headed_for_the_same_reviewers_dm_are_one_message_without_a_mention():
+    rig = Rig()
+
+    draft = rig.service.draft(1, "c", None, [to_dm(1), to_dm(2), to_dm(3, "UW")])
+
+    assert [g.channel.id for g in draft.groups] == ["dm:UD", "dm:UW"]
+    dan, will = draft.groups
+    assert dan.channel.name == "DM to dan" and will.channel.name == "DM to will"
+    assert [pr.number for pr in dan.prs] == [1, 2]
+    assert [pr.number for pr in will.prs] == [3]
+    assert "@" not in dan.text and dan.text.count("/pull/") == 2
+    assert dan.assignee == api.SlackPerson(id="UD", name="dan")
+    assert {pr.assignee.name for pr in dan.prs} == {"dan"}  # type: ignore[union-attr]
+    assert [p.name for p in dan.candidates] == [
+        "will",
+        "alan",
+        "dan",
+    ]  # who a PR could move to
+
+
+def test_a_dm_may_go_to_a_reviewer_of_any_configured_entry():
+    rig = two_repo_rig()
+
+    rig.service._config = SlackConfig(
+        channel="DTEST",
+        reviewers=(WILL,),
+        repos=(("o/other", SlackConfig(channel="DOTHER", reviewers=(ANA,))),),
+    )
+    draft = rig.service.draft(1, "c", None, [to_dm(3, "UN")])
+
+    assert draft.groups[-1].channel == api.SlackChannel(id="dm:UN", name="DM to ana")
+
+
+def test_a_dm_to_someone_who_is_not_a_configured_reviewer_is_refused():
+    rig = Rig()
+
+    with pytest.raises(SlackNotApplicable, match="UNKNOWN"):
+        rig.service.draft(1, "c", None, [to_dm(3, "UNKNOWN")])
+    with pytest.raises(SlackNotApplicable, match="UNKNOWN"):
+        post(rig, request(channel="dm:UNKNOWN"))
+    assert rig.sent == []
+
+
+def test_a_post_to_a_dm_goes_to_the_user_and_records_the_dm_channel_slack_posted_in():
+    rig = dm_rig()
+
+    post(
+        rig,
+        request(channel="dm:UD", text="hi https://github.com/o/r/pull/3", numbers=(3,)),
+    )
+
+    (call,) = rig.sent
+    assert call["channel"] == "UD" and call["thread_ts"] is None
+    (row,) = rig.rows
+    assert (row.channel, row.pr_number, row.assignee_name) == ("D123", 3, "dan")
+    assert rig.sessions[0].purpose == "post"
+
+
+def test_a_dm_whose_link_names_no_channel_is_not_recorded():
+    rig = Rig()  # its sender answers with a DTEST link and no channel
+
+    post(rig, request(channel="dm:UD", numbers=(3,)))
+
+    assert rig.rows == []
+    assert "names no channel" in (notice(rig, 3) or "")
+
+
+def dm_thread(rig: Rig, number=1, hours_ago=30):
+    rig.post_row(number, hours_ago, thread="1.0", assignee="dan")
+    rig.rows[-1] = SlackPostRow(**{**rig.rows[-1].__dict__, "channel": "D123"})
+    rig.tracker.reload()
+
+
+def test_a_post_in_a_dm_is_bumped_in_that_dm_thread_asking_the_same_reviewer():
+    rig = dm_rig()
+    rig.kinds["a"] = "bump_slack"
+    dm_thread(rig)
+
+    draft = rig.service.draft(1, "a", None)
+
+    group = draft.groups[0]
+    assert group.channel == api.SlackChannel(id="D123", name="DM to dan")
+    assert group.assignee == api.SlackPerson(id="UD", name="dan")
+    assert "Would you mind taking a look" in group.text and "someone" not in group.text
+    post(
+        rig,
+        request(
+            "bump", thread_ts="1.0", channel="D123", text=group.text, assignee_id="UD"
+        ),
+    )
+    assert rig.sent[0]["channel"] == "D123" and rig.sent[0]["thread_ts"] == "1.0"
+    assert rig.rows[-1].assignee_name == "dan" and rig.rows[-1].channel == "D123"
+
+
+def test_a_dm_thread_cannot_be_reassigned():
+    rig = dm_rig()
+    dm_thread(rig)
+
+    with pytest.raises(SlackNotApplicable, match="direct message"):
+        rig.service.draft(1, "a", None, reassign=True)
+    with pytest.raises(SlackNotApplicable, match="direct message"):
+        post(rig, request("reassign", thread_ts="1.0", channel="D123"))
+
+
+def test_a_dm_that_asked_nobody_we_know_is_not_replied_to_like_any_unlisted_channel():
+    rig = dm_rig()
+    rig.kinds["a"] = "bump_slack"
+    dm_thread(rig)
+    rig.rows[-1] = SlackPostRow(**{**rig.rows[-1].__dict__, "assignee_id": "UNKNOWN"})
+    rig.tracker.reload()
+
+    with pytest.raises(SlackNotApplicable, match="D123"):
+        rig.service.draft(1, "a", None)

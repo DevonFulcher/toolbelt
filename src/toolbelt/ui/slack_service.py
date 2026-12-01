@@ -31,6 +31,7 @@ from toolbelt.ui.slack_compose import (
     Person,
     PostPr,
     compose_bump,
+    compose_direct_bump,
     compose_post,
     compose_reassign,
     to_slack,
@@ -41,6 +42,9 @@ from toolbelt.ui.slack_tracker import SlackTracker
 from toolbelt.ui.snapshot import descendants
 
 LOGGER = logging.getLogger(__name__)
+
+#: A destination ``dm:<Slack user ID>`` is a direct message to that reviewer.
+DM_PREFIX = "dm:"
 
 
 class SlackNotApplicable(Exception):
@@ -159,15 +163,43 @@ class SlackService:
                 return pr
         raise SlackUnknown(f"{ref.repo}#{ref.number} is not a tracked PR")
 
-    def _person(self, person_id: str | None, config: SlackConfig) -> Person | None:
-        """The reviewer with this id among those of ``config``."""
-        return next((p for p in config.reviewers if p.id == person_id), None)
+    def _person(
+        self, person_id: str | None, reviewers: SlackConfig | tuple[Person, ...]
+    ) -> Person | None:
+        """The reviewer with this id among ``reviewers`` (or those of a config)."""
+        people = (
+            reviewers.reviewers if isinstance(reviewers, SlackConfig) else reviewers
+        )
+        return next((p for p in people if p.id == person_id), None)
 
     def _channel_options(self) -> list[api.SlackChannel]:
         return [
             api.SlackChannel(id=config.channel, name=config.name)
             for config in self._config.channels()
         ]
+
+    def _recipient(self, channel: str) -> Person | None:
+        """Who a ``dm:<user id>`` destination goes to; ``None`` for a channel.
+        Refuses a user the config does not list as a reviewer."""
+        if not channel.startswith(DM_PREFIX):
+            return None
+        user = channel.removeprefix(DM_PREFIX)
+        person = next((p for p in self._config.all_reviewers() if p.id == user), None)
+        if person is None:
+            raise SlackNotApplicable(f"{user} is not a reviewer Slack is set up for.")
+        return person
+
+    def _is_dm_we_posted(self, last: SlackPostRow) -> Person | None:
+        """Who the thread of ``last`` is a direct message to: a channel the
+        config does not list, named ``D...``, whose post asked a reviewer. A
+        post found in any other unlisted channel is not one of ours."""
+        if last.channel in {c.channel for c in self._config.channels()}:
+            return None
+        if not last.channel.startswith("D"):
+            return None
+        return next(
+            (p for p in self._config.all_reviewers() if p.id == last.assignee_id), None
+        )
 
     def _config_of_channel(self, channel: str, repo: str) -> SlackConfig:
         """The settings for a PR of ``repo`` posted in ``channel``; refuses a
@@ -267,6 +299,9 @@ class SlackService:
 
         history = self._posts()
         groups = []
+        for key, channel in channel_of.items():  # a destination the config lacks
+            if self._recipient(channel) is None:
+                self._config_of_channel(channel, key[0])
         for config in self._config.channels():
             members = [
                 c
@@ -278,8 +313,15 @@ class SlackService:
                     config.channel, members, included, picked, assignee_id, history
                 )
                 groups.append(group)
-        for key, channel in channel_of.items():  # a channel the config lacks
-            self._config_of_channel(channel, key[0])
+        for channel in dict.fromkeys(channel_of.values()):
+            recipient = self._recipient(channel)
+            if recipient is not None:
+                members = [
+                    c
+                    for c in candidates
+                    if channel_of[(c.pr.repo, c.pr.number)] == channel
+                ]
+                groups.append(self._dm_group(channel, recipient, members, included))
         return api.SlackDraft(
             kind="post",
             groups=groups,
@@ -348,29 +390,12 @@ class SlackService:
                     or stack_person[stack]
                 )
         covered_prs = [c.pr for c in members if (c.pr.repo, c.pr.number) in included]
-        numbers = {(pr.repo_id, pr.branch): pr.number for pr in covered_prs}
-        text = ""
-        if covered_prs:
-            text = compose_post(
-                [
-                    PostPr(
-                        number=pr.number,
-                        url=pr.url,
-                        title=pr.title,
-                        additions=pr.additions,
-                        deletions=pr.deletions,
-                        assignee=asked[(pr.repo, pr.number)],
-                        parent_number=numbers.get(
-                            (pr.repo_id, self._parents(pr.repo_id).get(pr.branch, ""))
-                        ),
-                    )
-                    for pr in covered_prs
-                ]
-            )
+        text = self._post_text(covered_prs, asked)
         first_config = config_of[(members[0].pr.repo, members[0].pr.number)]
         return (
             self._group_of(
-                first_config,
+                api.SlackChannel(id=first_config.channel, name=first_config.name),
+                first_config.reviewers,
                 text,
                 asked[(covered_prs[0].repo, covered_prs[0].number)]
                 if covered_prs
@@ -389,6 +414,65 @@ class SlackService:
             history,
         )
 
+    def _post_text(
+        self,
+        covered: list[SlackPr],
+        asked: dict[tuple[str, int], Person | None] | None,
+    ) -> str:
+        """The post for ``covered`` (bottom of a stack first); each PR line asks
+        the person ``asked`` names (``None``: nobody is mentioned)."""
+        if not covered:
+            return ""
+        numbers = {(pr.repo_id, pr.branch): pr.number for pr in covered}
+        return compose_post(
+            [
+                PostPr(
+                    number=pr.number,
+                    url=pr.url,
+                    title=pr.title,
+                    additions=pr.additions,
+                    deletions=pr.deletions,
+                    assignee=asked[(pr.repo, pr.number)] if asked else None,
+                    parent_number=numbers.get(
+                        (pr.repo_id, self._parents(pr.repo_id).get(pr.branch, ""))
+                    ),
+                )
+                for pr in covered
+            ]
+        )
+
+    def _dm_group(
+        self,
+        channel: str,
+        recipient: Person,
+        members: list[_Candidate],
+        included: set[tuple[str, int]],
+    ) -> api.SlackDraftGroup:
+        """A direct message to ``recipient`` about the PRs headed for it. They
+        are the one asked about each PR, so the message mentions nobody. Whoever
+        else a PR could ask is offered per PR: choosing one moves it to that
+        person's message."""
+        covered = [c.pr for c in members if (c.pr.repo, c.pr.number) in included]
+        return api.SlackDraftGroup(
+            channel=api.SlackChannel(id=channel, name=f"DM to {recipient.name}"),
+            text=self._post_text(covered, None),
+            assignee=_person_model(recipient),
+            candidates=[
+                api.SlackPerson(id=p.id, name=p.name)
+                for p in self._config.all_reviewers()
+            ],
+            prs=[
+                self._draft_pr(
+                    c.pr,
+                    (c.pr.repo, c.pr.number) in included,
+                    recipient,
+                    channel,
+                    c.ready,
+                )
+                for c in members
+            ],
+        )
+
     def _draft_bump(
         self, repo_id: int, branch: str, assignee_id: str | None
     ) -> api.SlackDraft:
@@ -398,6 +482,7 @@ class SlackService:
         last = _last_post(history, pr)
         assert last is not None
         config = self._require_configured_channel(last, pr)
+        recipient = self._is_dm_we_posted(last)
         due = self._bump_due_in_thread(last.channel, last.thread_ts, history)
         asked = frozenset(
             row.assignee_name
@@ -406,6 +491,19 @@ class SlackService:
             and row.channel == last.channel
             and row.thread_ts == last.thread_ts
         )
+        bumped = [
+            BumpPr(p.repo, p.number, p.url, p.additions, p.deletions) for p in due
+        ]
+        if recipient is not None:  # a direct message asks its one recipient again
+            return self._thread_draft(
+                "bump",
+                compose_direct_bump(bumped),
+                recipient,
+                due,
+                last,
+                config,
+                recipient,
+            )
         chosen = self._person(assignee_id, config) or choose_assignee(
             config,
             repo=pr.repo,
@@ -414,11 +512,9 @@ class SlackService:
             bump=True,
             exclude=asked,
         )
-        text = compose_bump(
-            [BumpPr(p.repo, p.number, p.url, p.additions, p.deletions) for p in due],
-            chosen,
+        return self._thread_draft(
+            "bump", compose_bump(bumped, chosen), chosen, due, last, config, None
         )
-        return self._thread_draft("bump", text, chosen, due, last, config)
 
     def _draft_reassign(
         self, repo_id: int, branch: str, assignee_id: str | None
@@ -439,6 +535,11 @@ class SlackService:
                 f"{pr.repo}#{pr.number} is not posted in Slack: post it first."
             )
         config = self._require_configured_channel(last, pr)
+        if self._is_dm_we_posted(last) is not None:
+            raise SlackNotApplicable(
+                f"{pr.repo}#{pr.number} was posted as a direct message: it cannot be "
+                "reassigned. Bump it to ask the same reviewer again."
+            )
         asked = frozenset(
             row.assignee_name
             for row in history
@@ -456,7 +557,7 @@ class SlackService:
             BumpPr(pr.repo, pr.number, pr.url, pr.additions, pr.deletions),
             chosen,
         )
-        return self._thread_draft("reassign", text, chosen, [pr], last, config)
+        return self._thread_draft("reassign", text, chosen, [pr], last, config, None)
 
     def _bump_due_in_thread(
         self, channel: str, thread_ts: str, history: list[SlackPostRow]
@@ -489,13 +590,20 @@ class SlackService:
         prs: list[SlackPr],
         last: SlackPostRow,
         config: SlackConfig,
+        recipient: Person | None,
     ) -> api.SlackDraft:
-        """A reply in the thread of ``last``: one message, in its channel."""
+        """A reply in the thread of ``last``: one message, in its channel (a
+        direct message to ``recipient`` when it is one)."""
+        channel = api.SlackChannel(
+            id=last.channel,
+            name=f"DM to {recipient.name}" if recipient else config.name,
+        )
         return api.SlackDraft(
             kind=kind,
             groups=[
                 self._group_of(
-                    config,
+                    channel,
+                    (recipient,) if recipient else config.reviewers,
                     text,
                     chosen,
                     [
@@ -511,18 +619,17 @@ class SlackService:
 
     def _group_of(
         self,
-        config: SlackConfig,
+        channel: api.SlackChannel,
+        reviewers: tuple[Person, ...],
         text: str,
         chosen: Person | None,
         prs: list[api.SlackDraftPr],
     ) -> api.SlackDraftGroup:
         return api.SlackDraftGroup(
-            channel=api.SlackChannel(id=config.channel, name=config.name),
+            channel=channel,
             text=text,
             assignee=_person_model(chosen),
-            candidates=[
-                api.SlackPerson(id=p.id, name=p.name) for p in config.reviewers
-            ],
+            candidates=[api.SlackPerson(id=p.id, name=p.name) for p in reviewers],
             prs=prs,
         )
 
@@ -561,14 +668,17 @@ class SlackService:
         self, last: SlackPostRow, pr: SlackPr
     ) -> SlackConfig:
         """A bump replies in the thread of the last post, which must be in a
-        channel the config lists: a thread elsewhere (an imported post in
-        another channel) is never replied to. Returns that channel's settings."""
-        if last.channel not in {config.channel for config in self._config.channels()}:
-            raise SlackNotApplicable(
-                f"{pr.repo}#{pr.number} was last posted in {last.channel}, not in "
-                "a channel Slack is set up for."
-            )
-        return self._config.for_channel(last.channel, pr.repo)
+        channel the config lists or a direct message we posted: a thread
+        elsewhere (an imported post in another channel) is never replied to.
+        Returns the settings that apply (a direct message: those of the repo)."""
+        if last.channel in {config.channel for config in self._config.channels()}:
+            return self._config.for_channel(last.channel, pr.repo)
+        if self._is_dm_we_posted(last) is not None:
+            return self._config.for_repo(pr.repo)
+        raise SlackNotApplicable(
+            f"{pr.repo}#{pr.number} was last posted in {last.channel}, not in "
+            "a channel Slack is set up for."
+        )
 
     def _record(self, session_id: str | None, purpose: str, cost_usd: float) -> None:
         """Records what a session cost under its id (a session with no id stays
@@ -696,7 +806,11 @@ class SlackService:
             prs = [self._pr_of(ref) for ref in message.prs]
             if not prs:
                 raise SlackNotApplicable("The message names no PR.")
-            if message.channel not in channels:
+            if (
+                request.kind == "post"
+                and self._recipient(message.channel) is None
+                and message.channel not in channels
+            ):
                 raise SlackNotApplicable(
                     f"{message.channel} is not a channel Slack is set up for."
                 )
@@ -723,6 +837,11 @@ class SlackService:
                     )
                 if request.kind != "post" and last is not None:
                     self._require_configured_channel(last, pr)
+                    if request.kind == "reassign" and self._is_dm_we_posted(last):
+                        raise SlackNotApplicable(
+                            f"{pr.repo}#{pr.number} was posted as a direct message: "
+                            "it cannot be reassigned."
+                        )
                     if last.channel != message.channel:
                         raise SlackNotApplicable(
                             f"{pr.repo}#{pr.number} was posted in {last.channel}, "
@@ -765,33 +884,51 @@ class SlackService:
     ) -> str | None:
         """Posts and records it; returns what Slack's copy lacked, if anything."""
         message = group.group
-        configs = {
-            (pr.repo, pr.number): self._config.for_channel(message.channel, pr.repo)
+        recipient = self._recipient(message.channel) if kind == "post" else None
+        listed = {config.channel for config in self._config.channels()}
+        direct = recipient is not None or message.channel not in listed
+        # A direct message may ask any reviewer of the config, a channel its own.
+        people = {
+            (pr.repo, pr.number): (
+                self._config.all_reviewers()
+                if direct
+                else self._config.for_channel(message.channel, pr.repo).reviewers
+            )
             for pr in group.prs
         }
-        mentions = {
-            p.name: p.id for config in configs.values() for p in config.reviewers
-        }
+        mentions = {p.name: p.id for reviewers in people.values() for p in reviewers}
         text = to_slack(message.text, mentions)
         sent = await self._send(
-            channel=message.channel,
+            # Slack takes a user ID where it takes a channel for a first direct message.
+            channel=recipient.id if recipient is not None else message.channel,
             text=text,
             thread_ts=thread_ts if kind != "post" else None,
         )
         self._record(sent.session_id, kind, sent.cost_usd)
+        posted_in = message.channel
+        if recipient is not None:
+            if sent.channel is None:
+                raise RuntimeError(
+                    "Slack posted the direct message but its link names no channel: "
+                    f"it cannot be recorded ({sent.link})"
+                )
+            posted_in = sent.channel
         asked = {(ref.repo, ref.number): ref.assignee_id for ref in message.prs}
 
         def person_for(pr: SlackPr) -> Person | None:
-            """Who was asked about this PR: its own assignee, else the message's."""
+            """Who was asked about this PR: the recipient of a direct message,
+            else its own assignee, else the message's."""
+            if recipient is not None:
+                return recipient
             return self._person(
                 asked.get((pr.repo, pr.number)) or message.assignee_id,
-                configs[(pr.repo, pr.number)],
+                people[(pr.repo, pr.number)],
             )
 
         self._save(
             [
                 SlackPostRow(
-                    channel=message.channel,
+                    channel=posted_in,
                     ts=sent.ts,
                     thread_ts=sent.thread_ts,
                     repo=pr.repo,
