@@ -74,6 +74,7 @@ NEXT_LANE_KINDS: tuple[str, ...] = (
     na.WAIT_REVIEW,
     na.ADDRESS_REVIEW,
     na.RESOLVE_COMMENTS,
+    na.AWAIT_REPLY,
     na.RESOLVE_CONFLICTS,
     na.WAIT_CI,
     na.FIX_CI,

@@ -1,6 +1,7 @@
 """The state catalog: every state a card shows has a timeline representation."""
 
 import itertools
+from datetime import UTC, datetime
 from typing import get_args
 
 import pytest
@@ -42,11 +43,15 @@ def test_the_core_dimensions_are_listed_in_the_end_caps_tooltip():
     assert set(CHIPS) <= listed
 
 
+REPLIED_AT = datetime(2026, 10, 18, 12, 0, tzinfo=UTC)
+
+
 def all_statuses():
-    for pr, ci, review, conflicts, comments in itertools.product(
-        PrState, CiState, ReviewState, (False, True), (0, 2)
+    for pr, ci, review, conflicts, comments, replied in itertools.product(
+        PrState, CiState, ReviewState, (False, True), (0, 2), (None, REPLIED_AT)
     ):
         yield BranchStatus(
+            replied_at=replied,
             pr=pr,
             ci=ci,
             review=review,
@@ -89,6 +94,7 @@ def test_next_action_kinds_are_exactly_the_catalogued_ones():
                             deciding,
                             validated,
                             unacknowledged,
+                            now=REPLIED_AT,
                         ).kind
                     )
 

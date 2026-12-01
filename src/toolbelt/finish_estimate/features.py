@@ -223,6 +223,7 @@ STAGE_DIMS: dict[str, tuple[str, ...]] = {
     "resolve_conflicts": ("size",),
     "address_review": ("reviewer", "size"),
     "resolve_comments": ("size",),
+    "await_reply": DEFAULT_DIMS,
     "fix_ci": ("repo", "size"),
     "wait_ci": ("repo",),
     "publish": ("size",),

@@ -380,7 +380,11 @@ class Dispatcher:
                 continue
             # Validate and implement runs work on a branch with no PR.
             on_branch = prior.trigger in (VALIDATE, IMPLEMENT)
-            trigger = prior.trigger if on_branch else agent_trigger(snapshot.status)
+            trigger = (
+                prior.trigger
+                if on_branch
+                else agent_trigger(snapshot.status, self._wall_clock())
+            )
             if trigger is None:
                 continue
             state = await asyncio.to_thread(self._inspect, item)
@@ -619,7 +623,7 @@ class Dispatcher:
         override: bool = False,
     ) -> Decision | None:
         # The action the branch has on its own, whoever holds it.
-        trigger = agent_trigger(snapshot.status)
+        trigger = agent_trigger(snapshot.status, self._wall_clock())
         if trigger is None:
             return None
         task = item.task

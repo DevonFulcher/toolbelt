@@ -32,6 +32,7 @@ from toolbelt.git.stack.status import (
     is_ai_comment,
     is_bot,
     parse_status,
+    replied_at,
     thread_started_by_bot,
 )
 from toolbelt.ui import pr_activity
@@ -68,7 +69,7 @@ query($owner: String!, $repo: String!, $branch: String!) {{
         headRefOid baseRefName mergeable reviewDecision additions deletions
         author {{ login }}
         reviewRequests(first: 20) {{ nodes {{ {_REVIEWER} }} }}
-        reviewThreads(first: 100) {{ nodes {{ isResolved comments(first: 1) {{ nodes {{ author {{ __typename login }} body url }} }} }} }}
+        reviewThreads(first: 100) {{ nodes {{ isResolved comments(first: 1) {{ nodes {{ author {{ __typename login }} body url }} }} last: comments(last: 1) {{ nodes {{ author {{ login }} createdAt }} }} }} }}
         reviews(last: 100) {{ nodes {{ submittedAt body url author {{ __typename login }} }} }}
         head: commits(last: 1) {{ nodes {{ commit {{
           statusCheckRollup {{ state contexts(first: 100) {{ nodes {{
@@ -488,6 +489,7 @@ def parse_snapshot(payload: dict) -> PrSnapshot:
         },
         open_comments=count_unresolved_nodes(node["reviewThreads"]["nodes"]),
         bot_comments=count_unresolved_bot_nodes(node["reviewThreads"]["nodes"]),
+        replied_at=replied_at(node["reviewThreads"]["nodes"], _login(node["author"])),
     )
     items = timeline_items(node["timelineItems"]["nodes"])
     submissions = _review_submissions(node["reviews"]["nodes"])

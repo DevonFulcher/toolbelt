@@ -18,6 +18,7 @@ STATUS = BranchStatus(
     url="https://github.com/o/r/pull/5",
     open_comments=2,
     bot_comments=1,
+    replied_at=WHEN,
     has_conflicts=True,
     additions=10,
     deletions=3,

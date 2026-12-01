@@ -241,6 +241,10 @@ _NEXT_TONES = {
     na.RESOLVE_CONFLICTS: (RED, "The PR has merge conflicts."),
     na.ADDRESS_REVIEW: (RED, "A reviewer requested changes."),
     na.RESOLVE_COMMENTS: (AMBER, "Unresolved review threads remain."),
+    na.AWAIT_REPLY: (
+        GRAY,
+        "You replied to every unresolved review thread: nothing to do until a reviewer answers; it comes back to you as Resolve comments after 24 hours.",
+    ),
     na.FIX_CI: (RED, "CI failed."),
     na.WAIT_CI: (AMBER, "CI is running."),
     na.PUBLISH: (
@@ -294,6 +298,7 @@ _NEXT_LABELS = {
     na.RESOLVE_CONFLICTS: "Resolve conflicts",
     na.ADDRESS_REVIEW: "Address review",
     na.RESOLVE_COMMENTS: "Resolve comments",
+    na.AWAIT_REPLY: "Waiting for replies",
     na.FIX_CI: "Fix / re-run CI",
     na.WAIT_CI: "Waiting on CI",
     na.PUBLISH: "Publish PR in GitHub",

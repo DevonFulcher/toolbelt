@@ -473,8 +473,13 @@ def test_what_an_agent_acts_on_is_what_the_card_says_for_every_status():
     )
     slacks = (None, SlackContext(posted=False), SlackContext(True, bump_due=True))
     triggers = set()
-    for pr, ci, review, comments, conflicts in product(
-        PrState, CiState, ReviewState, (0, 2), (False, True)
+    for pr, ci, review, comments, conflicts, replied_at in product(
+        PrState,
+        CiState,
+        ReviewState,
+        (0, 2),
+        (False, True),
+        (None, NOW - timedelta(hours=1)),
     ):
         status = BranchStatus(
             pr=pr,
@@ -482,9 +487,10 @@ def test_what_an_agent_acts_on_is_what_the_card_says_for_every_status():
             review=review,
             url=None if pr is PrState.NONE else "https://github.com/o/r/pull/5",
             open_comments=comments,
+            replied_at=replied_at,
             has_conflicts=conflicts,
         )
-        trigger = agent_trigger(status)
+        trigger = agent_trigger(status, NOW)
         if trigger is None:
             continue
         triggers.add(trigger)
@@ -498,6 +504,7 @@ def test_what_an_agent_acts_on_is_what_the_card_says_for_every_status():
                 deciding=deciding,
                 slack=slack,
                 validated=validated,
+                now=NOW,
             )
             assert trigger in (
                 card.kind,
@@ -511,4 +518,21 @@ def test_a_status_with_nothing_for_an_agent_has_no_trigger():
         pr=PrState.OPEN, ci=CiState.SUCCESS, review=ReviewState.APPROVED, url="u"
     )
 
-    assert agent_trigger(status) is None
+    assert agent_trigger(status, NOW) is None
+
+
+def test_a_pr_waiting_for_replies_has_no_trigger_but_failing_ci_still_does():
+    waiting = BranchStatus(
+        pr=PrState.OPEN,
+        ci=CiState.SUCCESS,
+        review=ReviewState.NONE,
+        url="u",
+        open_comments=2,
+        replied_at=NOW - timedelta(hours=1),
+    )
+    failing = replace(waiting, ci=CiState.FAILED)
+    stale = replace(waiting, replied_at=NOW - timedelta(hours=25))
+
+    assert agent_trigger(waiting, NOW) is None
+    assert agent_trigger(failing, NOW) == "fix_ci"
+    assert agent_trigger(stale, NOW) == "resolve_comments"

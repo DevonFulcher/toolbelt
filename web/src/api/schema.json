@@ -3743,6 +3743,7 @@
         "next_wait_review",
         "next_address_review",
         "next_resolve_comments",
+        "next_await_reply",
         "next_resolve_conflicts",
         "next_wait_ci",
         "next_fix_ci",
@@ -3853,6 +3854,9 @@
         "next_autonomous": {
           "$ref": "#/$defs/Span"
         },
+        "next_await_reply": {
+          "$ref": "#/$defs/Span"
+        },
         "next_blocked": {
           "$ref": "#/$defs/Span"
         },
@@ -3919,6 +3923,7 @@
         "next_wait_review",
         "next_address_review",
         "next_resolve_comments",
+        "next_await_reply",
         "next_resolve_conflicts",
         "next_wait_ci",
         "next_fix_ci",
@@ -4635,6 +4640,7 @@
         "resolve_conflicts",
         "address_review",
         "resolve_comments",
+        "await_reply",
         "fix_ci",
         "wait_ci",
         "publish",

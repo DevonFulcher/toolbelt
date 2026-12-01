@@ -11,6 +11,7 @@ import json
 import re
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
+from datetime import datetime
 from enum import Enum
 from pathlib import Path
 
@@ -78,6 +79,10 @@ class BranchStatus:
     #: How many of the ``open_comments`` threads a bot (Copilot) started; the
     #: rest are a person's.
     bot_comments: int = 0
+    #: When the PR's author last replied, when the author wrote the last
+    #: comment on every unresolved thread (see ``replied_at``): the user has
+    #: nothing to do until a reviewer answers. ``None`` otherwise.
+    replied_at: datetime | None = None
     has_conflicts: bool = False
     #: Lines the PR adds and deletes against its base (its parent branch for a
     #: stacked PR).
@@ -192,7 +197,11 @@ def _requested_people(requests: list) -> tuple[str, ...]:
 
 
 def parse_status(
-    data: dict, *, open_comments: int = 0, bot_comments: int = 0
+    data: dict,
+    *,
+    open_comments: int = 0,
+    bot_comments: int = 0,
+    replied_at: datetime | None = None,
 ) -> BranchStatus:
     """Parse a `gh pr view --json {_FIELDS}` payload into a `BranchStatus`."""
     if data["state"] == "MERGED":
@@ -221,6 +230,7 @@ def parse_status(
         url=data["url"],
         open_comments=open_comments,
         bot_comments=bot_comments,
+        replied_at=replied_at,
         # `mergeable` is UNKNOWN while GitHub is still computing it; only a
         # definite CONFLICTING counts, and only for a PR still in play.
         has_conflicts=data.get("mergeable") == "CONFLICTING"
@@ -243,6 +253,26 @@ def count_unresolved_bot_nodes(nodes: list[dict]) -> int:
     return sum(
         1 for node in nodes if not node["isResolved"] and thread_started_by_bot(node)
     )
+
+
+def replied_at(nodes: list[dict], author: str) -> datetime | None:
+    """When ``author`` last replied, among a `reviewThreads` connection's nodes
+    (each with its ``last`` comment): the time of the newest of the threads'
+    last comments, when there is an unresolved thread and ``author`` wrote the
+    last comment on every unresolved thread (a bot's thread included). ``None``
+    otherwise: someone is waiting on ``author``, or there is nothing to wait
+    for."""
+    times = []
+    for node in nodes:
+        if node["isResolved"]:
+            continue
+        last = ((node.get("last") or {}).get("nodes") or [None])[0]
+        if last is None or (last["author"] or {}).get("login", "").casefold() != (
+            author.casefold()
+        ):
+            return None
+        times.append(datetime.fromisoformat(last["createdAt"]))
+    return max(times, default=None)
 
 
 def thread_started_by_bot(node: dict) -> bool:

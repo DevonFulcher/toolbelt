@@ -6,6 +6,7 @@ responses and count calls; nothing reaches GitHub.
 
 import asyncio
 import json
+import re
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -162,6 +163,74 @@ def test_unresolved_threads_a_bot_started_are_counted_apart_from_a_persons():
 
     assert status.open_comments == 4
     assert status.bot_comments == 2
+
+
+def _answered(
+    *, by: str, at: str, typename: str = "User", first: str = "sam", resolved=False
+) -> dict:
+    """A thread ``first`` started whose last comment ``by`` wrote at ``at``."""
+    thread = _thread(resolved=resolved, typename="User", login=first)
+    thread["last"] = {
+        "nodes": [{"author": {"__typename": typename, "login": by}, "createdAt": at}]
+    }
+    return thread
+
+
+def replied_at_of(*threads: dict):
+    node = pr_node(reviewThreads={"nodes": list(threads)})
+    return fetch(Graphql(response(node))).status.replied_at
+
+
+def test_threads_whose_last_comment_is_the_authors_carry_the_newest_reply_time():
+    replied = replied_at_of(
+        _answered(by="devon", at="2026-10-02T10:00:00Z"),
+        _answered(by="Devon", at="2026-10-03T10:00:00Z"),
+        _answered(by="sam", at="2026-10-04T10:00:00Z", resolved=True),
+    )
+
+    assert replied == datetime(2026, 10, 3, 10, 0, tzinfo=UTC)
+
+
+def test_a_thread_whose_last_comment_is_someone_elses_is_not_replied():
+    assert (
+        replied_at_of(
+            _answered(by="devon", at="2026-10-02T10:00:00Z"),
+            _answered(by="sam", at="2026-10-03T10:00:00Z"),
+        )
+        is None
+    )
+
+
+def test_a_bot_thread_the_author_answered_counts_and_one_left_unanswered_does_not():
+    bot_thread = _thread(resolved=False, typename="Bot", login="copilot")
+    bot_thread["last"] = {
+        "nodes": [{"author": {"login": "devon"}, "createdAt": "2026-10-02T10:00:00Z"}]
+    }
+    assert replied_at_of(bot_thread) == datetime(2026, 10, 2, 10, 0, tzinfo=UTC)
+
+    bot_thread["last"] = {
+        "nodes": [
+            {
+                "author": {"__typename": "Bot", "login": "copilot"},
+                "createdAt": "2026-10-02T10:00:00Z",
+            }
+        ]
+    }
+    assert replied_at_of(bot_thread) is None
+
+
+def test_no_unresolved_thread_is_not_a_reply():
+    assert replied_at_of() is None
+    assert (
+        replied_at_of(_answered(by="devon", at="2026-10-02T10:00:00Z", resolved=True))
+        is None
+    )
+
+
+def test_the_query_asks_for_each_threads_last_comment_author_and_time():
+    assert (
+        "last: comments(last: 1) { nodes { author { login } createdAt } }" in PR_QUERY
+    )
 
 
 @pytest.mark.parametrize(
@@ -821,7 +890,8 @@ def test_conversation_comments_are_never_comments_to_acknowledge():
     # person's remark: the PR query does not even ask for them.
     from toolbelt.ui.pr_fetch import PR_QUERY
 
-    assert "comments(last" not in PR_QUERY
+    # (Only the review threads ask for comments: a thread's first and last.)
+    assert "comments" not in re.sub(r"reviewThreads\(.*\n", "", PR_QUERY)
     assert _comments_of(comments={"nodes": [{"body": "Coverage: 91%"}]}) == []
 
 

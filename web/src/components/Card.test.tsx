@@ -452,6 +452,24 @@ describe("live patches", () => {
   });
 });
 
+describe("waiting for replies", () => {
+  test("a PR whose threads you all replied to reads Waiting for replies, waiting on others", () => {
+    showCards([
+      branch(1, "devon/a", {
+        status: pr({
+          open_comments: 2,
+          next: { label: "Waiting for replies", who: "others", kind: "await_reply", would_be: null },
+        }),
+      }),
+    ]);
+
+    const card = document.querySelector(".card") as HTMLElement;
+
+    expect(within(card).getByText("Waiting for replies")).toBeInTheDocument();
+    expect(within(card).getByText("waiting on others")).toBeInTheDocument();
+  });
+});
+
 describe("claims", () => {
   const holder = (over: Partial<BranchClaim["holders"][number]> = {}): BranchClaim["holders"][number] => ({
     holder: "s1",

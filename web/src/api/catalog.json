@@ -145,6 +145,7 @@
         "next_wait_review",
         "next_address_review",
         "next_resolve_comments",
+        "next_await_reply",
         "next_resolve_conflicts",
         "next_wait_ci",
         "next_fix_ci",
@@ -369,6 +370,11 @@
       "label": "Resolve comments",
       "tone": "amber",
       "legend": "Unresolved review threads remain."
+    },
+    "next_await_reply": {
+      "label": "Waiting for replies",
+      "tone": "gray",
+      "legend": "You replied to every unresolved review thread: nothing to do until a reviewer answers; it comes back to you as Resolve comments after 24 hours."
     },
     "next_resolve_conflicts": {
       "label": "Resolve conflicts",
@@ -1127,6 +1133,20 @@
       ],
       "dimension": "next",
       "value": "resolve_comments"
+    },
+    {
+      "label": "Waiting for replies",
+      "tone": "gray",
+      "legend": "You replied to every unresolved review thread: nothing to do until a reviewer answers; it comes back to you as Resolve comments after 24 hours.",
+      "reps": [
+        {
+          "how": "now_state",
+          "kind": "next",
+          "absent": false
+        }
+      ],
+      "dimension": "next",
+      "value": "await_reply"
     },
     {
       "label": "Fix / re-run CI",

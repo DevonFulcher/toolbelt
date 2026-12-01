@@ -14,6 +14,14 @@ merged, review comments   Acknowledge                you
 merged / closed           Done                       none
 merge conflicts           Resolve conflicts          you
 changes requested         Address review             you
+unresolved threads, all   Waiting for replies        others
+last answered by you
+less than a day ago,
+CI not failed
+unresolved threads, all   Fix / re-run CI            you
+last answered by you
+less than a day ago,
+CI failed
 unresolved threads        Resolve comments           you
 CI failed                 Fix / re-run CI            you
 open, not approved,       Post in Slack              you
@@ -44,6 +52,14 @@ running so a PR is posted while its checks run.
 the card is running (``slack.publishing``, also while it goes on to post): nothing is waiting on you, because
 the publish is assumed to succeed. A failed publish clears the flag and the
 next lookup reads "Publish PR in GitHub" again, with the failure as a notice.
+
+"Waiting for replies" replaces "Resolve comments" while every unresolved thread's
+last comment is yours (a bot's thread you answered counts) and the newest of
+them is under ``REPLY_WAIT`` old: you replied, so nothing is left for you until
+a reviewer answers. With CI failed it reads "Fix / re-run CI" instead (the
+failure is still yours, and the threads are not what is left to do). It needs ``now``; a caller that gives none never sees
+it. After ``REPLY_WAIT`` without an answer the PR reads "Resolve comments"
+again. Replied is not resolved: the threads stay open on GitHub.
 
 "Personal review" replaces "Open PR" for a branch a validate run has reviewed
 (``validated=True``, see ``personal_review``): you read its diff and approve it,
@@ -78,9 +94,14 @@ inherits this transitively.
 """
 
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from typing import Literal
 
 from toolbelt.git.stack.status import BranchStatus, CiState, PrState, ReviewState
+
+#: How long a PR whose threads you all replied to waits for answers before it is
+#: yours again.
+REPLY_WAIT = timedelta(hours=24)
 
 WHO_YOU = "you"
 WHO_OTHERS = "others"
@@ -109,6 +130,7 @@ ACKNOWLEDGE = "acknowledge"
 RESOLVE_CONFLICTS = "resolve_conflicts"
 ADDRESS_REVIEW = "address_review"
 RESOLVE_COMMENTS = "resolve_comments"
+AWAIT_REPLY = "await_reply"
 FIX_CI = "fix_ci"
 WAIT_CI = "wait_ci"
 PUBLISH = "publish"
@@ -130,6 +152,7 @@ KINDS = (
     RESOLVE_CONFLICTS,
     ADDRESS_REVIEW,
     RESOLVE_COMMENTS,
+    AWAIT_REPLY,
     FIX_CI,
     WAIT_CI,
     PUBLISH,
@@ -155,6 +178,7 @@ type NextKind = Literal[
     "resolve_conflicts",
     "address_review",
     "resolve_comments",
+    "await_reply",
     "fix_ci",
     "wait_ci",
     "publish",
@@ -215,6 +239,7 @@ def next_action(
     deciding: bool = False,
     validated: bool = False,
     unacknowledged_comments: bool = False,
+    now: datetime | None = None,
 ) -> NextAction:
     """``parent`` is ``None`` for a branch on the base branch (or whose
     parent's status is not known yet). ``claimed``: a live working holder has
@@ -225,9 +250,10 @@ def next_action(
     it is, so it comes before whoever holds the task. ``validated``: a validate run
     reviewed the branch and you have not requested changes since.
     ``unacknowledged_comments``: the PR is merged and has review comments the
-    user has not acknowledged."""
+    user has not acknowledged. ``now``: the wall clock, for "Waiting for
+    replies" (``None``: the PR never reads it)."""
     underlying = _underlying_action(
-        status, parent, slack, validated, unacknowledged_comments
+        status, parent, slack, validated, unacknowledged_comments, now
     )
     if underlying.kind in (DONE, ACKNOWLEDGE):
         return underlying
@@ -246,6 +272,7 @@ def _underlying_action(
     slack: SlackContext | None,
     validated: bool = False,
     unacknowledged_comments: bool = False,
+    now: datetime | None = None,
 ) -> NextAction:
     if status.pr is PrState.NONE:
         if validated:
@@ -259,6 +286,17 @@ def _underlying_action(
         return NextAction("Resolve conflicts", WHO_YOU, RESOLVE_CONFLICTS)
     if status.review is ReviewState.REVIEWED:
         return NextAction("Address review", WHO_YOU, ADDRESS_REVIEW)
+    if (
+        status.open_comments > 0
+        and status.replied_at is not None
+        and now is not None
+        and now - status.replied_at < REPLY_WAIT
+    ):
+        # Nothing to resolve while the replies are waiting, but failing CI is
+        # still yours to fix.
+        if status.ci is CiState.FAILED:
+            return NextAction("Fix / re-run CI", WHO_YOU, FIX_CI)
+        return NextAction("Waiting for replies", WHO_OTHERS, AWAIT_REPLY)
     if status.open_comments > 0:
         return NextAction("Resolve comments", WHO_YOU, RESOLVE_COMMENTS)
     if status.ci is CiState.FAILED:

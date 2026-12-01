@@ -103,14 +103,16 @@ class World:
     runs: Sequence[AgentRun]
 
 
-def agent_trigger(status: BranchStatus) -> str | None:
+def agent_trigger(status: BranchStatus, now: datetime) -> str | None:
     """The kind of the branch's own next action when it is one an agent acts on
     (``TRIGGERS``), else ``None``. Whoever holds the branch and what its parent
     is doing do not matter: a held branch is turned away by ``decide``, and a
     trigger outranks being blocked on a parent. This is the one place the
     dispatcher reads ``next_action`` for a task, so what the cards show and what
-    an agent acts on cannot differ (a test keeps them in step)."""
-    kind = next_action(status, None).kind
+    an agent acts on cannot differ (a test keeps them in step). ``now`` is the
+    wall clock the cards use: a PR waiting for replies is not an agent's to
+    resolve."""
+    kind = next_action(status, None, now=now).kind
     return kind if kind in TRIGGERS else None
 
 

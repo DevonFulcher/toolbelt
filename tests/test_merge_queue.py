@@ -708,6 +708,30 @@ def test_a_just_published_pr_that_needs_work_is_not_queued():
         rig.queue.queue(1, "a", just_published=True)
 
 
+def test_a_just_published_pr_waiting_for_replies_is_not_queued():
+    # Like resolve_comments, await_reply is not a wait the queue skips past: its
+    # threads are still open, so it cannot merge.
+    rig = Rig()
+    rig.kinds["a"] = "await_reply"
+    rig.would["a"] = False
+
+    with pytest.raises(MergeQueueRefused):
+        rig.queue.queue(1, "a", just_published=True)
+
+
+def test_a_queued_pr_waiting_for_replies_stays_queued_and_merges_once_it_is_ready():
+    rig = Rig()
+    rig.queue.queue(1, "a")
+    rig.kinds["a"] = "await_reply"
+    rig.run()
+    assert rig.info() is not None and rig.info().queued
+    assert rig.landed == []
+
+    rig.kinds["a"] = "merge"
+    rig.run()
+    assert rig.landed == ["a"]
+
+
 # ---- the daily pause -----------------------------------------------------------
 
 

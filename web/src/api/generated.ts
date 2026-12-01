@@ -62,6 +62,7 @@ export type LanePhaseKind =
   | "next_wait_review"
   | "next_address_review"
   | "next_resolve_comments"
+  | "next_await_reply"
   | "next_resolve_conflicts"
   | "next_wait_ci"
   | "next_fix_ci"
@@ -136,6 +137,7 @@ export type NextKind =
   | "resolve_conflicts"
   | "address_review"
   | "resolve_comments"
+  | "await_reply"
   | "fix_ci"
   | "wait_ci"
   | "publish"
@@ -1763,6 +1765,7 @@ export interface LanePhaseSpans {
   merge_queued: Span;
   next_address_review: Span;
   next_autonomous: Span;
+  next_await_reply: Span;
   next_blocked: Span;
   next_bump_slack: Span;
   next_claimed: Span;

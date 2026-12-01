@@ -12,7 +12,7 @@ import subprocess
 import sys
 import threading
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -680,6 +680,16 @@ class TestPrDetail:
         status = snapshot.loaded_status(open_status(), parent=None, facts=None, now=NOW)
 
         assert status.detail is None
+
+    def test_a_pr_whose_threads_you_replied_to_waits_on_others_for_a_day(self):
+        def next_of(replied_ago: timedelta):
+            status = open_status(open_comments=2, replied_at=NOW - replied_ago)
+            return snapshot.loaded_status(status, parent=None, facts=None, now=NOW).next
+
+        waiting = next_of(timedelta(hours=3))
+        assert (waiting.kind, waiting.who) == ("await_reply", "others")
+        back = next_of(timedelta(hours=25))
+        assert (back.kind, back.who) == ("resolve_comments", "you")
 
     def test_one_unresolved_human_thread_is_linked_and_several_or_none_are_not(self):
         thread = ReviewComment(

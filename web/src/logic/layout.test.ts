@@ -224,6 +224,12 @@ test("priorities omit descendants of any task that needs me", () => {
   expect(ids(prioritiesLayout(rows, state({ view: "priorities" }))[0].entries)).toEqual(["a", "e"]);
 });
 
+test("a PR waiting for replies to your comments (waiting on others) is not a priority", () => {
+  const next = (id: string, who: string) => row(id, null, 1, { next: { value: who, sort: "" } });
+  expect(prioritiesLayout([next("a", "others")], state({ view: "priorities" }))).toEqual([]);
+  expect(ids(prioritiesLayout([next("a", "you")], state({ view: "priorities" }))[0].entries)).toEqual(["a"]);
+});
+
 test("a task publishing in the background leaves priorities and its child that needs me appears", () => {
   const next = (id: string, parent: string | null, order: number, who: string) =>
     row(id, parent, order, { next: { value: who, sort: "" } });

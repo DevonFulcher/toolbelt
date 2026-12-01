@@ -206,6 +206,7 @@ def parent_context(
         slack.context(repo_id, parent, fetched, now),
         claims.deciding(repo_id, parent),
         validated=claims.validated(repo_id, parent),
+        now=now,
     )
     return ParentContext(name=parent, pr=fetched.status.pr, next_who=parent_action.who)
 
@@ -351,6 +352,7 @@ def loaded_status(
         deciding,
         validated,
         unacknowledged_comments=bool(unacknowledged),
+        now=now,
     )
     chips = pr_states.current_states(
         pr=status.pr.value,
