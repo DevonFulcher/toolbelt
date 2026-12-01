@@ -43,9 +43,7 @@ def choose(repo="dbt-labs/ai-codegen-api", lines=300, history=(), **kwargs):
 
 
 def test_the_first_matching_rule_wins():
-    assert (
-        choose(repo="acme/tooling", lines=900) == "patrick"
-    )  # repo before size
+    assert choose(repo="acme/tooling", lines=900) == "patrick"  # repo before size
     assert choose(lines=900) == "will"
 
 
@@ -55,8 +53,7 @@ def test_a_repo_rule_may_name_just_the_repo():
     )
 
     assert (
-        choose_assignee(config, repo="acme/tooling", lines=1, history=[]).name
-        == "alan"
+        choose_assignee(config, repo="acme/tooling", lines=1, history=[]).name == "alan"
     )  # type: ignore[union-attr]
 
 
@@ -156,3 +153,51 @@ def test_no_channel_means_slack_is_off(tmp_path: Path):
 
     assert slack_config(file) is None
     assert slack_config(tmp_path / "missing.yaml") is None
+
+
+def test_a_repo_with_its_own_channel_and_reviewers_uses_them_and_other_repos_the_defaults():
+    team = (Person("ana", "U-ana"), Person("bo", "U-bo"))
+    config = SlackConfig(
+        channel="C1",
+        reviewers=PEOPLE,
+        default="dan",
+        repos=(("acme/platform", SlackConfig(channel="C2", reviewers=team)),),
+    )
+    assert config.for_repo("acme/platform").channel == "C2"
+    assert config.for_repo("ACME/Platform").reviewers == team
+    by_name = SlackConfig(
+        channel="C1", repos=(("platform", SlackConfig(channel="C2")),)
+    )
+    assert by_name.for_repo("acme/Platform").channel == "C2"
+    assert config.for_repo("acme/other") is config
+    chosen = choose_assignee(
+        config.for_repo("acme/platform"), repo="acme/platform", lines=300, history=[]
+    )
+    assert chosen in team
+
+
+def test_the_repos_section_of_the_config_file_is_read(tmp_path: Path):
+    file = tmp_path / "config.yaml"
+    file.write_text(
+        """
+slack:
+  channel: C1
+  workspace: ws
+  reviewers:
+    - {name: will, id: U1}
+  repos:
+    - repo: acme/platform
+      channel: C2
+      reviewers:
+        - {name: ana, id: U2}
+"""
+    )
+    config = slack_config(file)
+    assert config is not None
+    team = config.for_repo("acme/platform")
+    assert (team.channel, [p.name for p in team.reviewers], team.workspace) == (
+        "C2",
+        ["ana"],
+        "ws",
+    )
+    assert config.channel == "C1"

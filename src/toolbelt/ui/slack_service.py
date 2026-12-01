@@ -138,8 +138,10 @@ class SlackService:
                 return pr
         raise SlackUnknown(f"{ref.repo}#{ref.number} is not a tracked PR")
 
-    def _person(self, person_id: str | None) -> Person | None:
-        return next((p for p in self._config.reviewers if p.id == person_id), None)
+    def _person(self, person_id: str | None, repo: str) -> Person | None:
+        """The reviewer with this id among those of ``repo`` (``owner/name``)."""
+        reviewers = self._config.for_repo(repo).reviewers
+        return next((p for p in reviewers if p.id == person_id), None)
 
     # ---- the draft -----------------------------------------------------------
 
@@ -233,11 +235,15 @@ class SlackService:
         numbers = {pr.branch: pr.number for pr in prs}
         history = self._posts()
         lines = sum(pr.additions + pr.deletions for pr in prs)
-        chosen = self._person(assignee_id) or choose_assignee(
-            self._config, repo=prs[0].repo, lines=lines, history=history
+        chosen = self._person(assignee_id, prs[0].repo) or choose_assignee(
+            self._config.for_repo(prs[0].repo),
+            repo=prs[0].repo,
+            lines=lines,
+            history=history,
         )
         asked = {
-            key: self._person(person_id) or chosen for key, person_id in wanted.items()
+            key: self._person(person_id, prs[0].repo) or chosen
+            for key, person_id in wanted.items()
         }
         text = compose_post(
             [
@@ -261,6 +267,7 @@ class SlackService:
             None,
             included={(pr.repo, pr.number) for pr in prs},
             asked=asked,
+            repo=prs[0].repo,
         )
 
     def _draft_bump(
@@ -280,8 +287,8 @@ class SlackService:
             and row.channel == last.channel
             and row.thread_ts == last.thread_ts
         )
-        chosen = self._person(assignee_id) or choose_assignee(
-            self._config,
+        chosen = self._person(assignee_id, pr.repo) or choose_assignee(
+            self._config.for_repo(pr.repo),
             repo=pr.repo,
             lines=pr.additions + pr.deletions,
             history=history,
@@ -299,6 +306,7 @@ class SlackService:
             due,
             last.thread_ts,
             included={(p.repo, p.number) for p in due},
+            repo=pr.repo,
         )
 
     def _draft_reassign(
@@ -325,8 +333,8 @@ class SlackService:
             for row in history
             if (row.repo, row.pr_number) == (pr.repo, pr.number) and row.assignee_name
         )
-        chosen = self._person(assignee_id) or choose_assignee(
-            self._config,
+        chosen = self._person(assignee_id, pr.repo) or choose_assignee(
+            self._config.for_repo(pr.repo),
             repo=pr.repo,
             lines=pr.additions + pr.deletions,
             history=history,
@@ -344,6 +352,7 @@ class SlackService:
             [pr],
             last.thread_ts,
             included={(pr.repo, pr.number)},
+            repo=pr.repo,
         )
 
     def _bump_due_in_thread(
@@ -379,17 +388,20 @@ class SlackService:
         *,
         included: set[tuple[str, int]],
         asked: dict[tuple[str, int], Person | None] | None = None,
+        repo: str,
     ) -> api.SlackDraft:
         """``prs`` is every PR the dialog lists, ``included`` the ones the text
-        is about and ``asked`` who each of them asks about (else ``chosen``)."""
+        is about and ``asked`` who each of them asks about (else ``chosen``);
+        ``repo`` (``owner/name``) picks the channel and reviewers."""
         asked = asked or {}
+        config = self._config.for_repo(repo)
         return api.SlackDraft(
             kind=kind,  # type: ignore[arg-type]
-            channel=self._config.channel,
+            channel=config.channel,
             text=text,
             assignee=_person_model(chosen),
             candidates=[
-                api.SlackPerson(id=p.id, name=p.name) for p in self._config.reviewers
+                api.SlackPerson(id=p.id, name=p.name) for p in config.reviewers
             ],
             prs=[
                 self._draft_pr(
@@ -401,9 +413,7 @@ class SlackService:
             ],
             thread_ts=thread_ts,
             thread_link=(
-                self._config.permalink(self._config.channel, thread_ts)
-                if thread_ts
-                else None
+                config.permalink(config.channel, thread_ts) if thread_ts else None
             ),
         )
 
@@ -434,10 +444,11 @@ class SlackService:
         """A bump replies in the thread of the last post, which must be in the
         configured channel: a thread elsewhere (an imported post in another
         channel) is never replied to."""
-        if last.channel != self._config.channel:
+        channel = self._config.for_repo(pr.repo).channel
+        if last.channel != channel:
             raise SlackNotApplicable(
                 f"{pr.repo}#{pr.number} was last posted in {last.channel}, not in "
-                f"the configured channel {self._config.channel}."
+                f"the configured channel {channel}."
             )
 
     def _record(self, session_id: str | None, purpose: str, cost_usd: float) -> None:
@@ -589,10 +600,11 @@ class SlackService:
         self, request: api.SlackSendRequest, prs: list[_Pr]
     ) -> str | None:
         """Posts and records it; returns what Slack's copy lacked, if anything."""
-        mentions = {p.name: p.id for p in self._config.reviewers}
+        config = self._config.for_repo(prs[0].repo)
+        mentions = {p.name: p.id for p in config.reviewers}
         text = to_slack(request.text, mentions)
         sent = await self._send(
-            channel=self._config.channel,
+            channel=config.channel,
             text=text,
             thread_ts=request.thread_ts if request.kind != "post" else None,
         )
@@ -601,12 +613,14 @@ class SlackService:
 
         def person_for(pr: _Pr) -> Person | None:
             """Who was asked about this PR: its own assignee, else the message's."""
-            return self._person(asked.get((pr.repo, pr.number)) or request.assignee_id)
+            return self._person(
+                asked.get((pr.repo, pr.number)) or request.assignee_id, pr.repo
+            )
 
         self._save(
             [
                 SlackPostRow(
-                    channel=self._config.channel,
+                    channel=config.channel,
                     ts=sent.ts,
                     thread_ts=sent.thread_ts,
                     repo=pr.repo,

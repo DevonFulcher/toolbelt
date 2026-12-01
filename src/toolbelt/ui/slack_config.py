@@ -14,6 +14,18 @@ default_config_path``)::
         - {min_lines: 500, to: will.james}            # +added and -deleted lines
         - {max_lines: 150, rotate: [patrick.yost, will.james]}   # asked longest ago
       default: will.james         # when no rule matches
+      repos:                      # a repo with its own channel and reviewers
+        - repo: acme/platform     # owner/name or just the name
+          channel: C0CHXJGM82F
+          reviewers:
+            - {name: will.james, id: U08129C20GZ}
+          assign: []              # as above; optional (without rules, whoever was asked longest ago)
+          default: will.james     # optional
+
+A PR of a repo listed under ``repos`` is posted to that repo's ``channel`` and
+asks only its ``reviewers``; the top-level ``channel``, ``reviewers``, ``assign``
+and ``default`` apply to every other repo, and ``bump_after_hours`` and
+``workspace`` to all.
 
 Without ``channel`` toolbelt never reads or posts to Slack and a task's next
 action ignores it. A direct message works as the channel (its ID, ``D...``),
@@ -21,7 +33,7 @@ which is how to try it out. A bump asks someone other than who was asked
 before, from ``reviewers``.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import timedelta
 from pathlib import Path
 
@@ -53,6 +65,15 @@ class SlackConfig:
     rules: tuple[AssignRule, ...] = field(default_factory=tuple)
     default: str | None = None
     workspace: str | None = None
+    repos: tuple[tuple[str, SlackConfig], ...] = ()
+
+    def for_repo(self, repo: str) -> SlackConfig:
+        """The settings for a PR of ``repo`` (``owner/name``): the entry of
+        ``repos`` that names it (``owner/name`` or just the name), else this."""
+        for name, config in self.repos:
+            if name.lower() in (repo.lower(), repo.lower().split("/")[-1]):
+                return config
+        return self
 
     def permalink(self, channel: str, ts: str) -> str | None:
         """The link to the message at ``ts`` in ``channel`` (``None`` without a
@@ -71,23 +92,34 @@ def slack_config(config_file: Path) -> SlackConfig | None:
     if not channel:
         return None
     hours = section.get("bump_after_hours")
-    return SlackConfig(
-        channel=str(channel),
-        bump_after=timedelta(hours=float(hours)) if hours else DEFAULT_BUMP_AFTER,
-        reviewers=tuple(
-            Person(name=str(r["name"]), id=str(r["id"]))
-            for r in section.get("reviewers") or []
+    bump_after = timedelta(hours=float(hours)) if hours else DEFAULT_BUMP_AFTER
+
+    def build(entry: dict, channel: str) -> SlackConfig:
+        return SlackConfig(
+            channel=channel,
+            bump_after=bump_after,
+            reviewers=tuple(
+                Person(name=str(r["name"]), id=str(r["id"]))
+                for r in entry.get("reviewers") or []
+            ),
+            rules=tuple(
+                AssignRule(
+                    to=rule.get("to"),
+                    rotate=tuple(rule.get("rotate") or ()),
+                    repo=rule.get("repo"),
+                    min_lines=rule.get("min_lines"),
+                    max_lines=rule.get("max_lines"),
+                )
+                for rule in entry.get("assign") or []
+            ),
+            default=entry.get("default"),
+            workspace=section.get("workspace"),
+        )
+
+    return replace(
+        build(section, str(channel)),
+        repos=tuple(
+            (str(entry["repo"]), build(entry, str(entry["channel"])))
+            for entry in section.get("repos") or []
         ),
-        rules=tuple(
-            AssignRule(
-                to=rule.get("to"),
-                rotate=tuple(rule.get("rotate") or ()),
-                repo=rule.get("repo"),
-                min_lines=rule.get("min_lines"),
-                max_lines=rule.get("max_lines"),
-            )
-            for rule in section.get("assign") or []
-        ),
-        default=section.get("default"),
-        workspace=section.get("workspace"),
     )

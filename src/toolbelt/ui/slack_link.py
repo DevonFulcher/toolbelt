@@ -96,7 +96,8 @@ def link_message(
     if ask is not None:
         # A configured reviewer is recorded with their Slack ID; anyone else
         # (a one-off recipient) by the name given.
-        asked = next((p for p in config.reviewers if p.name == ask), Person(ask, ""))
+        reviewers = config.for_repo(parse_pr(pr_urls[0])[0]).reviewers
+        asked = next((p for p in reviewers if p.name == ask), Person(ask, ""))
     rows = rows_for_prs(ref, [parse_pr(url) for url in pr_urls], asked)
     store.save_slack_posts(rows)
     return rows
@@ -116,7 +117,8 @@ def reconcile_message(
         raise LinkError("name the PRs the message is about with --pr <GitHub PR link>")
     asked = None
     if ask is not None:
-        asked = next((p for p in config.reviewers if p.name == ask), Person(ask, ""))
+        reviewers = config.for_repo(parse_pr(pr_urls[0])[0]).reviewers
+        asked = next((p for p in reviewers if p.name == ask), Person(ask, ""))
     rows = rows_for_prs(ref, [parse_pr(url) for url in pr_urls], asked)
     store.replace_slack_posts(ref.channel, ref.ts, rows)
     return rows

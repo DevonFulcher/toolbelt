@@ -718,6 +718,27 @@ def test_a_reassignment_is_about_one_pr_in_the_thread_it_was_posted_in():
     assert rig.sent == []
 
 
+def test_a_repo_with_its_own_channel_posts_there_and_asks_only_its_reviewers():
+    rig = Rig()
+    ANA = Person("ana", "UN")
+    rig.service._config = SlackConfig(
+        channel="DTEST",
+        reviewers=(WILL, ALAN, DAN),
+        repos=(("o/r", SlackConfig(channel="DTEAM", reviewers=(ANA,))),),
+    )
+
+    draft = rig.service.draft(1, "a", None)
+    assert draft.channel == "DTEAM"
+    assert [p.name for p in draft.candidates] == ["ana"]
+    assert draft.assignee is not None and draft.assignee.name == "ana"
+
+    post(rig, request(text="hi @ana", numbers=(1,)))
+
+    (call,) = rig.sent
+    assert call["channel"] == "DTEAM" and "<@UN>" in call["text"]
+    assert {r.channel for r in rig.rows} == {"DTEAM"}
+
+
 # ---- the link to the original post -------------------------------------------
 
 
