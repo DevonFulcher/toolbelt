@@ -7,6 +7,7 @@ GitHub account, a network, or any of your real repos.
 tools/ui-demo/run.sh                 # http://127.0.0.1:8771
 tools/ui-demo/run.sh --deep 14       # adds a 14-deep linear stack (depth cap, re-rooting)
 tools/ui-demo/run.sh --port 8800 --dir /tmp/my-demo
+tools/ui-demo/dev.sh                 # hot reload: web on :5173, API on :8771 restarted when src/ changes
 ```
 
 ## What is in it

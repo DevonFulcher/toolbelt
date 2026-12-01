@@ -133,7 +133,17 @@ Catch them by measuring the real page.
 ```sh
 tools/ui-demo/run.sh                  # two repos, 9 branches, every scenario
 tools/ui-demo/run.sh --deep 14        # plus a 14-deep stack: depth cap, re-rooting
+tools/ui-demo/dev.sh                  # the fast edit loop, below
 ```
+
+`tools/ui-demo/dev.sh` is the loop for changing the UI: the demo backend (fake
+data, nothing of yours is touched, the live `tt ui` service is not involved) on
+port 8771, restarted in a few seconds whenever a Python file under `src/`
+changes, and the Vite dev server on http://127.0.0.1:5173 in front of it, which
+shows a change to the web client in the open page without a build, a restart or
+a reload. The demo data is kept in `/tmp/tt-ui-dev` between restarts (remove it
+for fresh data). It has no Slack or other settings of yours, so check those
+(and the final built bundle) on the live service.
 
 The demo also seeds task claims (a working, an idle, a blocked, an expired
 and a revoked holder: see its README); `tt task release <branch> --force`

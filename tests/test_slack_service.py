@@ -347,7 +347,7 @@ def test_unchecking_a_pr_leaves_it_listed_but_out_of_the_text():
         (3, False),
     ]
     assert (
-        draft.groups[0].text.splitlines()[0].startswith("- [Top]")
+        draft.groups[0].text.splitlines()[0].startswith("[Top]")
     )  # no parent: top level
 
 
@@ -384,7 +384,7 @@ def test_a_post_leaves_out_stack_members_that_are_not_ready():
         (3, False),
     ]
     assert (
-        draft.groups[0].text.splitlines()[0].startswith("- [Top]")
+        draft.groups[0].text.splitlines()[0].startswith("[Top]")
     )  # no parent in the post: top level
 
 
@@ -974,7 +974,7 @@ def test_a_pr_moved_to_another_channel_is_in_its_message_and_asks_its_reviewers(
     ]
     moved = draft.groups[1]
     assert [pr.number for pr in moved.prs] == [3, 10]
-    assert moved.text.startswith("- [Alone](https://github.com/o/r/pull/3) @ana")
+    assert moved.text.startswith("[Alone](https://github.com/o/r/pull/3) @ana")
     assert [p.name for p in moved.candidates] == ["ana"]
     assert [pr.included for pr in moved.prs] == [True, False]
 

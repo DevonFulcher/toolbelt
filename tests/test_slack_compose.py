@@ -38,7 +38,7 @@ def test_a_single_pr_post():
     text = compose_post([pr(7, "DI-1: Add alerting on main", lines=(381, 9))])
 
     assert text == (
-        "- [Add alerting on main](https://github.com/o/r/pull/7) @alan.andradecestelos `+381/-9`\n"
+        "[Add alerting on main](https://github.com/o/r/pull/7) @alan.andradecestelos `+381/-9`\n"
         "\n"
         "Thanks for your time!"
     )
@@ -62,10 +62,16 @@ def test_a_stack_is_indented_under_the_pr_it_is_stacked_on_bottom_first():
     ]
 
 
-def test_a_pr_stacked_on_one_not_in_the_post_is_a_top_level_bullet():
+def test_a_pr_stacked_on_one_not_in_the_post_is_a_top_level_line():
     text = compose_post([pr(2, "Child", parent=1)])
 
-    assert text.splitlines()[0].startswith("- [Child]")
+    assert text.splitlines()[0].startswith("[Child]")
+
+
+def test_a_post_of_several_prs_has_a_bullet_each():
+    text = compose_post([pr(1, "One"), pr(2, "Two")])
+
+    assert [line[:3] for line in text.splitlines()[:2]] == ["- [", "- ["]
 
 
 def test_a_pr_without_an_assignee_has_no_mention():

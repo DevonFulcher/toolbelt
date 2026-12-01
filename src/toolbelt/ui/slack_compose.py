@@ -74,13 +74,16 @@ def _mention(person: Person | None) -> str:
 
 
 def compose_post(prs: list[PostPr]) -> str:
-    """One top-level message for newly published PRs, bottom of a stack first."""
+    """One top-level message for newly published PRs, bottom of a stack first
+    (a ``-`` bullet each, unless there is only one PR)."""
     depth: dict[int, int] = {}
     for pr in prs:
         parent = pr.parent_number
         depth[pr.number] = depth[parent] + 1 if parent in depth else 0
+    # A lone PR is a line, not a list of one.
+    marker = "" if len(prs) == 1 else "- "
     bullets = [
-        f"{'  ' * depth[pr.number]}- [{short_context(pr.title)}]({pr.url})"
+        f"{'  ' * depth[pr.number]}{marker}[{short_context(pr.title)}]({pr.url})"
         f"{_mention(pr.assignee)} `+{pr.additions}/-{pr.deletions}`"
         for pr in prs
     ]
