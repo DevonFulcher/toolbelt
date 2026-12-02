@@ -146,8 +146,10 @@ describe("a card's labelled slots", () => {
     expect(b.review[2]).toContain("Waiting for review");
     expect(b.comments.slice(0, 2)).toEqual(["Review threads", "ok"]);
     expect(b.comments[2]).toContain("Unresolved threads");
-    expect(b.comments[2]).toContain("3 comments");
-    expect(screen.getByText("3 comments")).toBeVisible();
+    expect(b.comments[2]).toContain("2 from people");
+    expect(b.comments[2]).toContain("1 from bots");
+    expect(screen.getByText("2 from people")).toBeVisible();
+    expect(screen.getByText("1 from bots")).toBeVisible();
     expect(b.review[2]).toContain("Read review text (1)");
     expect(b.comments[2]).not.toContain("Read review text");
     fireEvent.click(screen.getByText("Read review text (1)"));
@@ -229,10 +231,10 @@ describe("a card's labelled slots", () => {
     const card = (name: string) => document.querySelector(`article[data-id="1:${name}"]`) as HTMLElement;
 
     const one = within(card("devon/one"));
-    expect(one.getByRole("link", { name: "1 comment" })).toHaveAttribute("href", "https://github.com/o/r/pull/5#discussion_r1");
+    expect(one.getByRole("link", { name: "1 from people" })).toHaveAttribute("href", "https://github.com/o/r/pull/5#discussion_r1");
     expect(one.getByRole("link", { name: "Address review" })).toHaveAttribute("href", "https://github.com/o/r/pull/5#discussion_r1");
     const many = within(card("devon/many"));
-    expect(many.getByRole("link", { name: "3 comments" })).toHaveAttribute("href", "https://github.com/o/r/pull/5");
+    expect(many.getByRole("link", { name: "3 from people" })).toHaveAttribute("href", "https://github.com/o/r/pull/5");
     expect(many.getByRole("link", { name: "Address review" })).toHaveAttribute("href", "https://github.com/o/r/pull/5");
     // No PR link known: the pills stay plain text.
     expect(within(card("devon/none")).queryByRole("link", { name: "Address review" })).toBeNull();

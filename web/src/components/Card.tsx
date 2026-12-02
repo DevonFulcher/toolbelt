@@ -1106,6 +1106,7 @@ function LoadedPrSlots({ status, catalog, states }: { status: LoadedStatus; cata
     </details>
   );
   const commentsHref = reviewLinkHref(status);
+  const humanComments = status.open_comments - status.open_comments_bot;
   return (
     <>
       <Slot id="title" label="PR title" state={detail && hasPr ? "ok" : "na"}>
@@ -1125,14 +1126,18 @@ function LoadedPrSlots({ status, catalog, states }: { status: LoadedStatus; cata
       <LaneSlot id="ci" catalog={catalog} states={states} />
       <LaneSlot id="git" catalog={catalog} states={states} />
       <LaneSlot id="comments" catalog={catalog} states={states}>
-        {status.open_comments > 0 && commentsHref && (
-          <>
+        {humanComments > 0 &&
+          (commentsHref ? (
             <ExternalLink href={commentsHref}>
-              <span title={reviewLinkTitle(status)}>
-                {`${status.open_comments} comment${status.open_comments === 1 ? "" : "s"}`}
-              </span>
+              <span title={reviewLinkTitle(status)}>{`${humanComments} from people`}</span>
             </ExternalLink>
-          </>
+          ) : (
+            <span>{`${humanComments} from people`}</span>
+          ))}
+        {status.open_comments_bot > 0 && (
+          <Pill tone="amber" title="unresolved review threads a bot (Copilot) started">
+            {`${status.open_comments_bot} from bots`}
+          </Pill>
         )}
       </LaneSlot>
 
