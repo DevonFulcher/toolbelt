@@ -13,6 +13,7 @@ from toolbelt.diff_review.language_servers import language_servers
 from toolbelt.git.repo_pull import default_config_path
 from toolbelt.ui.app import create_app
 from toolbelt.ui.lookup_cache import LookupCache
+from toolbelt.ui.merge_without_review import merge_without_review_repos
 from toolbelt.ui.slack_config import slack_config
 from toolbelt.ui.status_transitions import StatusTransitionRecorder
 
@@ -35,6 +36,7 @@ def serve(*, port: int, cwd_root: Path | None) -> None:
             cwd_root,
             change_gate=True,
             slack_settings=slack_config(default_config_path()),
+            merge_without_review=merge_without_review_repos(default_config_path()),
             review_servers=language_servers(default_config_path()),
             lookup_cache=LookupCache(),
             transitions=StatusTransitionRecorder(),

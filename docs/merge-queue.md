@@ -8,6 +8,20 @@ does (`toolbelt git merge`: squash-merge, then sync the stack), pinned to the
 head commit that was queued (`--match-head-commit`), so nothing pushed after it
 is merged.
 
+## Repos with a no-review policy
+
+For a repo listed under `merge_without_review` in `~/.config/toolbelt/config.yaml`
+(`owner/name`, or just the name, any case), an open PR that is not blocked on an
+unmerged parent PR also shows the **Merge** button beside its next action, so it
+can be merged without publishing it to Slack or requesting review. The next
+action itself is unchanged, and the queue still merges only a PR whose next
+action is Merge.
+
+```yaml
+merge_without_review:
+  - dbt-labs/ai-platform
+```
+
 ## What can be queued
 
 - A PR waiting on CI, whether or not it is approved yet: it stays queued through

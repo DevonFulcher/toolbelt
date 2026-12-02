@@ -66,6 +66,7 @@ export function pr(overrides: Partial<Omit<LoadedStatus, "now">> = {}): LoadedSt
     unacknowledged_comments: [],
     conflict: null,
     next: { label: "Request review", who: "you", kind: "request_review", would_be: null },
+    can_merge_without_review: false,
     detail: null,
     ...overrides,
   };

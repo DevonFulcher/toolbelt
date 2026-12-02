@@ -1595,6 +1595,36 @@ describe("a card whose next action is Merge", () => {
   });
 });
 
+describe("a card of a repo that may merge without review", () => {
+  const request = pr({
+    pr_number: 8,
+    next: { label: "Request review", who: "you", kind: "request_review", would_be: null },
+  });
+  const card = () => document.querySelector('article[data-id="1:devon/a"]') as HTMLElement;
+
+  test("keeps its next action and also offers Merge when the flag is set", () => {
+    showCards([branch(1, "devon/a", { status: { ...request, can_merge_without_review: true } })]);
+
+    expect(within(card()).getByRole("button", { name: "Merge" })).toBeInTheDocument();
+    expect(within(card()).getByText("Request review")).toBeInTheDocument();
+  });
+
+  test("offers no Merge without the flag", () => {
+    showCards([branch(1, "devon/a", { status: request })]);
+
+    expect(within(card()).queryByRole("button", { name: "Merge" })).toBeNull();
+  });
+
+  test("reads Merging, with no button, while the merge runs", () => {
+    const merging = { can_queue: false, queued: false, merging: true, queued_at: null,
+    paused_until: null, notice: null };
+    showCards([branch(1, "devon/a", { status: { ...request, can_merge_without_review: true }, merge_queue: merging })]);
+
+    expect(within(card()).queryByRole("button", { name: "Merge" })).toBeNull();
+    expect(within(card()).getAllByText("Merging…").length).toBeGreaterThan(0);
+  });
+});
+
 describe("a repo the user administers whose webhook is not working", () => {
   const badge = (id = "1:devon/a"): HTMLElement | null =>
     document.querySelector(`article[data-id="${id}"] .hook-problem`);

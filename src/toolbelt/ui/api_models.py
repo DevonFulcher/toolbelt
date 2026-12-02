@@ -451,6 +451,10 @@ class LoadedStatus(Model):
     #: where to look).
     open_comment_url: str | None
     next: NextActionInfo
+    #: The repo has a no-review policy (``merge_without_review`` in the config) and
+    #: the PR is open, not blocked on an unmerged parent PR: the card offers Merge
+    #: whatever its next action is.
+    can_merge_without_review: bool
     #: Where the conflict comes from, when the branch has one.
     conflict: ConflictInfo | None
     #: The PR's history; ``None`` when there is no PR.

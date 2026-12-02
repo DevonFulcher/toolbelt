@@ -4040,6 +4040,9 @@
     "LoadedStatus": {
       "additionalProperties": false,
       "properties": {
+        "can_merge_without_review": {
+          "type": "boolean"
+        },
         "ci": {
           "$ref": "#/$defs/CiState"
         },
@@ -4140,6 +4143,7 @@
         "open_comments_bot",
         "open_comment_url",
         "next",
+        "can_merge_without_review",
         "conflict",
         "detail",
         "now",

@@ -91,6 +91,9 @@ class MergeQueue:
         fetched: Callable[[int, str], Fetched | None],
         next_kind: Callable[[int, str], str | None],
         queueable: Callable[[int, str], bool],
+        can_merge_without_review: Callable[[int, str], bool] = lambda repo_id, branch: (
+            False
+        ),
         stacked_on: Callable[[int, str], StackedOn | None],
         parent_state: Callable[[MergeQueueRow], PrState | None],
         ready_to_land: Callable[[MergeQueueRow], bool],
@@ -104,7 +107,9 @@ class MergeQueue:
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         tick: float = DEFAULT_TICK_SECONDS,
     ) -> None:
-        """``next_kind`` is what the card's Next says; ``queueable`` whether the
+        """``next_kind`` is what the card's Next says; ``can_merge_without_review`` whether the Merge button may merge the
+        PR whatever its next action is (a repo with a no-review policy);
+        ``queueable`` whether the
         PR's next action is one that can be queued (Waiting on CI, or Blocked on
         its parent); ``stacked_on`` what a branch is stacked on now (``None``
         for one on the trunk); ``parent_state`` the PR state of the parent a
@@ -127,6 +132,7 @@ class MergeQueue:
         self._fetched = fetched
         self._next_kind = next_kind
         self._queueable = queueable
+        self._can_merge_without_review = can_merge_without_review
         self._stacked_on = stacked_on
         self._parent_state = parent_state
         self._ready_to_land = ready_to_land
@@ -225,13 +231,17 @@ class MergeQueue:
     def merge_now(self, repo_id: int, branch: str) -> None:
         """Merges the branch's PR now, in the background (the Merge button): it
         reads ``merging`` until done, and a failure is its ``notice``. Raises
-        ``MergeQueueRefused`` unless Merge is its next action."""
+        ``MergeQueueRefused`` unless Merge is its next action or its repo allows
+        merging without review."""
         key = (repo_id, branch)
         if key in self._merging:
             return
-        if self._next_kind(repo_id, branch) != "merge":
+        if self._next_kind(repo_id, branch) != "merge" and not (
+            self._can_merge_without_review(repo_id, branch)
+        ):
             raise MergeQueueRefused(
-                "Nothing to merge: the branch's next action is not Merge."
+                "Nothing to merge: the branch's next action is not Merge, and its "
+                "repo does not allow merging without review."
             )
         self._notice.pop(key, None)
         self._start_merge(key, queued=False)

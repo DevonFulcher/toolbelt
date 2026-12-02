@@ -8,6 +8,7 @@ same ``live_status`` produces a branch's status for the snapshot and for the
 """
 
 import re
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Protocol
@@ -310,12 +311,14 @@ def loaded_status(
     deciding: bool = False,
     validated: bool = False,
     acknowledged_prs: frozenset[int] = frozenset(),
+    merge_without_review: bool = False,
 ) -> api.LoadedStatus:
     """``acknowledged_prs`` are the repo's merged PRs whose comments the user
     acknowledged. ``parent`` is the stack context for the next action; ``facts`` (with
     ``now``) adds the PR's history as ``detail``; ``claimed``: a live working
     holder has claimed the branch; ``autonomous``: so has an autonomous
-    agent; ``slack``: where the PR stands in Slack."""
+    agent; ``slack``: where the PR stands in Slack. ``merge_without_review``: the
+    repo has a no-review policy."""
     has_pr = status.pr is not PrState.NONE
     match = _PR_NUMBER_RE.search(status.url) if status.url else None
     merge = "none"
@@ -389,6 +392,11 @@ def loaded_status(
                 if action.would_be
                 else None,
             },
+            "can_merge_without_review": merge_without_review
+            and status.pr is PrState.OPEN
+            and has_pr
+            and status.url is not None
+            and (parent is None or parent.pr is PrState.MERGED),
             "unacknowledged_comments": [
                 {
                     "kind": comment.kind,
@@ -418,6 +426,7 @@ def live_status(
     deciding: bool = False,
     validated: bool = False,
     acknowledged_prs: frozenset[int] = frozenset(),
+    merge_without_review: bool = False,
 ) -> api.LoadingStatus | api.FailedStatus | api.LoadedStatus:
     if fetched is None:
         return api.LoadingStatus(load="loading")
@@ -435,6 +444,7 @@ def live_status(
         deciding=deciding,
         validated=validated,
         acknowledged_prs=acknowledged_prs,
+        merge_without_review=merge_without_review,
     )
 
 
@@ -459,6 +469,7 @@ def build_snapshot(
     webhooks: list[api.RepoWebhook] | None = None,
     slack: SlackLookup = NO_SLACK,
     merge_queue: MergeQueueLookup = NO_MERGE_QUEUE,
+    merge_without_review: Callable[[int], bool] = lambda repo_id: False,
     sibling_conflicts: SiblingConflictLookup = NO_SIBLING_CONFLICTS,
 ) -> api.Snapshot:
     """Every repo with tracked branches, and all their branches: repos in
@@ -560,6 +571,7 @@ def build_snapshot(
                             claims.deciding(repo.id, name),
                             claims.validated(repo.id, name),
                             acknowledged_prs,
+                            merge_without_review(repo.id),
                         ),
                     )
                 )

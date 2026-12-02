@@ -174,6 +174,7 @@ from toolbelt.ui.merge_queue_git import (
     is_sync_merge,
     pr_merge_state,
 )
+from toolbelt.ui.merge_without_review import allows_merge_without_review
 from toolbelt.ui.next_action import (
     BLOCKED,
     POST_SLACK,
@@ -693,6 +694,7 @@ def create_app(
     worktree_of: Callable[[Path, str], Path | None] = checked_out_worktree,
     github: GithubRequests | None = None,
     slack_settings: SlackConfig | None = None,
+    merge_without_review: Sequence[str] = (),
     slack_proxy: SlackProxy | None = None,
     merge_queue_tick: float = DEFAULT_MERGE_QUEUE_TICK_SECONDS,
     change_gate: bool = False,
@@ -724,7 +726,9 @@ def create_app(
     ``remote_of`` looks up a checkout's origin: see ``untracked_prs.py``.
     ``slack_settings`` is the ``slack`` section of the config (``None``:
     Slack is off and a task's next action ignores it; see ``slack_config.py``);
-    ``slack_proxy`` posts the messages (default: a Haiku session, see
+    ``merge_without_review`` lists the repos with a no-review policy, whose open
+    PRs the Merge button may merge whatever their next action is (see
+    ``merge_without_review.py``); ``slack_proxy`` posts the messages (default: a Haiku session, see
     ``slack_proxy.py``); ``merge_queue_tick`` is how often queued merges are
     checked (see ``merge_queue.py``).
     ``github`` is the client every GitHub request goes through (default: one
@@ -758,6 +762,11 @@ def create_app(
     task_cache = TaskInfoCache(ttl_seconds=task_ttl_seconds, clock=clock)
     hub = EventHub(clock=clock, grace=grace_seconds)
 
+    def repo_merges_without_review(repo_id: int) -> bool:
+        return bool(merge_without_review) and allows_merge_without_review(
+            tuple(merge_without_review), slug_of_repo(repo_id)
+        )
+
     def branch_status(repo_id: int, parents: Parents, name: str, now: datetime):
         fetched = refresher.get(repo_id, name)
         return live_status(
@@ -770,6 +779,7 @@ def create_app(
             claims.deciding(repo_id, name),
             claims.validated(repo_id, name),
             _acknowledged_prs(repo_id),
+            repo_merges_without_review(repo_id),
         )
 
     def publish_claims(changed: set[BranchKey]) -> None:
@@ -1373,6 +1383,10 @@ def create_app(
         action = branch_next(repo_id, name)
         return action.kind if action else None
 
+    def can_merge_without_review(repo_id: int, name: str) -> bool:
+        status = branch_status(repo_id, _all_parents(repo_id), name, wall_clock())
+        return isinstance(status, api.LoadedStatus) and status.can_merge_without_review
+
     def queueable(repo_id: int, name: str) -> bool:
         """Its next action is Waiting on CI, or it is approved and blocked on a
         parent PR that is still open (a claimed or deciding branch reads
@@ -1506,7 +1520,8 @@ def create_app(
     async def land(
         repo_id: int, name: str, match_head: str | None = None
     ) -> LandResult:
-        """Merges the branch's PR when its next action is Merge: what the Merge
+        """Merges the branch's PR when its next action is Merge (or its repo has
+        a no-review policy and the PR can be merged now): what the Merge
         button and the merge queue do (the queue only if the PR's head is still
         ``match_head``). Raises ``LandRefused`` when it cannot."""
         parents = await asyncio.to_thread(_all_parents, repo_id)
@@ -1515,11 +1530,13 @@ def create_app(
         status = branch_status(repo_id, parents, name, wall_clock())
         if (
             not isinstance(status, api.LoadedStatus)
-            or status.next.kind != "merge"
+            or not (status.next.kind == "merge" or status.can_merge_without_review)
             or status.pr_url is None
         ):
             raise LandRefused(
-                409, "Nothing to merge: the branch's next action is not Merge."
+                409,
+                "Nothing to merge: the branch's next action is not Merge, and its "
+                "repo does not allow merging without review.",
             )
 
         def repo_path() -> Path | None:
@@ -1550,6 +1567,7 @@ def create_app(
         branches=_tracked_branches,
         fetched=refresher.get,
         next_kind=next_kind,
+        can_merge_without_review=can_merge_without_review,
         queueable=queueable,
         stacked_on=stacked_on,
         parent_state=parent_state,
@@ -1827,6 +1845,7 @@ def create_app(
             slack=slack,
             merge_queue=merge_queue,
             sibling_conflicts=sibling_conflicts,
+            merge_without_review=repo_merges_without_review,
         )
 
     @app.get("/api/estimate", response_model=api.EstimateBreakdown)

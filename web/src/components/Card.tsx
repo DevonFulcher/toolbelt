@@ -632,6 +632,15 @@ function NextSlot({
         {wouldBe ? `would be: ${wouldBe.label}` : WHO_TEXT[status.next.who]}
       </span>
       {status.next.kind === "acknowledge" && <AcknowledgeComments comments={status.unacknowledged_comments} />}
+      {status.next.kind !== "merge" && status.can_merge_without_review && (
+        queue?.queued || queue?.merging ? (
+          <Pill tone={WHO_TONE.ci} title="Being merged">
+            Merging…
+          </Pill>
+        ) : (
+          <MergeButton id={id} status={status} />
+        )
+      )}
       {queue && <MergeQueueControls id={id} queue={queue} />}
       {siblings && <SiblingConflictSummary siblings={siblings} />}
       <ClaimChips claim={claim} />
@@ -748,6 +757,8 @@ function ConflictDetail({ conflict }: { conflict: SiblingConflict }) {
 /** Next is Merge: a button that opens a dialog asking whether to land the PR
  * with `toolbelt git merge`. The branch leaves the page when the merge syncs the
  * stack. */
+/** Also offered beside any next action on a repo whose config allows merging
+ * without review (``can_merge_without_review``). */
 function MergeButton({ id, status }: { id: string; status: LoadedStatus }) {
   const [open, setOpen] = useState(false);
   const target = status.pr_number !== null ? `PR #${status.pr_number}` : "this PR";
@@ -760,7 +771,7 @@ function MergeButton({ id, status }: { id: string; status: LoadedStatus }) {
         title="Asks before running toolbelt git merge for this PR"
         onClick={() => setOpen(true)}
       >
-        {status.next.label}
+        Merge
       </button>
       {open && <MergeDialog id={id} target={target} onClose={() => setOpen(false)} />}
     </>

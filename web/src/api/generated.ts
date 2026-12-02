@@ -825,6 +825,7 @@ export interface FailedStatus {
   load: "failed";
 }
 export interface LoadedStatus {
+  can_merge_without_review: boolean;
   ci: CiState;
   conflict: ConflictInfo | null;
   detail: PrDetail | null;
