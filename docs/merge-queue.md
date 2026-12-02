@@ -14,8 +14,9 @@ For a repo listed under `merge_without_review` in `~/.config/toolbelt/config.yam
 (`owner/name`, or just the name, any case), an open PR that is not blocked on an
 unmerged parent PR also shows the **Merge** button beside its next action, so it
 can be merged without publishing it to Slack or requesting review. The next
-action itself is unchanged, and the queue still merges only a PR whose next
-action is Merge.
+action itself is unchanged. A queued PR of such a repo merges once CI has
+passed even while its next action only waits for a review or a Slack post; open
+comments, failing CI and conflicts still hold it.
 
 ```yaml
 merge_without_review:

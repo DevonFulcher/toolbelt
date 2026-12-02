@@ -61,6 +61,7 @@ class Rig:
         self.would = {"a": True, "b": True}
         self.stacked: dict[str, StackedOn | None] = {}
         self.parent_states: dict[str, PrState | None] = {}
+        self.no_review: set[str] = set()
         self.ready = True
         self.base_problems: dict[str, str] = {}
         self.sync_merge = False
@@ -90,6 +91,7 @@ class Rig:
             fetched=lambda repo_id, name: self.fetched.get(name),
             next_kind=lambda repo_id, name: self.kinds.get(name),
             queueable=lambda repo_id, name: self.would.get(name, False),
+            can_merge_without_review=lambda repo_id, name: name in self.no_review,
             stacked_on=lambda repo_id, name: self.stacked.get(name),
             parent_state=lambda row: self.parent_states.get(row.branch),
             ready_to_land=lambda row: self.ready,
@@ -242,6 +244,38 @@ def test_a_queued_pr_whose_ci_passed_is_merged_and_leaves_the_queue():
     assert rig.changed == [{(1, "a")}, {(1, "a")}]  # merging began, then it was done
     info = rig.info()
     assert info is not None and info.notice is None and not info.queued
+
+
+def test_a_queued_pr_in_a_no_review_repo_merges_while_it_only_waits_for_review():
+    rig = Rig()
+    rig.no_review.add("a")
+    rig.queue.queue(1, "a")
+    rig.kinds["a"] = "wait_review"
+
+    rig.run()
+
+    assert rig.landed == ["a"] and rig.rows == []
+
+
+def test_a_queued_pr_waiting_for_review_stays_queued_in_a_repo_that_needs_one():
+    rig = Rig()
+    rig.queue.queue(1, "a")
+    rig.kinds["a"] = "wait_review"
+
+    rig.run()
+
+    assert rig.landed == [] and len(rig.rows) == 1
+
+
+def test_a_no_review_repo_still_waits_for_comments_and_failing_ci():
+    rig = Rig()
+    rig.no_review.add("a")
+    rig.queue.queue(1, "a")
+    rig.kinds["a"] = "resolve_comments"
+
+    rig.run()
+
+    assert rig.landed == []
 
 
 def test_a_pr_that_is_not_queued_is_never_merged_by_the_queue():

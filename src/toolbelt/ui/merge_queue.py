@@ -58,6 +58,13 @@ _WAITS_AFTER_PUBLISH = (
 )
 
 
+#: Next actions that only wait for a review or a post in Slack: in a repo with a
+#: no-review policy they do not hold a queued merge.
+UNREVIEWED_KINDS = frozenset(
+    {"wait_review", "request_review", "post_slack", "bump_slack", "publishing"}
+)
+
+
 class MergeQueueRefused(Exception):
     """The PR cannot be queued."""
 
@@ -319,7 +326,7 @@ class MergeQueue:
                     "Taken off the merge queue: the PR it is stacked on was closed "
                     "without merging.",
                 )
-            elif kind == "merge":
+            elif self._is_mergeable(key, kind):
                 problem = self._base_problem(row)
                 if problem is not None:
                     self._drop(key, f"Taken off the merge queue: {problem}")
@@ -329,6 +336,14 @@ class MergeQueue:
             # claimed branch...) only blocks the merge: the PR stays queued and
             # merges once its next action is Merge again.
 
+    def _is_mergeable(self, key: BranchKey, kind: str | None) -> bool:
+        """Whether a queued PR may merge now: its next action is Merge, or its
+        repo has a no-review policy and the only thing left is review or
+        Slack (not CI, comments or conflicts)."""
+        if kind == "merge":
+            return True
+        return kind in UNREVIEWED_KINDS and self._can_merge_without_review(*key)
+
     def _ready_after_wait(self, key: BranchKey) -> bool:
         row = self._queued.get(key)
         looked_up = self._fetched(*key)
@@ -337,7 +352,7 @@ class MergeQueue:
             and looked_up is not None
             and looked_up.facts is not None
             and looked_up.facts.head_oid == row.head_oid
-            and self._next_kind(*key) == "merge"
+            and self._is_mergeable(key, self._next_kind(*key))
             and paused_until(self._local_clock()) is None
             and self._ready_to_land(row)
         )
