@@ -3,27 +3,48 @@
 // latest run, and what the task has cost (interactive and autonomous).
 import { useCallback, useState } from "react";
 import { startAgentRun, stopAgentRun, validateTask } from "../api/client";
-import type { Branch, BranchExtras, CardValidation, SlotDimensions } from "../api/generated";
+import type { AgentRunInfo, Branch, BranchExtras, CardValidation } from "../api/generated";
 import { formatUsd } from "../logic/spendFormat";
-import { RUN_TEXT, RUN_TONE, TRIGGER_LABEL, reasonText, runCost, when } from "./AgentsView";
+import { TRIGGER_LABEL, reasonText, runCost, when } from "./AgentsView";
 import { RunsDialog } from "./RunsDialog";
 import { Age, Pill } from "./presentation";
 
 const NO_RUN = <span className="muted">–</span>;
 
-type SlotProps = { id: keyof SlotDimensions; label: string; state?: "ok" | "na" | "gap"; children: React.ReactNode };
+type SlotProps = { id: string; label: string; state?: "ok" | "na" | "gap"; children: React.ReactNode };
 
-/** `Slot` is the card's; it is passed in so this file does not depend on Card. */
+/** What the agent lane's pill leaves out: the latest run's trigger, and how far it has got while it runs. */
+export function RunDetail({ run }: { run: AgentRunInfo }) {
+  return (
+    <>
+      {` ${TRIGGER_LABEL[run.trigger]}`}
+      {run.state === "running" && (
+        <span className="muted">
+          {" for "}
+          <Age text="" since={run.started_at} />
+          {`, turn ${run.turns}, ${runCost(run.cost_usd)} so far`}
+        </span>
+      )}
+    </>
+  );
+}
+
+/**
+ * `Slot` is the card's; it is passed in so this file does not depend on Card.
+ * `runState` is the card's slot of the agent lane (the latest run's state).
+ */
 export function AgentSlots({
   extras,
   branchId,
   session,
   Slot,
+  runState,
 }: {
   extras: BranchExtras | undefined;
   branchId: string;
   session: Branch["agent"];
   Slot: (props: SlotProps) => React.ReactElement;
+  runState: React.ReactNode;
 }) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -107,25 +128,7 @@ export function AgentSlots({
       <Slot id="agent_runs" label="Number of Autonomous Runs" state={agent && agent.runs > 0 ? "ok" : "na"}>
         {agent === undefined ? "loading agent info…" : agent.runs}
       </Slot>
-      <Slot id="agent_run" label="Latest agent run" state={run ? "ok" : "na"}>
-        {agent === undefined ? (
-          "loading agent info…"
-        ) : run === null ? (
-          "no run yet"
-        ) : (
-          <>
-            <Pill tone={RUN_TONE[run.state]}>{RUN_TEXT[run.state]}</Pill>
-            {` ${TRIGGER_LABEL[run.trigger]}`}
-            {run.state === "running" && (
-              <span className="muted">
-                {" for "}
-                <Age text="" since={run.started_at} />
-                {`, turn ${run.turns}, ${runCost(run.cost_usd)} so far`}
-              </span>
-            )}
-          </>
-        )}
-      </Slot>
+      {runState}
       <Slot id="agent_run_summary" label="Latest run summary" state={run ? "ok" : "na"}>
         {run ? (
           <>

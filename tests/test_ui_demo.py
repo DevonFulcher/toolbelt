@@ -155,7 +155,7 @@ def test_the_seeded_demo_gives_every_lane_something_to_draw(tmp_path: Path):
     or the demo cannot show it."""
     from toolbelt.git.stack.store import StackStore, default_db_path
     from toolbelt.ui.lane_history import build_lanes
-    from toolbelt.ui.timeline_lanes import LANE_SOURCES
+    from toolbelt.ui.timeline_lanes import LANE_LIST
     from toolbelt.ui.untracked_prs import repo_slug
 
     spec = importlib.util.spec_from_file_location("ui_demo_seed", DEMO / "seed.py")
@@ -176,8 +176,10 @@ def test_the_seeded_demo_gives_every_lane_something_to_draw(tmp_path: Path):
     finally:
         store.close()
 
-    # "next" is folded from each PR's facts (card_extras), not recorded.
-    assert drawn == {source.id for source in LANE_SOURCES} - {"next"}
+    # Lanes with a history of their own: Next is folded from each PR's facts and
+    # the PR, Review and CI lanes come from GitHub's timeline (card_extras).
+    from_github = {"next", "pr", "review"}
+    assert drawn == {s.id for s in LANE_LIST if s.recorded} - from_github
 
 
 def test_the_seeded_agent_activity_is_readable_and_adds_up(tmp_path: Path):

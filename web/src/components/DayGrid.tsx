@@ -5,9 +5,9 @@ import { dayGrid, gridDensity, visibleDays } from "../logic/dayGrid";
 const UNMEASURED_PX = 600;
 
 /**
- * The calendar decoration behind a track's phases and markers: a band per
+ * The calendar decoration behind the timeline's axis: a band per
  * weekend and a line at each local midnight, labelled with its weekday. It fills the track, ignores the pointer and is
- * hidden from assistive tech (the timeline's list has the real times).
+ * hidden from assistive tech (the tooltips of the rows have the real times).
  */
 export function DayGrid({ start, end }: { start: number; end: number }) {
   const ref = useRef<HTMLDivElement>(null);

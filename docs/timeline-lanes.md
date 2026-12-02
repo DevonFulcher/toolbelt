@@ -1,81 +1,115 @@
-# Timeline lanes
+# Lanes
 
-A card's timeline is a PR track with lanes under it, all on one time axis.
+A card shows one thing per source of status, twice: a **slot** with its latest
+state, and a **timeline row** with its history, both under the same name and
+in the same colour. A status *is* the latest state of its lane.
 
-- The **PR track** is the PR's own history from GitHub (`pr_states.py`:
-  `EVENTS`, `PHASES`, the "now" chips).
-- A **lane** is any other source of status: `git` (conflicts), `ci` (rollup
-  changes `tt ui` saw), `agent` (autonomous runs), `claim`, `slack`,
-  `merge_queue`, `decision`, `personal_review` (validated, approved, changes
-  requested), `task` (tracker moves). Each is a `LaneSource` in
-  `src/toolbelt/ui/timeline_lanes.py`: its label, the markers (`events`) and
-  shaded spans (`phases`) it can draw, and `covers`, the status types it draws.
+Every lane is a `Lane` in `src/toolbelt/ui/timeline_lanes.py`: `pr`, `review`,
+`ci`, `git` (labelled Merge), `comments` (Review threads), `agent`, `claim`,
+`slack`, `merge_queue`, `decision`, `personal_review`, `task` (tracker moves),
+`jira`, `siblings` (other tasks' conflicts) and `next`. A lane holds:
 
-## Adding a status
+- `label`: the slot's name and the row's.
+- `events` (markers) and `phases` (shaded spans) its history draws, and
+  `resting` states that are drawn as nothing ("No conflict"): a pill on the
+  card, no row.
+- `covers`: each status type it draws, mapping each value to the kinds that
+  show it (`()`: shown by not drawing).
+- `current(inputs)`: the lane's latest phase for a live branch (a
+  `LaneState`: kind, label, detail). The card's slot is a pill with that
+  label in the tone of `catalog.lane_phases[kind]`.
+- `history(ctx)`: what `tt ui` recorded (the stack database), and
+  `pr_history(pr)`: what GitHub's timeline of the PR says.
 
-1. Add the status type (a `Literal` alias or enum) to `api_models.py` as usual.
-2. Add its values to a lane's `covers` (a `Coverage` mapping each value to the
-   kinds that show it, or `()` for "shown by not drawing"), adding the marker or
-   span kinds to that lane, or a whole new `LaneSource`.
-3. Read its history in `lane_history.py` (`build_lanes`), from a table that
-   records when it happened.
-4. `pnpm --dir web gen:types`.
+`current` and the history go through one table of kinds (`covers` and
+`resting`), so the slot and the newest entry of the row cannot disagree.
+For the observed lanes (`ObservedLane`: git, comments, ci) a single
+`observe(status)` is what the recorder stores and what `current` reads.
 
-`tests/test_timeline_lanes.py` fails until step 2 is done: every status type in
-`api_models` must be covered by a lane, drawn by the PR track, or listed in
-`NOT_TIMELINE_STATUS` with the reason it has no history. The wire's
-`LaneEventKind` / `LanePhaseKind` and the client's `catalog.lane_events` /
-`catalog.lane_phases` are built from the registry, so the renderer
-(`web/src/logic/lanes.ts`, `Timeline.tsx`) and the legend need no per-kind code.
+Where a state travels: `LoadedStatus.lane_states` (every lane the status
+refresher or the claim, Slack, merge-queue and sibling trackers can answer) and
+`BranchExtras.lane_states` (agent runs, the task's Jira status).
 
-## Where history comes from
+## Which lanes come from where
 
-Every lane item belongs to a task by its `task_id` (a branch name is reused, a
-task id is not): the store resolves it from the tracked branch when a row is
-written (`status_transitions`, `merge_queue`, `task_status_moves`), and
-`agent_runs`, `decisions` and `claim_spans` carry it. Slack posts belong to the
-task through its PR. A span still open when its task was archived ends at the
-archiving. Rows that predate the `task_id` columns were assigned to the task
-alive at their time.
-
-| Lane | Recorded in |
+| Lane | History |
 | --- | --- |
-| git, ci | `status_transitions` (written by the status refresher when a lookup differs from the last one recorded; the first lookup records a baseline, so history starts when `tt ui` first saw the branch) |
+| pr, review | GitHub's timeline of the PR on every load (`pr_history.replay`): complete for old tasks, nothing recorded. `pr` also draws the working span before the PR, from the task's start. Review draws waiting, approved (ending at the first push after it when the approval no longer stands) and changes requested. |
+| ci | GitHub's per-commit CI history (waiting on CI, failed, passed; `pr_activity.commit_ci_phases`). What `tt ui` saw (`status_transitions`, dimension `ci`) is the row only of a task whose PR is not known: GitHub's per-commit result is complete, and a re-run of a commit is not an event, so merging the two would double the spans. |
+| git, comments | `status_transitions` (written by the status refresher when a lookup differs from the last one recorded; the first lookup records a baseline, so history starts when `tt ui` first saw the branch). GitHub has no event for either. |
 | agent | `agent_runs` |
 | claim | `claim_spans` (the claim kind and holder kind pick the span) |
 | slack | `slack_posts` (matched to the branch by repo and PR number) |
 | merge_queue | `merge_queue` (only while queued) |
 | decision | `decisions` |
 | personal_review | `agent_runs` (validate runs) and `review_verdicts` |
-| task | `task_status_moves` |
+| task | `task_status_moves` (markers only; no slot) |
+| jira | `task_status_histories` |
+| siblings | none: whether two heads merge cleanly is recomputed whenever a head moves |
+| next | none: folded from the other lanes (below) |
+
+Every recorded item belongs to a task by its `task_id` (a branch name is
+reused, a task id is not): the store resolves it from the tracked branch when a
+row is written, and `agent_runs`, `decisions` and `claim_spans` carry it. Slack
+posts belong to the task through its PR. A span still open when its task was
+archived ends at the archiving. History is not backfilled: a lane that records
+begins when it was first recorded.
+
+## Adding a status
+
+1. Add the status type (a `Literal` alias or enum) to `api_models.py` as usual.
+2. Add its values to a lane's `covers` (the kinds that show each value, or `()`
+   for "shown by not drawing", with a `resting` kind for the pill), adding the
+   marker or span kinds to that lane, or a whole new `Lane` subclass with its
+   `current` and `history`.
+3. `pnpm --dir web gen:types`.
+
+`tests/test_timeline_lanes.py` fails until step 2 is done: every status type
+in `api_models` must be covered by a lane or listed in `NOT_TIMELINE_STATUS`
+with the reason it has no lane. The wire's `LaneEventKind` / `LanePhaseKind`
+and the client's `catalog.lane_events` / `catalog.lane_phases` are built from
+the registry, so the card slot, the row (`web/src/logic/lanes.ts`,
+`Timeline.tsx`) and the legend need no per-kind code. Plain attributes (lines
+changed, ages, the PR title, CI failure count, repo, branch) are not statuses
+and stay ordinary slots.
 
 Lanes reach the page in `BranchExtras.lanes`, rebuilt whenever the database
-changes (`PushedViews`).
+or a PR lookup changes (`PushedViews`).
 
 ## Next is a lane, and the aggregate view aggregates lanes
 
 A task's status over time is its **Next** (`next_action.py`), the same one the
 card shows. `aggregate.task_segments` runs `next_action` itself at every moment
-something it reads changed, on the PR's replayed state plus the recorded lanes
-(conflicts, open review threads, working claims, pending decisions, Slack
-posts, validated branches). The result is the "next" lane: first on the card timeline, and the
-status chart of the aggregate view. There is no separate "status mix" to keep in
-step: a new Next rule is a new kind of the "next" lane (the registry test makes
-sure), and the aggregate and the card both fold the same function.
+something it reads changed, on the PR's replayed state (`pr_history.replay`)
+plus the recorded lanes (conflicts, open review threads, working claims,
+pending decisions, Slack posts, validated branches). The result is the "next"
+lane: first on the card, and the status chart of the aggregate view. A new
+Next rule is a new kind of the "next" lane (the registry test makes sure), and
+the aggregate and the card both fold the same function.
 
 The aggregate view is an aggregation of the lanes:
 
 - `Aggregate.lanes` has one layer per lane without an `aggregate_skip` reason
-  (the CI lane is skipped: the replay already has CI from GitHub's history).
-  Each layer is, per sampled instant, how many tasks in flight had a span of
-  each kind of the lane, plus the times of its markers.
+  (only `siblings`, which records nothing). Each layer is, per sampled instant,
+  how many tasks in flight had a span of each kind of the lane, plus the times
+  of its markers. The PR, Review and CI lanes come from GitHub's timeline of
+  each PR (`lane_history.with_pr_lanes`), the same rows the card draws.
 - `Aggregate.waiting_on` groups the "next" lane by who its next action waits on.
 - `Aggregate.samples` are the instants everything is sampled at (every change
   of a task or lane) and how many tasks were in flight.
 - "Blocked on a parent" needs the other tasks (`aggregate.with_blocked`): the
   card's lane and the aggregate's use the PR's base-branch changes
   (`PrFacts.base_changes`) the same way.
-- Lane history is recorded history: it covers tasks that were tracked branches
-  and begins when each source was first recorded; before that Next is what the
-  PR's own timeline gives. The Slack rules apply from the first recorded post.
-  It is joined to a task by `task_id`.
+- Recorded lane history covers tasks that were tracked branches and begins when
+  each source was first recorded; before that Next is what the PR's own
+  timeline gives. The Slack rules apply from the first recorded post. It is
+  joined to a task by `task_id`.
+
+## Not on the timeline
+
+`NOT_REPRESENTED` in `timeline_lanes.py` lists what is deliberately absent and
+is shown in the legend: comment threads opening or resolving (GitHub has no
+event), a PR becoming conflicting, CI progress between commits, individual
+commits and force pushes (the CI lane shows what each push's checks did),
+stale approvals, the history of being blocked on a parent, conversation
+comments.

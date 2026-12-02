@@ -75,11 +75,12 @@ own private repo.
   stays Done; a child of a claimed parent waits on others), and the client's
   store, section and card chips. Nothing sleeps; the claims directory is a
   temp dir.
-- **The state catalog** (`src/toolbelt/ui/pr_states.py`) is the single
-  declaration of every state a card can show and how the timeline represents
-  it. Its exhaustiveness tests fail when a state is added without a timeline
-  representation; the generated TypeScript types (`pnpm gen:types`) make the
-  renderer's `switch` exhaustive at compile time too.
+- **The lane registry** (`src/toolbelt/ui/timeline_lanes.py`) is the single
+  declaration of every status a card can show: each status is the latest state
+  of a lane, and the lane's history is its timeline row. Its exhaustiveness
+  tests (`tests/test_timeline_lanes.py`) fail when a status is added without a
+  lane; the generated TypeScript types (`pnpm gen:types`) make the renderer's
+  `switch` exhaustive at compile time too.
 
 `uv run pytest -q` also runs `tsc`, ESLint and Vitest (`tests/test_ui_web.py`),
 and is skipped for that part when `pnpm` or `web/node_modules` is missing.
@@ -97,18 +98,15 @@ without the other fails:
   columns capped by the group's own width, and the timeline's full-row rule is
   not outranked by another flex rule. The boxes of a row stretch to the tallest
   (`align-items: stretch`, no `align-self` on a group), and the timeline's
-  button row (Expand, Hide commits, ?) wraps, so a narrow, deeply indented card
+  button row (the legend toggle) wraps, so a narrow, deeply indented card
   is not made wider than its column by its buttons.
 - `tests/test_ui_api_types.py` and `pnpm check:types` fail when the generated
   TS types no longer match the pydantic models.
 
-- `web/src/testing/phaseVectors.json` is read by both
-  `web/src/logic/phaseVectors.test.ts` (the card timeline's `phaseSpans`) and
-  `tests/test_ui_aggregate.py` (the aggregate view's Python replay): the
-  draft, waiting, approved, **waiting-on-CI** and CI-failing spans must be the
-  same on the card and in the aggregate. CI follows one rule
-  (`pr_activity.commit_ci_phases`): a push waits on CI until its check suites
-  complete, whatever the outcome (`ciDone` in a vector), and only a failing
+- `tests/test_pr_lanes.py` pins the PR, Review and CI lanes drawn from GitHub's
+  timeline (`pr_history.replay`, the same replay the aggregate view folds into
+  Next). CI follows one rule (`pr_activity.commit_ci_phases`): a push waits on
+  CI until its check suites complete, whatever the outcome, and only a failing
   commit then fails, until the next push; without a completion time a failed
   commit fails from its push. Add a case there when a phase rule changes.
 

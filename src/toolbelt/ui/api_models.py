@@ -29,10 +29,9 @@ from pydantic import BaseModel, ConfigDict, Field, create_model
 from toolbelt.git.stack.status import CiState, PrState, ReviewState
 from toolbelt.task_claims.claim_file import HolderKind, HolderState
 from toolbelt.tasks.tracker import Stage as TaskStage  # noqa: F401  (a status type the task lane covers by this name)
-from toolbelt.ui import pr_states, timeline_lanes
+from toolbelt.ui import timeline_lanes
 from toolbelt.ui.next_action import NextKind, Who
-from toolbelt.ui.pr_activity import ActivityKind
-from toolbelt.ui.pr_states import ChipDimension, EventKind, PhaseKind, Tone
+from toolbelt.ui.timeline_lanes import Tone
 
 
 class Model(BaseModel):
@@ -43,14 +42,13 @@ class Model(BaseModel):
 # have these names too.
 type CommentsValue = Literal["none", "open"]
 type MergeValue = Literal["conflicts", "clean", "none"]
-type CiResult = Literal["", "failed", "success", "pending"]
 type FilterKey = Literal["next", "pr", "ci", "review", "comments", "merge"]
 type ClaimKind = Literal["worktree", "ref"]
 type SlackPostKind = Literal["post", "bump", "reassign"]
 type DecisionStatus = Literal["pending", "answered"]
 type FileApprovalState = Literal["approved", "changes_requested"]
 
-# The lanes under the PR track (see timeline_lanes.py): the kinds of their
+# The lanes (see timeline_lanes.py): the kinds of their
 # markers and spans, built from the registry so a kind added there is a kind
 # here and in the client's types.
 type LaneId = Literal[*timeline_lanes.LANES]  # type: ignore[valid-type]
@@ -58,7 +56,7 @@ type LaneEventKind = Literal[*timeline_lanes.LANE_EVENTS]  # type: ignore[valid-
 type LanePhaseKind = Literal[*timeline_lanes.LANE_PHASES]  # type: ignore[valid-type]
 
 
-# ---- the state catalog (see pr_states.py) ------------------------------------
+# ---- the lane catalog (see timeline_lanes.py) --------------------------------
 
 
 class Marker(Model):
@@ -72,146 +70,6 @@ class Span(Model):
     label: str
     tone: Tone
     legend: str
-
-
-class EventRep(Model):
-    how: Literal["event"]
-    kind: EventKind
-    absent: bool
-
-
-class PhaseRep(Model):
-    how: Literal["phase"]
-    kind: PhaseKind
-    absent: bool
-
-
-class NowRep(Model):
-    how: Literal["now_state"]
-    kind: ChipDimension
-    absent: bool
-
-
-type Rep = Annotated[EventRep | PhaseRep | NowRep, Field(discriminator="how")]
-
-
-class _CatalogState(Model):
-    #: What a chip says; ``{n}`` is filled from the current state.
-    label: str
-    tone: Tone
-    legend: str
-    reps: list[Rep]
-
-
-class PrCatalogState(_CatalogState):
-    dimension: Literal["pr"]
-    value: PrState
-
-
-class CiCatalogState(_CatalogState):
-    dimension: Literal["ci"]
-    value: CiState
-
-
-class ReviewCatalogState(_CatalogState):
-    dimension: Literal["review"]
-    value: ReviewState
-
-
-class CommentsCatalogState(_CatalogState):
-    dimension: Literal["comments"]
-    value: CommentsValue
-
-
-class MergeCatalogState(_CatalogState):
-    dimension: Literal["merge"]
-    value: MergeValue
-
-
-class TaskCatalogState(_CatalogState):
-    dimension: Literal["task"]
-    value: Literal["started", "unknown"]
-
-
-class DraftCatalogState(_CatalogState):
-    dimension: Literal["draft"]
-    value: Literal["draft", "ready"]
-
-
-class ReviewersCatalogState(_CatalogState):
-    dimension: Literal["reviewers"]
-    value: Literal["pending", "none"]
-
-
-class BlockedCatalogState(_CatalogState):
-    dimension: Literal["blocked"]
-    value: Literal["yes", "no"]
-
-
-class NextCatalogState(_CatalogState):
-    dimension: Literal["next"]
-    value: NextKind
-
-
-type CatalogState = Annotated[
-    PrCatalogState
-    | CiCatalogState
-    | ReviewCatalogState
-    | CommentsCatalogState
-    | MergeCatalogState
-    | TaskCatalogState
-    | DraftCatalogState
-    | ReviewersCatalogState
-    | BlockedCatalogState
-    | NextCatalogState,
-    Field(discriminator="dimension"),
-]
-
-# One required field per kind, so the client's types say ``events.opened``
-# exists and ``events[kind]`` (``kind: EventKind``) can never be undefined.
-EventMarkers = create_model(
-    "EventMarkers",
-    __base__=Model,
-    **{kind: (Marker, ...) for kind in pr_states.EVENTS},  # type: ignore[call-overload]
-)
-PhaseSpans = create_model(
-    "PhaseSpans",
-    __base__=Model,
-    **{kind: (Span, ...) for kind in pr_states.PHASES},  # type: ignore[call-overload]
-)
-
-
-class ChipGroups(Model):
-    """The label of each "now" chip group."""
-
-    pr: str
-    ci: str
-    review: str
-    comments: str
-    merge: str
-    next: str
-
-
-type CatalogDimension = Literal[
-    "pr",
-    "ci",
-    "review",
-    "comments",
-    "merge",
-    "task",
-    "draft",
-    "reviewers",
-    "blocked",
-    "next",
-]
-
-# Which dimension each card slot shows (``None``: not a PR state). One
-# required field per slot, so the client can only render slots listed here.
-SlotDimensions = create_model(
-    "SlotDimensions",
-    __base__=Model,
-    **{slot: (CatalogDimension | None, ...) for slot in pr_states.SLOT_STATES},  # type: ignore[call-overload]
-)
 
 
 class NotRepresented(Model):
@@ -237,37 +95,38 @@ class LaneSpec(Model):
     #: The kinds of ``lane_events`` / ``lane_phases`` this lane draws.
     events: list[LaneEventKind]
     phases: list[LanePhaseKind]
+    #: The states the lane's latest phase can rest in: they are drawn as
+    #: nothing (kinds of ``lane_phases``, not of ``phases``).
+    resting: list[LanePhaseKind]
+    #: Whether the lane has history (a row on the timeline).
+    recorded: bool
 
 
 class Catalog(Model):
-    events: EventMarkers  # type: ignore[valid-type]
-    phases: PhaseSpans  # type: ignore[valid-type]
-    #: The lanes under the PR track, in drawing order, and the vocabulary of
-    #: their markers and spans.
+    #: The lanes, in drawing order (their label is the card's slot name and the
+    #: timeline row's), and the vocabulary of their markers and spans.
     lanes: list[LaneSpec]
     lane_events: LaneEventMarkers  # type: ignore[valid-type]
     lane_phases: LanePhaseSpans  # type: ignore[valid-type]
-    chips: ChipGroups
-    slots: SlotDimensions  # type: ignore[valid-type]
-    states: list[CatalogState]
     not_represented: list[NotRepresented]
 
 
 def build_catalog() -> Catalog:
-    """The catalog of ``pr_states``, validated into the wire model (so a
+    """The catalog of ``timeline_lanes``, validated into the wire model (so a
     value the types do not know about is an error here, not a blank on the
     page)."""
     return Catalog.model_validate(
         {
-            **pr_states.catalog(),
             "lanes": [
                 {
-                    "id": source.id,
-                    "label": source.label,
-                    "events": list(source.events),
-                    "phases": list(source.phases),
+                    "id": lane.id,
+                    "label": lane.label,
+                    "events": list(lane.events),
+                    "phases": list(lane.phases),
+                    "resting": list(lane.resting),
+                    "recorded": lane.recorded,
                 }
-                for source in timeline_lanes.LANE_SOURCES
+                for lane in timeline_lanes.LANE_LIST
             ],
             "lane_events": {
                 kind: asdict(marker)
@@ -276,6 +135,10 @@ def build_catalog() -> Catalog:
             "lane_phases": {
                 kind: asdict(span) for kind, span in timeline_lanes.LANE_PHASES.items()
             },
+            "not_represented": [
+                {"label": label, "why": why}
+                for label, why in timeline_lanes.NOT_REPRESENTED
+            ],
         }
     )
 
@@ -289,22 +152,6 @@ class Age(Model):
 
     text: str
     since: str | None
-
-
-class TimelineEvent(Model):
-    """One event of a PR's history, in time order. ``ci`` is, for a commit
-    (or the commit a force push replaced), its CI result (``""``: none)."""
-
-    t: str
-    kind: ActivityKind
-    actor: str
-    detail: str
-    ci: CiResult
-    #: The reviewer a review request concerns, or who submitted a review.
-    subject: str
-    #: For a commit: when its checks completed, if known. The CI phases
-    #: (waiting on CI, then failing) are drawn from it.
-    ci_done: str | None
 
 
 class ReviewSubmission(Model):
@@ -329,7 +176,6 @@ class PrDetail(Model):
     created: str
     ended: str | None
     is_draft: bool
-    events: list[TimelineEvent]
     #: Non-empty human review bodies; informational and not resolvable threads.
     review_submissions: list[ReviewSubmission]
 
@@ -350,49 +196,6 @@ class NextActionInfo(Model):
     kind: NextKind
     #: For "With an agent" (``kind == "claimed"``): the action it replaced.
     would_be: WouldBeAction | None = None
-
-
-class PrChip(Model):
-    dimension: Literal["pr"]
-    value: PrState
-
-
-class CiChip(Model):
-    dimension: Literal["ci"]
-    value: CiState
-
-
-class ReviewChip(Model):
-    dimension: Literal["review"]
-    value: ReviewState
-
-
-class CommentsChip(Model):
-    dimension: Literal["comments"]
-    value: CommentsValue
-    #: Unresolved threads.
-    n: int
-
-
-class MergeChip(Model):
-    dimension: Literal["merge"]
-    value: MergeValue
-
-
-class NextChip(Model):
-    dimension: Literal["next"]
-    value: NextKind
-    #: The action's own label (it names the parent when blocked).
-    text: str
-    who: Who
-    #: For "With an agent": the label of the action it replaced.
-    would_be: str | None = None
-
-
-type Chip = Annotated[
-    PrChip | CiChip | ReviewChip | CommentsChip | MergeChip | NextChip,
-    Field(discriminator="dimension"),
-]
 
 
 class LoadingStatus(Model):
@@ -434,6 +237,18 @@ class ReviewCommentInfo(Model):
     url: str
 
 
+class LaneState(Model):
+    """A lane's latest phase for a branch (``timeline_lanes.LaneState``)."""
+
+    lane: LaneId
+    #: A key of the catalog's ``lane_phases``: it gives the tone.
+    kind: LanePhaseKind
+    #: The pill's text.
+    label: str
+    #: What the tooltip adds.
+    detail: str
+
+
 class LoadedStatus(Model):
     load: Literal["loaded"]
     pr: PrState
@@ -459,8 +274,9 @@ class LoadedStatus(Model):
     conflict: ConflictInfo | None
     #: The PR's history; ``None`` when there is no PR.
     detail: PrDetail | None
-    #: The "now" chips of the card's timeline.
-    now: list[Chip]
+    #: The latest state of each lane that has one for this branch, in the
+    #: catalog's lane order: the card's slots (see ``timeline_lanes.py``).
+    lane_states: list[LaneState]
     #: The comments a merged PR received, while its next action is Acknowledge
     #: (empty otherwise).
     unacknowledged_comments: list[ReviewCommentInfo]
@@ -1071,7 +887,7 @@ class Aggregate(Model):
     waiting_on: list[WaitingOn]
     #: Agent turns: time by kind and what they called (not status: activity).
     activity: AggregateActivity
-    #: One layer per lane the aggregate counts (``timeline_lanes.LANE_SOURCES``
+    #: One layer per lane the aggregate counts (``timeline_lanes.LANE_LIST``
     #: without an ``aggregate_skip``), sampled at ``mix.starts``.
     lanes: list[AggregateLane]
     coverage: AggregateCoverage
@@ -1462,8 +1278,8 @@ class LanePhase(Model):
 
 
 class TimelineLane(Model):
-    """One lane of a card's timeline, under the PR track (see
-    ``timeline_lanes.py``): what that source recorded for the branch."""
+    """One lane of a card's timeline (see ``timeline_lanes.py``): what that
+    source recorded, or GitHub's timeline of the PR gave, for the branch."""
 
     lane: LaneId
     events: list[LaneEvent]
@@ -1628,6 +1444,9 @@ class BranchExtras(Model):
     id: str
     #: The lanes with something to draw, in the catalog's lane order.
     lanes: list[TimelineLane]
+    #: The latest state of the lanes this payload knows (the agent runs and the
+    #: task's Jira status); the rest are in the branch's status.
+    lane_states: list[LaneState]
     agent: CardAgent
     spend: CardSpend
     #: When the task is estimated to finish (``None``: no PR to estimate).

@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, test, vi } from "vitest";
 import type { Branch, BranchClaim, BranchExtras, CardValidation, LoadedStatus, MergeQueueInfo, RemoveInfo, SetParentInfo, SiblingConflict, SiblingConflictsInfo, SlackInfo } from "../api/generated";
-import { branch, catalog, detail, event, noPr, pr, repo, snapshot, DAY, NOW } from "../testing/fixtures";
+import { branch, branchExtras, cardExtras, catalog, detail, laneState, noPr, pr, repo, snapshot, withLaneStates, DAY, NOW } from "../testing/fixtures";
 import { renderWith } from "../testing/render";
 import { App } from "./App";
 
@@ -19,27 +19,27 @@ vi.mock("./presentation", async (original) => {
   };
 });
 
+// The labels of a card whose status has the lanes of its own (Next, PR, Review,
+// CI, Merge, Review threads) and no card extras yet. A lane slot's label is the
+// lane's label in the catalog, so it equals its timeline row's.
 const SLOT_LABELS: Record<string, string> = {
   repo: "Repo",
   branch: "Branch",
   next: "Next",
   pr: "PR",
-  ci: "CI",
   review: "Review",
-  comments: "Human comments",
-  bot_comments: "Bot comments",
-  merge: "Merge",
+  ci: "CI",
+  git: "Merge",
+  comments: "Review threads",
   conflict_commit: "Conflict commit",
   lines: "Lines",
   task: "Task",
   task_title: "Task title",
-  task_status: "Task status",
-  slack_status: "Slack status",
   slack_age: "Post age",
   assigned_review: "Assigned Review",
   session: "Interactive session",
   agent_status: "Autonomous agent",
-  agent_run: "Latest agent run",
+  agent: "Agent runs",
   agent_runs: "Number of Autonomous Runs",
   agent_run_summary: "Latest run summary",
   cost: "Cost",
@@ -141,18 +141,18 @@ describe("a card's labelled slots", () => {
 
     expect(labels(b)).toEqual(SLOT_LABELS);
     expect(b.next[2]).toBe("Resolve conflicts needs you");
-    expect(b.pr).toEqual(["PR", "ok", "#8 open"]);
-    expect(b.ci[2]).toBe("success");
-    expect(b.review[2]).toContain("requested");
-    expect(b.comments.slice(0, 2)).toEqual(["Human comments", "ok"]);
-    expect(b.comments[2]).toContain("2 comments");
-    expect(b.bot_comments).toEqual(["Bot comments", "ok", "1 comment"]);
-    expect(screen.getByText("2 comments")).toBeVisible();
+    expect(b.pr).toEqual(["PR", "ok", "Open #8"]);
+    expect(b.ci[2]).toBe("CI passed");
+    expect(b.review[2]).toContain("Waiting for review");
+    expect(b.comments.slice(0, 2)).toEqual(["Review threads", "ok"]);
+    expect(b.comments[2]).toContain("Unresolved threads");
+    expect(b.comments[2]).toContain("3 comments");
+    expect(screen.getByText("3 comments")).toBeVisible();
     expect(b.review[2]).toContain("Read review text (1)");
     expect(b.comments[2]).not.toContain("Read review text");
     fireEvent.click(screen.getByText("Read review text (1)"));
     expect(screen.getByText("Looks good to me.")).toBeVisible();
-    expect(b.merge[2]).toBe("conflicts");
+    expect(b.git).toEqual(["Merge", "ok", "Conflicting"]);
     expect(b.conflict_commit[1]).toBe("ok");
     expect(b.conflict_commit[2]).toContain("abcdef1 Rewrite the loader");
     expect(b.conflict_commit[2]).toContain("first commit that conflicts with the base: src/a.py, src/b.py, src/c.py and 1 more");
@@ -269,8 +269,13 @@ describe("a card's labelled slots", () => {
 
     expect(labels(found)).toEqual(SLOT_LABELS);
     expect(found.next[2]).toBe("Open PR needs you");
-    expect(found.pr).toEqual(["PR", "gap", "no PR"]);
-    for (const key of ["ci", "review", "comments", "bot_comments", "merge", "conflict_commit", "lines", "pr_age", "in_draft", "review_requested", "ci_failures", "title"]) {
+    // The lanes say what they rest in; the plain slots say there is no PR.
+    expect(found.pr).toEqual(["PR", "ok", "Working (no PR yet)"]);
+    expect(found.review).toEqual(["Review", "na", "No review"]);
+    expect(found.ci).toEqual(["CI", "na", "No CI"]);
+    expect(found.git).toEqual(["Merge", "na", "No PR"]);
+    expect(found.comments).toEqual(["Review threads", "na", "No unresolved threads"]);
+    for (const key of ["conflict_commit", "lines", "pr_age", "in_draft", "review_requested", "ci_failures", "title"]) {
       expect(found[key].slice(1), key).toEqual(["na", "no PR"]);
     }
     // No start recorded and no PR: nothing to draw, and no chip row repeating
@@ -290,7 +295,7 @@ describe("a card's labelled slots", () => {
     showCards(
       [
         branch(1, "devon/q", {
-          status: pr({ ci: "none", pr_number: 9, detail: detail({ events: [event("opened", DAY)] }) }),
+          status: pr({ ci: "none", pr_number: 9, detail: detail() }),
         }),
         branch(1, "devon/m", {
           status: pr({ pr: "merged", merge: "none", review: "approved", next: { label: "Done", who: "none", kind: "done" } }),
@@ -302,20 +307,20 @@ describe("a card's labelled slots", () => {
     const found = slotsOf("devon/q");
 
     expect(labels(found)).toEqual(SLOT_LABELS);
-    expect(found.ci).toEqual(["CI", "na", "no CI configured"]);
-    expect(found.review).toEqual(["Review", "gap", "no review requested"]);
-    expect(found.comments).toEqual(["Human comments", "ok", "0 comments"]);
-    expect(found.bot_comments).toEqual(["Bot comments", "ok", "0 comments"]);
-    expect(found.merge).toEqual(["Merge", "ok", "clean"]);
+    // A lane at rest is muted, whatever its tone.
+    expect(found.ci).toEqual(["CI", "na", "No CI"]);
+    expect(found.review).toEqual(["Review", "na", "No review"]);
+    expect(found.comments).toEqual(["Review threads", "na", "No unresolved threads"]);
+    expect(found.git).toEqual(["Merge", "na", "Clean"]);
     expect(found.in_draft).toEqual(["In draft", "na", "not a draft"]);
     expect(found.review_requested).toEqual(["Review requested", "na", "not requested"]);
     expect(found.ci_failures).toEqual(["CI failures", "ok", "0 failures"]);
     const card = document.querySelector('article[data-id="1:devon/q"]') as HTMLElement;
-    for (const key of ["comments", "bot_comments", "merge", "ci_failures"]) {
-      expect(card.querySelector(`[data-slot="${key}"] .pill`)).toHaveClass("tone-green");
-    }
-    // A merged PR's merge slot says why it is empty.
-    expect(slotsOf("devon/m").merge).toEqual(["Merge", "na", "n/a (PR merged)"]);
+    expect(card.querySelector('[data-slot="ci_failures"] .pill')).toHaveClass("tone-green");
+    expect(card.querySelector('[data-slot="comments"] .pill')).toHaveClass("tone-green");
+    expect(card.querySelector('[data-slot="git"] .pill')).toHaveClass("tone-green");
+    // A merged PR's merge lane says why it is empty.
+    expect(slotsOf("devon/m").git).toEqual(["Merge", "na", "No PR"]);
   });
 
   test("a PR without its history says the details are unavailable", () => {
@@ -341,9 +346,9 @@ describe("a card's labelled slots", () => {
       const keys = groups.map((g) => [...g.querySelectorAll<HTMLElement>(".slot")].map((s) => s.dataset.slot));
       expect(keys).toEqual([
         ["repo", "branch", "ancestors", "descendants"],
-        ["title", "pr", "ci", "review", "comments", "bot_comments", "merge", "conflict_commit", "lines", "pr_age", "in_draft", "review_requested", "ci_failures"],
-        ["next", "task_age", "estimate", "task", "task_title", "task_status", "slack_status", "slack_age", "assigned_review"],
-        ["session", "agent_status", "agent_runs", "agent_run", "agent_run_summary"],
+        ["title", "pr", "review", "ci", "git", "comments", "conflict_commit", "lines", "pr_age", "in_draft", "review_requested", "ci_failures"],
+        ["next", "task_age", "estimate", "task", "task_title", "slack_age", "assigned_review"],
+        ["session", "agent_status", "agent_runs", "agent", "agent_run_summary"],
         ["cost", "agent_cost"],
       ]);
       // The timeline is its own box, the last child, not one of the groups.
@@ -361,7 +366,7 @@ describe("a card's labelled slots", () => {
 
     expect(labels(found)).toEqual(SLOT_LABELS);
     for (const key of Object.keys(SLOT_LABELS)) {
-      if (["repo", "branch", "ancestors", "descendants", "task", "task_title", "task_status", "slack_status", "slack_age", "assigned_review", "session", "task_age", "estimate", "agent_status", "agent_runs", "agent_run", "agent_run_summary", "cost", "agent_cost"].includes(key)) continue;
+      if (["repo", "branch", "ancestors", "descendants", "task", "task_title", "slack_age", "assigned_review", "session", "task_age", "estimate", "agent_status", "agent_runs", "agent", "agent_run_summary", "cost", "agent_cost"].includes(key)) continue;
       expect(found[key].slice(1), key).toEqual(["na", "loading…"]);
     }
   });
@@ -382,21 +387,23 @@ describe("a card's labelled slots", () => {
     expect(screen.getByText(/gone: checkout no longer exists at \/work\/gone/)).toBeInTheDocument();
   });
 
-  test("every slot a card renders is one the catalog maps to a dimension", () => {
+  test("every lane slot a card renders is a lane of the catalog, labelled as the lane is", () => {
     showCards([
       branch(1, "devon/a", { status: pr({ detail: detail() }) }),
       branch(1, "devon/b", { status: noPr() }),
       branch(1, "devon/c"),
     ]);
+    const lanes = new Map(catalog.lanes.map((lane) => [lane.id as string, lane.label]));
 
     for (const name of ["devon/a", "devon/b", "devon/c"]) {
-      for (const slot of Object.keys(slotsOf(name))) {
-        expect(slot in catalog.slots, `slot ${slot} has no state mapping`).toBe(true);
+      const found = slotsOf(name);
+      for (const lane of ["pr", "review", "ci", "git", "comments", "agent"]) {
+        expect(found[lane][0], `${name} ${lane}`).toBe(lanes.get(lane));
       }
     }
   });
 
-  test("the task, its title and its status are separate fields, or the title says why it is unavailable", () => {
+  test("the task and its title are separate fields, or the title says why it is unavailable", () => {
     const withTask = (live: Branch["task_live"]) =>
       branch(1, "devon/a", {
         status: noPr(),
@@ -407,29 +414,173 @@ describe("a card's labelled slots", () => {
     const { store } = showCards([withTask({ state: "loading" })]);
     expect(slotsOf("devon/a").task).toEqual(["Task", "ok", "ABC-1"]);
     expect(slotsOf("devon/a").task_title).toEqual(["Task title", "na", "loading…"]);
-    expect(slotsOf("devon/a").task_status).toEqual(["Task status", "na", "loading…"]);
 
     act(() => {
       store.getState().taskChanged("1:devon/a", { state: "info", title: "Fix it", status: "In Progress" }, 1);
     });
     expect(slotsOf("devon/a").task).toEqual(["Task", "ok", "ABC-1"]);
     expect(slotsOf("devon/a").task_title).toEqual(["Task title", "ok", "Fix it"]);
-    expect(slotsOf("devon/a").task_status).toEqual(["Task status", "ok", "In Progress"]);
 
     act(() => {
       store.getState().taskChanged("1:devon/a", { state: "unavailable", reason: "JIRA_API_TOKEN not set" }, 2);
     });
     expect(slotsOf("devon/a").task_title[2]).toBe("details unavailable ⚠");
     expect(screen.getByTitle("JIRA_API_TOKEN not set")).toBeInTheDocument();
-    expect(slotsOf("devon/a").task_status).toEqual(["Task status", "na", "–"]);
     expect(screen.getByRole("link", { name: "ABC-1" })).toHaveAttribute("href", "https://tasks.example/abc-1");
   });
 
-  test("a branch with no task has nothing in the title and status", () => {
+  test("the task's status is the Jira lane's slot, from the card extras, in the lane's colour", () => {
+    const { store } = showCards([branch(1, "devon/a", { status: noPr(), task: { label: "ABC-1", href: null } })]);
+    expect(slotsOf("devon/a").jira).toBeUndefined();
+
+    act(() => {
+      store.getState().extrasChanged(
+        cardExtras(branchExtras("1:devon/a", { lane_states: [laneState("jira", "jira_status", "In Progress")] })),
+      );
+    });
+
+    expect(slotsOf("devon/a").jira).toEqual(["Jira status", "ok", "In Progress"]);
+    expect(document.querySelector('[data-slot="jira"] .pill')).toHaveClass("tone-accent");
+  });
+
+  test("a branch with no task has nothing in the title", () => {
     showCards([branch(1, "devon/a", { status: noPr() })]);
 
     expect(slotsOf("devon/a").task_title).toEqual(["Task title", "na", "–"]);
-    expect(slotsOf("devon/a").task_status).toEqual(["Task status", "na", "–"]);
+    expect(slotsOf("devon/a").jira).toBeUndefined();
+  });
+});
+
+describe("a lane's slot", () => {
+  const slotOf = (id: string) => document.querySelector(`article.card [data-slot="${id}"]`) as HTMLElement;
+  const pill = (id: string) => slotOf(id).querySelector(".pill") as HTMLElement;
+
+  test("is the lane's label and its latest state as a pill in the colour the catalog gives that state", () => {
+    const status = withLaneStates(
+      pr({ pr_number: 8, ci: "failed", review: "reviewed", merge: "conflicts", open_comments: 2, open_comments_bot: 1 }),
+      laneState("agent", "agent_failed", undefined, "fix ci: it broke"),
+    );
+    showCards([branch(1, "devon/a", { status })]);
+
+    for (const [lane, kind, text] of [
+      ["pr", "pr_open", "Open"],
+      ["review", "review_is_changes_requested", "Changes requested"],
+      ["ci", "ci_failed", "CI failed"],
+      ["git", "git_conflicting", "Conflicting"],
+      ["comments", "comments_open", "Unresolved threads"],
+    ] as const) {
+      const spec = catalog.lanes.find((l) => l.id === lane)!;
+      expect(slotOf(lane).querySelector(".slot-label")).toHaveTextContent(spec.label);
+      expect(pill(lane), lane).toHaveTextContent(text);
+      expect(pill(lane), lane).toHaveClass(`tone-${catalog.lane_phases[kind].tone}`);
+    }
+    // The state's detail is the pill's tooltip.
+    expect(pill("comments")).toHaveAttribute("title", "1 from people, 1 from bots");
+  });
+
+  test("is muted while the lane rests, whatever the colour of that state", () => {
+    showCards([branch(1, "devon/a", { status: pr({ pr_number: 8, review: "none", merge: "clean" }) })]);
+
+    for (const lane of ["review", "git", "comments"]) {
+      const spec = catalog.lanes.find((l) => l.id === lane)!;
+      const kind = lane === "review" ? "review_none" : lane === "git" ? "git_clean" : "comments_none";
+      expect(spec.resting).toContain(kind);
+      expect(slotOf(lane)).toHaveClass("v-na");
+    }
+    expect(slotOf("pr")).toHaveClass("v-ok");
+    expect(slotOf("ci")).toHaveClass("v-ok");
+  });
+
+  test("a lane that has no state has no slot", () => {
+    showCards([branch(1, "devon/a", { status: pr({ pr_number: 8 }) })]);
+
+    for (const lane of ["slack", "merge_queue", "decision", "personal_review", "siblings", "jira"]) {
+      expect(slotOf(lane), lane).toBeNull();
+    }
+  });
+
+  test("the slot of a lane that has controls holds them, and Next keeps only its pill and action buttons", () => {
+    const status = withLaneStates(
+      pr({
+        pr_number: 8,
+        ci: "running",
+        review: "approved",
+        next: { label: "Waiting on CI", who: "ci", kind: "wait_ci", would_be: null },
+      }),
+      laneState("claim", "claim_agent_worktree"),
+      laneState("slack", "slack_posted"),
+      laneState("merge_queue", "merge_queued"),
+      laneState("siblings", "siblings_conflict"),
+      laneState("decision", "decision_pending"),
+    );
+    const holder = {
+      holder: "s1",
+      kind: "agent" as const,
+      state: "working" as const,
+      link: null,
+      age: { text: "5m", since: null },
+      stale: false,
+    };
+    showCards([
+      branch(1, "devon/a", {
+        status,
+        claim: { holders: [holder] },
+        slack: {
+          posted: true,
+          last_kind: "post",
+          last_at: null,
+          bump_due: false,
+          posting: false,
+          publishing: false,
+          skipped: false,
+          notice: null,
+          thread_link: "https://s.slack.com/archives/C1/p1",
+          assignee: null,
+        },
+        merge_queue: { can_queue: false, queued: true, merging: false, queued_at: null, paused_until: null, notice: null },
+        sibling_conflicts: {
+          head_known: true,
+          prominent: true,
+          conflicts: [{ branch_id: "1:devon/b", name: "devon/b", state: "conflict", files: ["a"], more: 0 }],
+        },
+      }),
+    ]);
+
+    const next = slotOf("next");
+    expect(next).toHaveTextContent("Waiting on CI");
+    expect(next).toHaveTextContent("waiting on CI");
+    expect(next.querySelector(".claim-chip, .sibling-conflicts, .queue-pill, button")).toBeNull();
+    expect(next.querySelector(".pill")).toHaveClass(`tone-${catalog.lane_phases.next_wait_ci.tone}`);
+    expect(within(slotOf("claim")).getByText("agent working")).toBeInTheDocument();
+    expect(within(slotOf("slack")).getByRole("link", { name: "Posted in Slack" })).toBeInTheDocument();
+    expect(within(slotOf("merge_queue")).getByRole("button", { name: "Cancel" })).toBeInTheDocument();
+    expect(within(slotOf("siblings")).getByRole("button", { name: /Show conflict details/ })).toBeInTheDocument();
+    expect(within(slotOf("decision")).getByRole("button", { name: "Answer" })).toBeInTheDocument();
+  });
+
+  test("the PR lane holds the PR link and its copy button, the Review lane the review text", () => {
+    showCards([
+      branch(1, "devon/a", {
+        status: pr({
+          pr_number: 8,
+          pr_url: "https://github.com/o/r/pull/8",
+          review: "approved",
+          detail: detail({ review_submissions: [{ author: "sam", body: "Fine.", submitted_at: "2026-10-05T09:00:00Z" }] }),
+        }),
+      }),
+    ]);
+
+    expect(within(slotOf("pr")).getByRole("link", { name: "#8" })).toHaveAttribute("href", "https://github.com/o/r/pull/8");
+    expect(within(slotOf("pr")).getByRole("button", { name: /Copy/ })).toBeInTheDocument();
+    expect(within(slotOf("review")).getByText("Read review text (1)")).toBeInTheDocument();
+    expect(slotOf("next")).not.toHaveTextContent("Read review text");
+  });
+
+  test("Next's merge button stays in Next, and the Merging… state is the merge queue lane's", () => {
+    const ready = pr({ pr_number: 8, review: "approved", next: { label: "Merge", who: "you", kind: "merge" } });
+    showCards([branch(1, "devon/a", { status: ready })]);
+
+    expect(within(slotOf("next")).getByRole("button", { name: "Merge" })).toBeInTheDocument();
   });
 });
 
@@ -438,17 +589,17 @@ describe("live patches", () => {
     const a = branch(1, "devon/a", { status: pr({ ci: "success", pr_number: 1 }) });
     const b = branch(1, "devon/b", { status: pr({ ci: "running", pr_number: 2 }) });
     const { store } = showCards([a, b]);
-    expect(slotsOf("devon/a").ci[2]).toBe("success");
+    expect(slotsOf("devon/a").ci[2]).toBe("CI passed");
     pillRenders.clear();
 
     act(() => {
       store.getState().statusChanged("1:devon/a", pr({ ci: "failed", pr_number: 1 }), 1);
     });
 
-    expect(slotsOf("devon/a").ci[2]).toBe("failed");
-    expect(pillRenders.get("failed")).toBeGreaterThan(0);
-    // devon/b's card (its CI pill says "running") was not rendered again.
-    expect(pillRenders.get("running")).toBeUndefined();
+    expect(slotsOf("devon/a").ci[2]).toBe("CI failed");
+    expect(pillRenders.get("CI failed")).toBeGreaterThan(0);
+    // devon/b's card (its CI pill says "Waiting on CI") was not rendered again.
+    expect(pillRenders.get("Waiting on CI")).toBeUndefined();
   });
 });
 
@@ -480,14 +631,17 @@ describe("claims", () => {
     stale: false,
     ...over,
   });
-  const claimedStatus = pr({
-    next: {
-      label: "With an agent",
-      who: "agent",
-      kind: "claimed",
-      would_be: { label: "Resolve comments", who: "you", kind: "resolve_comments" },
-    },
-  });
+  const claimedStatus = withLaneStates(
+    pr({
+      next: {
+        label: "With an agent",
+        who: "agent",
+        kind: "claimed",
+        would_be: { label: "Resolve comments", who: "you", kind: "resolve_comments" },
+      },
+    }),
+    laneState("claim", "claim_agent_worktree", undefined, "s1: working"),
+  );
 
   test("a working holder's chip says what it is running, and an idle one only on hover", () => {
     const running = { tool: "Bash", detail: "pnpm test --run", since: "2026-10-08T11:00:00Z", open: true };
@@ -510,11 +664,14 @@ describe("claims", () => {
   test("a claimed branch says With an agent, what it would be, and links the session", () => {
     showCards([branch(1, "devon/a", { status: claimedStatus, claim: { holders: [holder()] } })]);
 
-    const next = slotsOf("devon/a").next[2];
+    const found = slotsOf("devon/a");
 
-    expect(next).toContain("With an agent");
-    expect(next).toContain("would be: Resolve comments");
-    expect(next).toContain("agent working");
+    expect(found.next[2]).toContain("With an agent");
+    expect(found.next[2]).toContain("would be: Resolve comments");
+    // The holders are the claim lane's slot, not Next's.
+    expect(found.next[2]).not.toContain("agent working");
+    expect(found.claim[2]).toContain("Agent session (worktree)");
+    expect(found.claim[2]).toContain("agent working");
     expect(screen.getByRole("link", { name: "agent working" })).toHaveAttribute(
       "href",
       "claude://claude.ai/epitaxy/abc",
@@ -528,8 +685,8 @@ describe("claims", () => {
     ]);
 
     expect(slotsOf("devon/a").next[2]).toContain("Request review");
-    expect(slotsOf("devon/a").next[2]).toContain("agent idle");
-    expect(slotsOf("devon/b").next[2]).toContain("agent blocked on you");
+    expect(slotsOf("devon/a").claim[2]).toContain("agent idle");
+    expect(slotsOf("devon/b").claim[2]).toContain("agent blocked on you");
   });
 
   test("a stale holder is flagged and a human claim says whose it is", () => {
@@ -541,8 +698,8 @@ describe("claims", () => {
       }),
     ]);
 
-    expect(slotsOf("devon/a").next[2]).toContain("agent working (stale)");
-    expect(slotsOf("devon/b").next[2]).toContain("claimed by you");
+    expect(slotsOf("devon/a").claim[2]).toContain("agent working (stale)");
+    expect(slotsOf("devon/b").claim[2]).toContain("claimed by you");
   });
 
   test("a claims patch moves the card to With an agent while it is shown", () => {
@@ -662,6 +819,9 @@ describe("a card waiting on CI that can be queued to merge", () => {
     review: "approved",
     next: { label: "Waiting on CI", who: "ci", kind: "wait_ci", would_be: null },
   });
+  // The merge queue lane's state that goes with the queue's info.
+  const idle = withLaneStates(waiting, laneState("merge_queue", "merge_idle"));
+  const queued = withLaneStates(waiting, laneState("merge_queue", "merge_queued"));
   const queueInfo = (over: Partial<MergeQueueInfo>): MergeQueueInfo => ({
     can_queue: false,
     queued: false,
@@ -682,8 +842,9 @@ describe("a card waiting on CI that can be queued to merge", () => {
 
   test("offers to merge it when CI passes, and queues it when pressed", async () => {
     const fetchMock = answer({ ok: true, body: queueInfo({ queued: true }) });
-    showCards([branch(1, "devon/a", { status: waiting, merge_queue: queueInfo({ can_queue: true }) })]);
+    showCards([branch(1, "devon/a", { status: idle, merge_queue: queueInfo({ can_queue: true }) })]);
 
+    expect(slotsOf("devon/a").merge_queue).toEqual(["Merge queue", "na", "Not queued Merge when ready"]);
     await act(async () => {
       screen.getByRole("button", { name: "Merge when ready" }).click();
     });
@@ -704,22 +865,23 @@ describe("a card waiting on CI that can be queued to merge", () => {
     resume.setDate(resume.getDate() + 1);
     resume.setHours(8, 0, 0, 0);
     showCards([
-      branch(1, "devon/a", { status: waiting, merge_queue: queueInfo({ queued: true, paused_until: resume.toISOString() }) }),
+      branch(1, "devon/a", { status: queued, merge_queue: queueInfo({ queued: true, paused_until: resume.toISOString() }) }),
     ]);
 
     expect(screen.getByText(/^Paused until .*8:00/)).toBeInTheDocument();
   });
 
   test("a queued PR says nothing about a pause when the queue is running", () => {
-    showCards([branch(1, "devon/a", { status: waiting, merge_queue: queueInfo({ queued: true }) })]);
+    showCards([branch(1, "devon/a", { status: queued, merge_queue: queueInfo({ queued: true }) })]);
 
     expect(screen.queryByText(/Paused until/)).toBeNull();
   });
 
   test("a queued PR says so and can be taken off the queue", async () => {
     const fetchMock = answer({ ok: true, status: 204 });
-    showCards([branch(1, "devon/a", { status: waiting, merge_queue: queueInfo({ queued: true }) })]);
+    showCards([branch(1, "devon/a", { status: queued, merge_queue: queueInfo({ queued: true }) })]);
 
+    expect(slotsOf("devon/a").merge_queue).toEqual(["Merge queue", "ok", "Queued to merge Queued: merges when ready Cancel"]);
     expect(screen.getByText("Queued: merges when ready")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Merge when ready" })).toBeNull();
     await act(async () => {
@@ -731,7 +893,7 @@ describe("a card waiting on CI that can be queued to merge", () => {
 
   test("a refusal from the server is shown", async () => {
     answer({ ok: false, status: 409, body: { detail: "Only a PR that is approved can be queued." } });
-    showCards([branch(1, "devon/a", { status: waiting, merge_queue: queueInfo({ can_queue: true }) })]);
+    showCards([branch(1, "devon/a", { status: idle, merge_queue: queueInfo({ can_queue: true }) })]);
 
     await act(async () => {
       screen.getByRole("button", { name: "Merge when ready" }).click();
@@ -741,7 +903,10 @@ describe("a card waiting on CI that can be queued to merge", () => {
   });
 
   test("why a PR was taken off the queue is shown on its card", () => {
-    const failed = pr({ pr_number: 8, ci: "failed", next: { label: "Fix / re-run CI", who: "you", kind: "fix_ci", would_be: null } });
+    const failed = withLaneStates(
+      pr({ pr_number: 8, ci: "failed", next: { label: "Fix / re-run CI", who: "you", kind: "fix_ci", would_be: null } }),
+      laneState("merge_queue", "merge_idle"),
+    );
     showCards([
       branch(1, "devon/a", { status: failed, merge_queue: queueInfo({ notice: "Taken off the merge queue: its CI failed." }) }),
     ]);
@@ -750,17 +915,21 @@ describe("a card waiting on CI that can be queued to merge", () => {
   });
 
   test("once its CI has passed a queued PR reads Merging, not a Merge button", () => {
-    const ready = pr({ pr_number: 8, review: "approved", next: { label: "Merge", who: "you", kind: "merge" } });
+    const ready = withLaneStates(
+      pr({ pr_number: 8, review: "approved", next: { label: "Merge", who: "you", kind: "merge" } }),
+      laneState("merge_queue", "merge_queued", "Merging…"),
+    );
     showCards([branch(1, "devon/a", { status: ready, merge_queue: queueInfo({ queued: true, merging: true }) })]);
 
-    expect(screen.getByText("Merging…")).toBeInTheDocument();
+    // The merge queue lane says it, in its own slot; Next keeps no button to press twice.
+    expect(within(document.querySelector('[data-slot="merge_queue"]') as HTMLElement).getByText("Merging…")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Merge" })).toBeNull();
   });
 
   test("a status event with the queue standing updates the card", () => {
     const { store } = showCards([branch(1, "devon/a", { status: waiting, merge_queue: null })]);
 
-    act(() => store.getState().statusChanged("1:devon/a", waiting, 1, undefined, queueInfo({ can_queue: true })));
+    act(() => store.getState().statusChanged("1:devon/a", idle, 1, undefined, queueInfo({ can_queue: true })));
     expect(screen.getByRole("button", { name: "Merge when ready" })).toBeInTheDocument();
 
     act(() => store.getState().statusChanged("1:devon/a", waiting, 2, undefined, null));
@@ -781,16 +950,24 @@ describe("a card while a message is posted in the background", () => {
     assignee: null,
     ...over,
   });
+  // The Slack lane's state that goes with the Slack info.
+  const slackState = (status: LoadedStatus, kind: "slack_posted" | "slack_not_posted" | "slack_skipped") =>
+    withLaneStates(status, laneState("slack", kind));
 
   test("the button says it is publishing and the status says the Slack post is in progress", () => {
-    showCards([branch(1, "devon/a", { status: next, slack: slackInfo({ posting: true }) })]);
+    showCards([branch(1, "devon/a", { status: slackState(next, "slack_not_posted"), slack: slackInfo({ posting: true }) })]);
 
     expect(screen.getByRole("button", { name: "Publishing PR…" })).toBeDisabled();
-    expect(slotsOf("devon/a").slack_status[2]).toBe("Posting in Slack…");
+    expect(slotsOf("devon/a").slack[2]).toBe("Not posted Posting in Slack…");
   });
 
   test("a failed post says why on the card and the button is there to try again", () => {
-    showCards([branch(1, "devon/a", { status: next, slack: slackInfo({ notice: "Posting in Slack failed: timed out" }) })]);
+    showCards([
+      branch(1, "devon/a", {
+        status: slackState(next, "slack_not_posted"),
+        slack: slackInfo({ notice: "Posting in Slack failed: timed out" }),
+      }),
+    ]);
 
     expect(screen.getByRole("button", { name: "Publish PR" })).toBeEnabled();
     expect(screen.getByRole("alert")).toHaveTextContent("Posting in Slack failed: timed out");
@@ -799,7 +976,7 @@ describe("a card while a message is posted in the background", () => {
   test("a posted PR's status links to its thread", () => {
     showCards([
       branch(1, "devon/a", {
-        status: pr({ pr_number: 8, pr: "open" }),
+        status: slackState(pr({ pr_number: 8, pr: "open" }), "slack_posted"),
         slack: slackInfo({
           posted: true,
           last_kind: "post",
@@ -813,29 +990,36 @@ describe("a card while a message is posted in the background", () => {
       "href",
       "https://s.slack.com/archives/C1/p1",
     );
+    expect(slotsOf("devon/a").slack).toEqual(["Slack", "ok", "Shared in Slack Posted in Slack"]);
   });
 });
 
 describe("a card with a question for the user", () => {
-  test("its Next says Deciding, as a button that opens the questions", async () => {
+  test("its Decisions lane holds a button that opens the questions", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ decisions: [] }) })),
     );
-    const deciding = pr({
-      pr_number: 8,
-      pr: "open",
-      next: {
-        label: "Deciding",
-        who: "you",
-        kind: "deciding",
-        would_be: { label: "Fix / re-run CI", who: "you", kind: "fix_ci" },
-      },
-    });
+    const deciding = withLaneStates(
+      pr({
+        pr_number: 8,
+        pr: "open",
+        next: {
+          label: "Deciding",
+          who: "you",
+          kind: "deciding",
+          would_be: { label: "Fix / re-run CI", who: "you", kind: "fix_ci" },
+        },
+      }),
+      laneState("decision", "decision_pending"),
+    );
     showCards([branch(1, "devon/a", { status: deciding })]);
 
+    // Next keeps its pill; the button is the Decisions lane's.
     expect(slotsOf("devon/a").next[2]).toContain("would be: Fix / re-run CI");
-    fireEvent.click(screen.getByRole("button", { name: "Deciding" }));
+    expect(within(document.querySelector('[data-slot="next"]') as HTMLElement).queryByRole("button")).toBeNull();
+    expect(slotsOf("devon/a").decision[2]).toBe("Waiting for your decision Answer");
+    fireEvent.click(within(document.querySelector('[data-slot="decision"]') as HTMLElement).getByRole("button", { name: "Answer" }));
 
     expect(await screen.findByRole("dialog", { name: "Decisions" })).toBeInTheDocument();
     expect(vi.mocked(fetch).mock.calls[0][0]).toBe("/api/decisions?id=1%3Adevon%2Fa");
@@ -845,10 +1029,18 @@ describe("a card with a question for the user", () => {
 
 describe("a card with a validated branch and no PR", () => {
   const personalReview = (): LoadedStatus =>
-    ({
-      ...noPr(),
-      next: { label: "Personal review", who: "you", kind: "personal_review", would_be: null },
-    }) as LoadedStatus;
+    withLaneStates(
+      pr({
+        pr: "none",
+        pr_number: null,
+        pr_url: null,
+        ci: "none",
+        review: "none",
+        merge: "none",
+        next: { label: "Personal review", who: "you", kind: "personal_review", would_be: null },
+      }),
+      laneState("personal_review", "personal_review_waiting"),
+    );
   const validation = (over: Partial<CardValidation> = {}): CardValidation => ({
     can_validate: true,
     validated: true,
@@ -860,47 +1052,33 @@ describe("a card with a validated branch and no PR", () => {
   const withValidation = (v: CardValidation) => {
     const { store } = showCards([branch(1, "devon/a", { status: personalReview(), parent: "main" })]);
     act(() =>
-      store.getState().extrasChanged({
-        branches: [
-          {
-            id: "1:devon/a",
-            lanes: [],
-            agent: {
-              has_action: false,
-              fetch_failure: null,
-              trigger: null,
-              reason: null,
-              can_override: false,
-              starting: false,
-              start_error: null,
-              latest_run: null,
-              runs: 0,
-              recent_runs: [],
-              validation: v,
-            },
-            spend: { interactive_usd: 0, interactive_unpriced_calls: 0, autonomous_usd: 0, autonomous_runs: 0 },
-          },
-        ],
-        agents_decided_at: null,
-        spend_read_at: null,
-      }),
+      store.getState().extrasChanged(
+        cardExtras(branchExtras("1:devon/a", { agent: { ...branchExtras("1:devon/a").agent, validation: v } })),
+      ),
     );
     return store;
   };
 
-  test("its Next is Personal review, a link that opens the Review view of the branch", () => {
+  test("its Personal review lane holds a link that opens the Review view of the branch", () => {
     const store = withValidation(validation());
 
-    fireEvent.click(within(document.querySelector<HTMLElement>('[data-slot="next"]') as HTMLElement).getByRole("link", { name: "Personal review" }));
+    // Next keeps its pill; the link is the lane's.
+    expect(slotsOf("devon/a").next[2]).toContain("Personal review");
+    expect(within(document.querySelector<HTMLElement>('[data-slot="next"]') as HTMLElement).queryByRole("link")).toBeNull();
+    fireEvent.click(
+      within(document.querySelector<HTMLElement>('[data-slot="personal_review"]') as HTMLElement).getByRole("link", {
+        name: "Review the changes",
+      }),
+    );
 
     expect(store.getState().view).toMatchObject({ view: "review", repo: "1", base: "main", head: "devon/a" });
   });
 
-  test("while its PR is being opened, Next says so instead", () => {
+  test("while its PR is being opened, the lane says so instead", () => {
     withValidation(validation({ opening_pr: true }));
 
-    expect(slotsOf("devon/a").next[2]).toContain("Opening PR…");
-    expect(screen.queryByRole("link", { name: "Personal review" })).toBeNull();
+    expect(slotsOf("devon/a").personal_review[2]).toBe("Validated Opening PR…");
+    expect(screen.queryByRole("link", { name: "Review the changes" })).toBeNull();
   });
 
   test("the Agent group offers Validate again, says what the run found, and starts one by hand", async () => {
@@ -1039,93 +1217,98 @@ describe("a card's Assigned Review", () => {
 
 describe("a card's Slack fields", () => {
   const open = pr({ pr_number: 8, pr: "open" });
+  const slackState = (status: LoadedStatus, kind: "slack_posted" | "slack_not_posted") =>
+    withLaneStates(status, laneState("slack", kind));
+  const slackInfo = (over: Partial<SlackInfo>): SlackInfo => ({
+    posted: false,
+    last_kind: null,
+    last_at: null,
+    bump_due: false,
+    posting: false,
+    publishing: false,
+    skipped: false,
+    notice: null,
+    thread_link: null,
+    assignee: null,
+    ...over,
+  });
 
-  test("Slack off, or no PR yet: dashes", () => {
+  test("Slack off, or no PR yet: no Slack slot and a dash for the post age", () => {
     showCards([branch(1, "devon/a", { status: open, slack: null })]);
 
     const found = slotsOf("devon/a");
 
-    expect(found.slack_status).toEqual(["Slack status", "na", "–"]);
+    expect(found.slack).toBeUndefined();
     expect(found.slack_age).toEqual(["Post age", "na", "–"]);
   });
 
-  test("a ready PR not posted is flagged as something to do", () => {
+  test("a PR not posted says so, muted, and the Next action says to post it", () => {
     showCards([
-      branch(1, "devon/a", { status: open, slack: { posted: false, last_kind: null, last_at: null, bump_due: false, posting: false, publishing: false, skipped: false, notice: null, thread_link: null, assignee: null } }),
+      branch(1, "devon/a", {
+        status: slackState(pr({ pr_number: 8, pr: "open", next: { label: "Post in Slack", who: "you", kind: "post_slack", would_be: null } }), "slack_not_posted"),
+        slack: slackInfo({}),
+      }),
     ]);
 
     const found = slotsOf("devon/a");
 
-    expect(found.slack_status).toEqual(["Slack status", "gap", "Not posted in Slack"]);
+    expect(found.slack).toEqual(["Slack", "na", "Not posted"]);
     expect(found.slack_age[2]).toBe("–");
-  });
-
-  test("a draft not posted is not flagged: it is not ready", () => {
-    const draft = pr({ pr_number: 8, pr: "draft" });
-    showCards([
-      branch(1, "devon/a", { status: draft, slack: { posted: false, last_kind: null, last_at: null, bump_due: false, posting: false, publishing: false, skipped: false, notice: null, thread_link: null, assignee: null } }),
-    ]);
-
-    expect(slotsOf("devon/a").slack_status).toEqual(["Slack status", "na", "Not posted in Slack"]);
   });
 
   test("a posted PR says so, and how long ago it was last posted or bumped", () => {
     showCards([
       branch(1, "devon/a", {
-        status: open,
-        slack: { posted: true, last_kind: "post", last_at: new Date(NOW - 5 * 3600_000).toISOString(), bump_due: false, posting: false, publishing: false, skipped: false, notice: null, thread_link: null, assignee: null },
+        status: slackState(open, "slack_posted"),
+        slack: slackInfo({ posted: true, last_kind: "post", last_at: new Date(NOW - 5 * 3600_000).toISOString() }),
       }),
       branch(1, "devon/b", {
-        status: open,
-        slack: { posted: true, last_kind: "bump", last_at: new Date(NOW - 2 * DAY).toISOString(), bump_due: true, posting: false, publishing: false, skipped: false, notice: null, thread_link: null, assignee: null },
+        status: slackState(open, "slack_posted"),
+        slack: slackInfo({ posted: true, last_kind: "bump", last_at: new Date(NOW - 2 * DAY).toISOString(), bump_due: true }),
       }),
     ]);
 
-    expect(slotsOf("devon/a").slack_status).toEqual(["Slack status", "ok", "Posted in Slack"]);
+    expect(slotsOf("devon/a").slack).toEqual(["Slack", "ok", "Shared in Slack"]);
     expect(slotsOf("devon/a").slack_age).toEqual(["Post age", "ok", "5h"]);
-    expect(slotsOf("devon/b").slack_status).toEqual(["Slack status", "ok", "Bumped in Slack"]);
+    expect(slotsOf("devon/b").slack).toEqual(["Slack", "ok", "Shared in Slack"]);
     expect(slotsOf("devon/b").slack_age[2]).toBe("2d");
   });
 
   test("a status event with the Slack standing updates the card", () => {
     const { store } = showCards([branch(1, "devon/a", { status: open, slack: null })]);
+    const posted = slackState(open, "slack_posted");
 
     act(() =>
-      store.getState().statusChanged("1:devon/a", open, 1, {
-        posted: true,
-        last_kind: "post",
-        last_at: new Date(NOW - 3600_000).toISOString(),
-        bump_due: false,
-        posting: false, publishing: false, skipped: false,
-        notice: null,
-        thread_link: null,
-        assignee: null,
-      }),
+      store
+        .getState()
+        .statusChanged("1:devon/a", posted, 1, slackInfo({ posted: true, last_kind: "post", last_at: new Date(NOW - 3600_000).toISOString() })),
     );
 
-    expect(slotsOf("devon/a").slack_status[2]).toBe("Posted in Slack");
+    expect(slotsOf("devon/a").slack[2]).toBe("Shared in Slack");
 
     act(() => store.getState().statusChanged("1:devon/a", open, 2, null));
 
-    expect(slotsOf("devon/a").slack_status[2]).toBe("–");
+    expect(slotsOf("devon/a").slack).toBeUndefined();
   });
 
   test("a status event without a Slack field leaves it as it was", () => {
+    const posted = slackState(open, "slack_posted");
     const { store } = showCards([
       branch(1, "devon/a", {
-        status: open,
-        slack: { posted: true, last_kind: "post", last_at: new Date(NOW - 3600_000).toISOString(), bump_due: false, posting: false, publishing: false, skipped: false, notice: null, thread_link: null, assignee: null },
+        status: posted,
+        slack: slackInfo({ posted: true, last_kind: "post", last_at: new Date(NOW - 3600_000).toISOString() }),
       }),
     ]);
 
-    act(() => store.getState().statusChanged("1:devon/a", open, 1));
+    act(() => store.getState().statusChanged("1:devon/a", posted, 1));
 
-    expect(slotsOf("devon/a").slack_status[2]).toBe("Posted in Slack");
+    expect(slotsOf("devon/a").slack[2]).toBe("Shared in Slack");
   });
 });
 
 describe("a PR published without a Slack post", () => {
   const open = pr({ pr: "open", next: { label: "Request review", who: "you", kind: "request_review", would_be: null } });
+  const skipped = withLaneStates(open, laneState("slack", "slack_skipped"));
   const info = (over: Partial<SlackInfo>): SlackInfo => ({
     posted: false,
     last_kind: null,
@@ -1140,21 +1323,24 @@ describe("a PR published without a Slack post", () => {
     ...over,
   });
 
-  test("says it is not posting in Slack, as not applicable", () => {
-    showCards([branch(1, "devon/a", { status: open, slack: info({}) })]);
+  test("says it is not for Slack, as not applicable", () => {
+    showCards([branch(1, "devon/a", { status: skipped, slack: info({}) })]);
 
-    expect(screen.getByText("Not posting in Slack")).toBeInTheDocument();
+    expect(slotsOf("devon/a").slack).toEqual(["Slack", "na", "Not for Slack"]);
   });
 
   test("says Publishing PR… while the publish runs in the background", () => {
-    showCards([branch(1, "devon/a", { status: open, slack: info({ publishing: true }) })]);
+    showCards([branch(1, "devon/a", { status: skipped, slack: info({ publishing: true }) })]);
 
     expect(screen.getByText("Publishing PR…")).toBeInTheDocument();
   });
 
   test("a publish that failed shows why", () => {
     showCards([
-      branch(1, "devon/a", { status: open, slack: info({ skipped: false, notice: "Publishing PR failed: compress failed" }) }),
+      branch(1, "devon/a", {
+        status: withLaneStates(open, laneState("slack", "slack_not_posted")),
+        slack: info({ skipped: false, notice: "Publishing PR failed: compress failed" }),
+      }),
     ]);
 
     expect(screen.getByRole("alert")).toHaveTextContent("compress failed");
@@ -1165,6 +1351,8 @@ describe("a card's agent and spend slots", () => {
   const extras = (over: Partial<BranchExtras["agent"]> = {}, spend: Partial<BranchExtras["spend"]> = {}): BranchExtras => ({
     id: "1:devon/a",
     lanes: [],
+    // The agent lane's state is the latest run's.
+    lane_states: [laneState("agent", over.latest_run ? `agent_${over.latest_run.state}` as const : "agent_none")],
     agent: {
       has_action: true,
       fetch_failure: null,
@@ -1182,7 +1370,7 @@ describe("a card's agent and spend slots", () => {
   const show = (data: BranchExtras | null, status = pr({ pr_number: 8, ci: "failed" })) => {
     const { store } = showCards([branch(1, "devon/a", { status, agent: { label: "Open session", href: "claude://x" } })]);
     if (data) {
-      act(() => store.getState().extrasChanged({ branches: [data], agents_decided_at: null, spend_read_at: null }));
+      act(() => store.getState().extrasChanged(cardExtras(data)));
     }
     return slotsOf("devon/a");
   };
@@ -1238,7 +1426,7 @@ describe("a card's agent and spend slots", () => {
     const found = show(extras());
 
     expect(found.agent_status[2]).toBe("may fix / re-run ci now Run an agent now");
-    expect(found.agent_run).toEqual(["Latest agent run", "na", "no run yet"]);
+    expect(found.agent).toEqual(["Agent runs", "na", "No run"]);
     expect(found.agent_run_summary.slice(1)).toEqual(["na", "–"]);
     expect(found.agent_runs.slice(1)).toEqual(["na", "0"]);
   });
@@ -1281,7 +1469,8 @@ describe("a card's agent and spend slots", () => {
     const found = show(working);
 
     expect(found.agent_status[2]).toBe("working Stop");
-    expect(found.agent_run[2]).toBe("running Fix / re-run CI for 3m, turn 3, $0.0123 so far");
+    expect(found.agent).toEqual(["Agent runs", "ok", "Agent working Fix / re-run CI for 3m, turn 3, $0.0123 so far"]);
+    expect(document.querySelector('[data-slot="agent"] .pill')).toHaveClass("tone-accent");
     expect(found.agent_run_summary[2]).toContain("starting up");
   });
 
@@ -1312,7 +1501,7 @@ describe("a card's agent and spend slots", () => {
     const found = show(workingRun("Running: gh run view 123"));
 
     expect(found.agent_run_summary[2]).toContain("Now: Running: gh run view 123");
-    expect(found.agent_run[2]).toContain("turn 7");
+    expect(found.agent[2]).toContain("turn 7");
   });
 
   test("a run asked for by hand reads starting, not a button, until it has started", () => {
@@ -1402,7 +1591,8 @@ describe("a card's agent and spend slots", () => {
 
     expect(found.agent_status[2]).toBe("nothing for an agent to do");
     expect(found.agent_runs).toEqual(["Number of Autonomous Runs", "ok", "2"]);
-    expect(found.agent_run).toEqual(["Latest agent run", "ok", "finished Resolve comments"]);
+    expect(found.agent).toEqual(["Agent runs", "ok", "Agent run done Resolve comments"]);
+    expect(document.querySelector('[data-slot="agent"] .pill')).toHaveClass("tone-green");
     expect(found.agent_run_summary[2]).toContain("Replied to two Copilot threads.");
     expect(found.cost).toEqual(["Cost", "ok", "$1.50"]);
     expect(found.agent_cost).toEqual(["Autonomous agent cost", "ok", "$0.0500 over 2 runs"]);
@@ -1480,6 +1670,7 @@ describe("a card's agent and spend slots", () => {
     const found = show(null);
 
     expect(found.agent_status.slice(1)).toEqual(["na", "loading agent info…"]);
+    expect(found.agent.slice(1)).toEqual(["na", "loading agent info…"]);
     expect(found.cost.slice(1)).toEqual(["na", "loading spend…"]);
   });
 });
@@ -1567,7 +1758,7 @@ describe("a card whose next action is Merge", () => {
     merge({ merging: true });
     const failed = { can_queue: false, queued: false, merging: false, queued_at: null,
     paused_until: null, notice: "The merge failed: GraphQL: not mergeable" };
-    showCards([branch(1, "devon/f", { status: ready, merge_queue: failed })]);
+    showCards([branch(1, "devon/f", { status: withLaneStates(ready, laneState("merge_queue", "merge_idle")), merge_queue: failed })]);
 
     expect(screen.getAllByRole("alert").some((el) => el.textContent?.includes("The merge failed: GraphQL: not mergeable"))).toBe(true);
   });
@@ -1576,7 +1767,8 @@ describe("a card whose next action is Merge", () => {
     merge({ merging: true });
     const merging = { can_queue: false, queued: false, merging: true, queued_at: null,
     paused_until: null, notice: null };
-    showCards([branch(1, "devon/b", { status: ready, merge_queue: merging })]);
+    const status = withLaneStates(ready, laneState("merge_queue", "merge_queued", "Merging…"));
+    showCards([branch(1, "devon/b", { status, merge_queue: merging })]);
 
     expect(screen.getAllByText("Merging…").length).toBeGreaterThan(0);
     const card = document.querySelector('article[data-id="1:devon/b"]') as HTMLElement;
@@ -1618,7 +1810,8 @@ describe("a card of a repo that may merge without review", () => {
   test("reads Merging, with no button, while the merge runs", () => {
     const merging = { can_queue: false, queued: false, merging: true, queued_at: null,
     paused_until: null, notice: null };
-    showCards([branch(1, "devon/a", { status: { ...request, can_merge_without_review: true }, merge_queue: merging })]);
+    const status = withLaneStates({ ...request, can_merge_without_review: true }, laneState("merge_queue", "merge_queued", "Merging…"));
+    showCards([branch(1, "devon/a", { status, merge_queue: merging })]);
 
     expect(within(card()).queryByRole("button", { name: "Merge" })).toBeNull();
     expect(within(card()).getAllByText("Merging…").length).toBeGreaterThan(0);
@@ -1769,14 +1962,21 @@ describe("a card whose branch conflicts with other open tasks", () => {
     conflicts,
     ...over,
   });
-  const show = (siblings: SiblingConflictsInfo) =>
-    showCards([branch(1, "devon/a", { status: pr({ pr_number: 8 }), sibling_conflicts: siblings })]);
+  const show = (siblings: SiblingConflictsInfo, worst: "conflict" | "inherited" | "unknown" = "conflict") =>
+    showCards([
+      branch(1, "devon/a", {
+        status: withLaneStates(pr({ pr_number: 8 }), laneState("siblings", `siblings_${worst}`)),
+        sibling_conflicts: siblings,
+      }),
+    ]);
 
   test("keeps the card summary compact and opens conflict details on click", () => {
     show(info([sibling("devon/b", { files: ["a", "b", "c", "d"], more: 2 })]));
 
     const summary = screen.getByRole("button", { name: "Show conflict details: 1 merge risk" });
     expect(summary).toHaveTextContent("1 merge risk");
+    // The popup is the Other tasks lane's: its pill is the worst of them.
+    expect(slotsOf("devon/a").siblings[2]).toBe("Conflicts 1 merge risk");
     expect(screen.queryByRole("dialog", { name: "Conflict details" })).toBeNull();
 
     fireEvent.click(summary);
@@ -1800,7 +2000,7 @@ describe("a card whose branch conflicts with other open tasks", () => {
   });
 
   test("a head that is not fetched is unknown, never clean", () => {
-    show(info([], { head_known: false }));
+    show(info([], { head_known: false }), "unknown");
 
     const summary = screen.getByRole("button", { name: "Show conflict details: Conflict check unavailable" });
     fireEvent.click(summary);
@@ -1808,14 +2008,14 @@ describe("a card whose branch conflicts with other open tasks", () => {
   });
 
   test("another task whose head is not fetched is unknown too", () => {
-    show(info([sibling("devon/b", { state: "unknown", files: [] })]));
+    show(info([sibling("devon/b", { state: "unknown", files: [] })]), "unknown");
 
     fireEvent.click(screen.getByRole("button", { name: "Show conflict details: 1 merge risk" }));
     expect(screen.getByText("Could not check this task because its head commit is not available.")).toBeInTheDocument();
   });
 
   test("an inherited conflict says it comes through the parents", () => {
-    show(info([sibling("devon/b", { state: "inherited" })]));
+    show(info([sibling("devon/b", { state: "inherited" })]), "inherited");
 
     fireEvent.click(screen.getByRole("button", { name: "Show conflict details: 1 merge risk" }));
     expect(screen.getByText("Conflict inherited through its parent branches.")).toBeInTheDocument();
@@ -1836,25 +2036,7 @@ describe("a card's change-parent control", () => {
     notice: null,
     ...over,
   });
-  const extrasOf = (set_parent: SetParentInfo): BranchExtras => ({
-    id: "1:devon/b",
-    lanes: [],
-    agent: {
-      has_action: false,
-      fetch_failure: null,
-      trigger: null,
-      reason: null,
-      can_override: false,
-      starting: false,
-      start_error: null,
-      latest_run: null,
-      runs: 0,
-      recent_runs: [],
-      validation: { can_validate: false, validated: false, result: null, opening_pr: false, notice: null },
-    },
-    spend: { interactive_usd: 0, interactive_unpriced_calls: 0, autonomous_usd: 0, autonomous_runs: 0 },
-    set_parent,
-  });
+  const extrasOf = (set_parent: SetParentInfo): BranchExtras => branchExtras("1:devon/b", { set_parent });
   const publish = (store: ReturnType<typeof showCards>["store"], set_parent: SetParentInfo) =>
     act(() => store.getState().extrasChanged({ branches: [extrasOf(set_parent)], agents_decided_at: null, spend_read_at: null }));
   // main <- a <- b <- c, and d, also on main.
@@ -1983,25 +2165,7 @@ describe("a card's remove-branch control", () => {
     notice: null,
     ...over,
   });
-  const extrasOf = (remove: RemoveInfo): BranchExtras => ({
-    id: "1:devon/b",
-    lanes: [],
-    agent: {
-      has_action: false,
-      fetch_failure: null,
-      trigger: null,
-      reason: null,
-      can_override: false,
-      starting: false,
-      start_error: null,
-      latest_run: null,
-      runs: 0,
-      recent_runs: [],
-      validation: { can_validate: false, validated: false, result: null, opening_pr: false, notice: null },
-    },
-    spend: { interactive_usd: 0, interactive_unpriced_calls: 0, autonomous_usd: 0, autonomous_runs: 0 },
-    remove,
-  });
+  const extrasOf = (remove: RemoveInfo): BranchExtras => branchExtras("1:devon/b", { remove });
   const publish = (store: ReturnType<typeof showCards>["store"], remove: RemoveInfo) =>
     act(() => store.getState().extrasChanged({ branches: [extrasOf(remove)], agents_decided_at: null, spend_read_at: null }));
   const stack = () => [

@@ -79,6 +79,7 @@ describe("the estimate popup", () => {
         {
           id: "1:devon/a",
           lanes: [],
+          lane_states: [],
           agent: { has_action: false, fetch_failure: null, trigger: null, reason: null, can_override: false, starting: false, start_error: null, latest_run: null, runs: 0, recent_runs: [], validation: { can_validate: false, validated: false, result: null, opening_pr: false, notice: null } },
           spend: { interactive_usd: 0, interactive_unpriced_calls: 0, autonomous_usd: 0, autonomous_runs: 0 },
           estimate: {

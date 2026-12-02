@@ -1,134 +1,4 @@
 {
-  "events": {
-    "started": {
-      "label": "Task started",
-      "glyph": "◇",
-      "tone": "accent",
-      "legend": "The task started: its branch was created."
-    },
-    "opened": {
-      "label": "opened",
-      "glyph": "◆",
-      "tone": "green",
-      "legend": "The PR was opened."
-    },
-    "commit": {
-      "label": "commit",
-      "glyph": "•",
-      "tone": "gray",
-      "legend": "A commit was pushed (faint dot)."
-    },
-    "commits": {
-      "label": "commits",
-      "glyph": "",
-      "tone": "gray",
-      "legend": "Several commits close together, grouped (the number is the count)."
-    },
-    "commit_failed": {
-      "label": "commit (CI failed)",
-      "glyph": "●",
-      "tone": "red",
-      "legend": "A commit whose CI ended failing."
-    },
-    "force_push": {
-      "label": "force push",
-      "glyph": "↯",
-      "tone": "accent",
-      "legend": "The branch was force-pushed."
-    },
-    "review_requested": {
-      "label": "review requested",
-      "glyph": "▸",
-      "tone": "amber",
-      "legend": "A review was requested from someone."
-    },
-    "review_request_removed": {
-      "label": "request removed",
-      "glyph": "⊘",
-      "tone": "amber",
-      "legend": "A review request was withdrawn."
-    },
-    "ready_for_review": {
-      "label": "ready for review",
-      "glyph": "▶",
-      "tone": "green",
-      "legend": "The draft was marked ready for review."
-    },
-    "converted_to_draft": {
-      "label": "back to draft",
-      "glyph": "◐",
-      "tone": "gray",
-      "legend": "The PR was converted back to a draft."
-    },
-    "review_approved": {
-      "label": "approved",
-      "glyph": "✓",
-      "tone": "green",
-      "legend": "A reviewer approved."
-    },
-    "review_changes": {
-      "label": "changes requested",
-      "glyph": "✗",
-      "tone": "red",
-      "legend": "A reviewer requested changes."
-    },
-    "review_commented": {
-      "label": "commented",
-      "glyph": "✎",
-      "tone": "amber",
-      "legend": "A reviewer left a review comment."
-    },
-    "merged": {
-      "label": "merged",
-      "glyph": "⬤",
-      "tone": "purple",
-      "legend": "The PR was merged."
-    },
-    "closed": {
-      "label": "closed",
-      "glyph": "✕",
-      "tone": "red",
-      "legend": "The PR was closed without merging."
-    },
-    "reopened": {
-      "label": "reopened",
-      "glyph": "↺",
-      "tone": "green",
-      "legend": "The PR was reopened."
-    }
-  },
-  "phases": {
-    "working": {
-      "label": "Working (no PR yet)",
-      "tone": "accent",
-      "legend": "From the task's start until the PR was opened (or until now)."
-    },
-    "draft": {
-      "label": "In draft",
-      "tone": "gray",
-      "legend": "Not yet ready for review."
-    },
-    "waiting": {
-      "label": "Waiting for review",
-      "tone": "amber",
-      "legend": "Ready, with a review request outstanding."
-    },
-    "ci_running": {
-      "label": "Waiting on CI",
-      "tone": "amber",
-      "legend": "From a push until that commit's checks completed, whatever their outcome (CI takes time to run even when it fails)."
-    },
-    "ci_failing": {
-      "label": "CI failing",
-      "tone": "red",
-      "legend": "From the checks completing with a failure until the next push. (Without a known completion time, from the push.)"
-    },
-    "approved": {
-      "label": "Approved",
-      "tone": "green",
-      "legend": "From an approving review until merge or now. Ends early at the first push after it when the PR is no longer approved (a stale approval), or when that reviewer then requests changes."
-    }
-  },
   "lanes": [
     {
       "id": "next",
@@ -154,33 +24,93 @@
         "next_claimed",
         "next_autonomous",
         "next_deciding"
-      ]
+      ],
+      "resting": [
+        "next_done",
+        "next_acknowledge"
+      ],
+      "recorded": false
     },
     {
-      "id": "git",
-      "label": "Git",
-      "events": [],
+      "id": "pr",
+      "label": "PR",
+      "events": [
+        "pr_started",
+        "pr_opened",
+        "pr_ready_for_review",
+        "pr_converted_to_draft",
+        "pr_merged",
+        "pr_closed",
+        "pr_reopened"
+      ],
       "phases": [
-        "git_conflicting"
-      ]
+        "pr_working",
+        "pr_draft",
+        "pr_open",
+        "pr_merged",
+        "pr_closed"
+      ],
+      "resting": [],
+      "recorded": true
     },
     {
       "id": "review",
+      "label": "Review",
+      "events": [
+        "review_requested",
+        "review_request_removed",
+        "review_approved",
+        "review_changes",
+        "review_commented"
+      ],
+      "phases": [
+        "review_waiting",
+        "review_is_approved",
+        "review_is_changes_requested"
+      ],
+      "resting": [
+        "review_none"
+      ],
+      "recorded": true
+    },
+    {
+      "id": "ci",
+      "label": "CI",
+      "events": [],
+      "phases": [
+        "ci_running",
+        "ci_failed",
+        "ci_success"
+      ],
+      "resting": [
+        "ci_none"
+      ],
+      "recorded": true
+    },
+    {
+      "id": "git",
+      "label": "Merge",
+      "events": [],
+      "phases": [
+        "git_conflicting"
+      ],
+      "resting": [
+        "git_clean",
+        "git_none"
+      ],
+      "recorded": true
+    },
+    {
+      "id": "comments",
       "label": "Review threads",
       "events": [],
       "phases": [
         "comments_open"
-      ]
-    },
-    {
-      "id": "ci",
-      "label": "CI (seen)",
-      "events": [],
-      "phases": [
-        "ci_seen_running",
-        "ci_seen_failed",
-        "ci_seen_success"
-      ]
+      ],
+      "resting": [
+        "comments_none"
+      ],
+      "recorded": true
     },
     {
       "id": "agent",
@@ -195,7 +125,11 @@
         "agent_cap_reached",
         "agent_stopped",
         "agent_abandoned"
-      ]
+      ],
+      "resting": [
+        "agent_none"
+      ],
+      "recorded": true
     },
     {
       "id": "claim",
@@ -208,7 +142,11 @@
         "claim_human_ref",
         "claim_autonomous_worktree",
         "claim_autonomous_ref"
-      ]
+      ],
+      "resting": [
+        "claim_none"
+      ],
+      "recorded": true
     },
     {
       "id": "slack",
@@ -220,7 +158,12 @@
       ],
       "phases": [
         "slack_posted"
-      ]
+      ],
+      "resting": [
+        "slack_not_posted",
+        "slack_skipped"
+      ],
+      "recorded": true
     },
     {
       "id": "merge_queue",
@@ -228,7 +171,11 @@
       "events": [],
       "phases": [
         "merge_queued"
-      ]
+      ],
+      "resting": [
+        "merge_idle"
+      ],
+      "recorded": true
     },
     {
       "id": "decision",
@@ -238,18 +185,26 @@
       ],
       "phases": [
         "decision_pending"
-      ]
+      ],
+      "resting": [
+        "decision_none"
+      ],
+      "recorded": true
     },
     {
       "id": "personal_review",
       "label": "Personal review",
       "events": [
-        "review_approved",
-        "review_changes_requested"
+        "file_approved",
+        "file_changes_requested"
       ],
       "phases": [
         "personal_review_waiting"
-      ]
+      ],
+      "resting": [
+        "personal_review_none"
+      ],
+      "recorded": true
     },
     {
       "id": "task",
@@ -257,7 +212,9 @@
       "events": [
         "task_in_review"
       ],
-      "phases": []
+      "phases": [],
+      "resting": [],
+      "recorded": true
     },
     {
       "id": "jira",
@@ -267,10 +224,97 @@
       ],
       "phases": [
         "jira_status"
-      ]
+      ],
+      "resting": [],
+      "recorded": true
+    },
+    {
+      "id": "siblings",
+      "label": "Other tasks",
+      "events": [],
+      "phases": [],
+      "resting": [
+        "siblings_clean",
+        "siblings_conflict",
+        "siblings_inherited",
+        "siblings_unknown"
+      ],
+      "recorded": false
     }
   ],
   "lane_events": {
+    "pr_started": {
+      "label": "Task started",
+      "glyph": "◇",
+      "tone": "accent",
+      "legend": "The task started: its branch was created."
+    },
+    "pr_opened": {
+      "label": "opened",
+      "glyph": "◆",
+      "tone": "green",
+      "legend": "The PR was opened."
+    },
+    "pr_ready_for_review": {
+      "label": "ready for review",
+      "glyph": "▶",
+      "tone": "green",
+      "legend": "The draft was marked ready for review."
+    },
+    "pr_converted_to_draft": {
+      "label": "back to draft",
+      "glyph": "◐",
+      "tone": "gray",
+      "legend": "The PR was converted back to a draft."
+    },
+    "pr_merged": {
+      "label": "merged",
+      "glyph": "⬤",
+      "tone": "purple",
+      "legend": "The PR was merged."
+    },
+    "pr_closed": {
+      "label": "closed",
+      "glyph": "✕",
+      "tone": "red",
+      "legend": "The PR was closed without merging."
+    },
+    "pr_reopened": {
+      "label": "reopened",
+      "glyph": "↺",
+      "tone": "green",
+      "legend": "The PR was reopened."
+    },
+    "review_requested": {
+      "label": "review requested",
+      "glyph": "▸",
+      "tone": "amber",
+      "legend": "A review was requested from someone."
+    },
+    "review_request_removed": {
+      "label": "request removed",
+      "glyph": "⊘",
+      "tone": "amber",
+      "legend": "A review request was withdrawn."
+    },
+    "review_approved": {
+      "label": "approved",
+      "glyph": "✓",
+      "tone": "green",
+      "legend": "A reviewer approved."
+    },
+    "review_changes": {
+      "label": "changes requested",
+      "glyph": "✗",
+      "tone": "red",
+      "legend": "A reviewer requested changes."
+    },
+    "review_commented": {
+      "label": "commented",
+      "glyph": "✎",
+      "tone": "amber",
+      "legend": "A reviewer left a review comment."
+    },
     "slack_post": {
       "label": "posted in Slack",
       "glyph": "✉",
@@ -295,13 +339,13 @@
       "tone": "green",
       "legend": "You answered an agent's question."
     },
-    "review_approved": {
+    "file_approved": {
       "label": "file approved",
       "glyph": "✓",
       "tone": "green",
       "legend": "You approved a file of the branch."
     },
-    "review_changes_requested": {
+    "file_changes_requested": {
       "label": "changes requested",
       "glyph": "✎",
       "tone": "amber",
@@ -416,30 +460,105 @@
       "tone": "amber",
       "legend": "An agent asked a question about this task and is waiting for the answer (the action it replaced is in the tooltip)."
     },
+    "next_done": {
+      "label": "Done",
+      "tone": "gray",
+      "legend": "Merged or closed."
+    },
+    "next_acknowledge": {
+      "label": "Acknowledge",
+      "tone": "amber",
+      "legend": "Merged, but it received review comments: read them, then acknowledge."
+    },
+    "pr_working": {
+      "label": "Working (no PR yet)",
+      "tone": "accent",
+      "legend": "From the task's start until the PR was opened (or until now)."
+    },
+    "pr_draft": {
+      "label": "In draft",
+      "tone": "gray",
+      "legend": "Not yet ready for review."
+    },
+    "pr_open": {
+      "label": "Open",
+      "tone": "green",
+      "legend": "An open PR, ready for review."
+    },
+    "pr_merged": {
+      "label": "Merged",
+      "tone": "purple",
+      "legend": "The PR was merged."
+    },
+    "pr_closed": {
+      "label": "Closed",
+      "tone": "red",
+      "legend": "The PR was closed without merging."
+    },
+    "review_waiting": {
+      "label": "Waiting for review",
+      "tone": "amber",
+      "legend": "Ready, with a review request outstanding."
+    },
+    "review_is_approved": {
+      "label": "Approved",
+      "tone": "green",
+      "legend": "From an approving review until merge or now. Ends early at the first push after it when the PR is no longer approved (a stale approval), or when that reviewer then requests changes."
+    },
+    "review_is_changes_requested": {
+      "label": "Changes requested",
+      "tone": "red",
+      "legend": "From a reviewer requesting changes until they approve or dismiss it."
+    },
+    "review_none": {
+      "label": "No review",
+      "tone": "gray",
+      "legend": "Nobody was asked to review."
+    },
+    "ci_running": {
+      "label": "Waiting on CI",
+      "tone": "amber",
+      "legend": "From a push until that commit's checks completed, whatever their outcome (CI takes time to run even when it fails)."
+    },
+    "ci_failed": {
+      "label": "CI failed",
+      "tone": "red",
+      "legend": "From the checks completing with a failure until the next push. (Without a known completion time, from the push.)"
+    },
+    "ci_success": {
+      "label": "CI passed",
+      "tone": "green",
+      "legend": "From the checks of the latest commit completing with a pass until the next push."
+    },
+    "ci_none": {
+      "label": "No CI",
+      "tone": "gray",
+      "legend": "No checks are configured."
+    },
     "git_conflicting": {
       "label": "Conflicting",
       "tone": "red",
       "legend": "The PR conflicted with its base, as `tt ui` saw it (the start is when it was first seen)."
+    },
+    "git_clean": {
+      "label": "Clean",
+      "tone": "green",
+      "legend": "The PR merges cleanly with its base."
+    },
+    "git_none": {
+      "label": "No PR",
+      "tone": "gray",
+      "legend": "No open PR to merge."
     },
     "comments_open": {
       "label": "Unresolved threads",
       "tone": "amber",
       "legend": "The PR had unresolved review threads, as `tt ui` saw (the start is when it was first seen)."
     },
-    "ci_seen_running": {
-      "label": "CI running",
-      "tone": "amber",
-      "legend": "The PR's checks were running, as `tt ui` saw."
-    },
-    "ci_seen_failed": {
-      "label": "CI failed",
-      "tone": "red",
-      "legend": "The PR's checks were failing, as `tt ui` saw."
-    },
-    "ci_seen_success": {
-      "label": "CI passed",
+    "comments_none": {
+      "label": "No unresolved threads",
       "tone": "green",
-      "legend": "The PR's checks had passed, as `tt ui` saw."
+      "legend": "Every review thread is resolved."
     },
     "agent_running": {
       "label": "Agent working",
@@ -481,6 +600,11 @@
       "tone": "gray",
       "legend": "A run `tt ui` lost track of (it restarted while the run was working)."
     },
+    "agent_none": {
+      "label": "No run",
+      "tone": "gray",
+      "legend": "No autonomous agent has run."
+    },
     "claim_agent_worktree": {
       "label": "Agent session (worktree)",
       "tone": "purple",
@@ -511,838 +635,98 @@
       "tone": "amber",
       "legend": "An autonomous agent claimed the task by branch or ticket."
     },
+    "claim_none": {
+      "label": "Not claimed",
+      "tone": "gray",
+      "legend": "Nobody holds a claim on it."
+    },
     "slack_posted": {
       "label": "Shared in Slack",
       "tone": "accent",
       "legend": "The original PR announcement remains posted in Slack."
+    },
+    "slack_not_posted": {
+      "label": "Not posted",
+      "tone": "gray",
+      "legend": "The PR has not been posted in Slack."
+    },
+    "slack_skipped": {
+      "label": "Not for Slack",
+      "tone": "gray",
+      "legend": "The PR was published without a Slack post."
     },
     "merge_queued": {
       "label": "Queued to merge",
       "tone": "purple",
       "legend": "Queued: it merges once it is ready."
     },
+    "merge_idle": {
+      "label": "Not queued",
+      "tone": "gray",
+      "legend": "Not in the merge queue."
+    },
     "decision_pending": {
       "label": "Waiting for your decision",
       "tone": "amber",
       "legend": "An agent asked you a question about this task and waited."
+    },
+    "decision_none": {
+      "label": "No question",
+      "tone": "gray",
+      "legend": "No agent is waiting on you."
     },
     "personal_review_waiting": {
       "label": "Validated",
       "tone": "accent",
       "legend": "A validate run reviewed the branch; it waited for your review of its files."
     },
+    "personal_review_none": {
+      "label": "Not validated",
+      "tone": "gray",
+      "legend": "No validate run has reviewed the branch."
+    },
     "jira_status": {
       "label": "Jira status",
       "tone": "accent",
       "legend": "The Jira issue remained in this status during the span."
+    },
+    "siblings_clean": {
+      "label": "Merges cleanly",
+      "tone": "green",
+      "legend": "The head merges cleanly with every other open task's."
+    },
+    "siblings_conflict": {
+      "label": "Conflicts",
+      "tone": "red",
+      "legend": "Merging its head with another open task's conflicts."
+    },
+    "siblings_inherited": {
+      "label": "Conflicts (inherited)",
+      "tone": "amber",
+      "legend": "It conflicts with another open task only in files their parents already conflict in."
+    },
+    "siblings_unknown": {
+      "label": "Not checked",
+      "tone": "gray",
+      "legend": "The other task's head is not in the local repo, so the merge could not be tried."
     }
   },
-  "chips": {
-    "pr": "PR",
-    "ci": "CI",
-    "review": "Review",
-    "comments": "Comments",
-    "merge": "Merge",
-    "next": "Next"
-  },
-  "slots": {
-    "next": "next",
-    "pr": "pr",
-    "ci": "ci",
-    "review": "review",
-    "comments": "comments",
-    "bot_comments": "comments",
-    "merge": "merge",
-    "conflict_commit": "merge",
-    "in_draft": "draft",
-    "review_requested": "reviewers",
-    "ci_failures": "ci",
-    "title": "pr",
-    "task_age": "task",
-    "pr_age": "pr",
-    "timeline": "pr",
-    "lines": null,
-    "agent_status": null,
-    "agent_runs": null,
-    "agent_run": null,
-    "agent_run_summary": null,
-    "cost": null,
-    "agent_cost": null,
-    "slack_status": null,
-    "slack_age": null,
-    "assigned_review": null,
-    "repo": null,
-    "branch": null,
-    "task": null,
-    "task_title": null,
-    "estimate": null,
-    "task_status": null,
-    "session": null,
-    "ancestors": null,
-    "descendants": null
-  },
-  "states": [
-    {
-      "label": "open",
-      "tone": "green",
-      "legend": "An open PR.",
-      "reps": [
-        {
-          "how": "event",
-          "kind": "opened",
-          "absent": false
-        },
-        {
-          "how": "now_state",
-          "kind": "pr",
-          "absent": false
-        }
-      ],
-      "dimension": "pr",
-      "value": "open"
-    },
-    {
-      "label": "draft",
-      "tone": "gray",
-      "legend": "A draft PR.",
-      "reps": [
-        {
-          "how": "phase",
-          "kind": "draft",
-          "absent": false
-        },
-        {
-          "how": "now_state",
-          "kind": "pr",
-          "absent": false
-        }
-      ],
-      "dimension": "pr",
-      "value": "draft"
-    },
-    {
-      "label": "merged",
-      "tone": "purple",
-      "legend": "Merged.",
-      "reps": [
-        {
-          "how": "event",
-          "kind": "merged",
-          "absent": false
-        },
-        {
-          "how": "now_state",
-          "kind": "pr",
-          "absent": false
-        }
-      ],
-      "dimension": "pr",
-      "value": "merged"
-    },
-    {
-      "label": "closed",
-      "tone": "red",
-      "legend": "Closed without merging.",
-      "reps": [
-        {
-          "how": "event",
-          "kind": "closed",
-          "absent": false
-        },
-        {
-          "how": "now_state",
-          "kind": "pr",
-          "absent": false
-        }
-      ],
-      "dimension": "pr",
-      "value": "closed"
-    },
-    {
-      "label": "no PR",
-      "tone": "gray",
-      "legend": "The branch has no PR yet (its working span is drawn from the task's start, when that is known).",
-      "reps": [
-        {
-          "how": "now_state",
-          "kind": "pr",
-          "absent": false
-        }
-      ],
-      "dimension": "pr",
-      "value": "none"
-    },
-    {
-      "label": "passing",
-      "tone": "green",
-      "legend": "The head commit's checks passed.",
-      "reps": [
-        {
-          "how": "now_state",
-          "kind": "ci",
-          "absent": false
-        }
-      ],
-      "dimension": "ci",
-      "value": "success"
-    },
-    {
-      "label": "failed",
-      "tone": "red",
-      "legend": "The head commit's checks failed.",
-      "reps": [
-        {
-          "how": "event",
-          "kind": "commit_failed",
-          "absent": false
-        },
-        {
-          "how": "phase",
-          "kind": "ci_failing",
-          "absent": false
-        },
-        {
-          "how": "now_state",
-          "kind": "ci",
-          "absent": false
-        }
-      ],
-      "dimension": "ci",
-      "value": "failed"
-    },
-    {
-      "label": "running",
-      "tone": "amber",
-      "legend": "Checks are still running.",
-      "reps": [
-        {
-          "how": "phase",
-          "kind": "ci_running",
-          "absent": false
-        },
-        {
-          "how": "now_state",
-          "kind": "ci",
-          "absent": false
-        }
-      ],
-      "dimension": "ci",
-      "value": "running"
-    },
-    {
-      "label": "no CI",
-      "tone": "gray",
-      "legend": "No checks are configured.",
-      "reps": [
-        {
-          "how": "now_state",
-          "kind": "ci",
-          "absent": false
-        }
-      ],
-      "dimension": "ci",
-      "value": "none"
-    },
-    {
-      "label": "approved",
-      "tone": "green",
-      "legend": "Approved by a reviewer.",
-      "reps": [
-        {
-          "how": "event",
-          "kind": "review_approved",
-          "absent": false
-        },
-        {
-          "how": "phase",
-          "kind": "approved",
-          "absent": false
-        },
-        {
-          "how": "now_state",
-          "kind": "review",
-          "absent": false
-        }
-      ],
-      "dimension": "review",
-      "value": "approved"
-    },
-    {
-      "label": "requested",
-      "tone": "amber",
-      "legend": "A review is requested and pending.",
-      "reps": [
-        {
-          "how": "event",
-          "kind": "review_requested",
-          "absent": false
-        },
-        {
-          "how": "phase",
-          "kind": "waiting",
-          "absent": false
-        },
-        {
-          "how": "now_state",
-          "kind": "review",
-          "absent": false
-        }
-      ],
-      "dimension": "review",
-      "value": "requested"
-    },
-    {
-      "label": "changes requested",
-      "tone": "red",
-      "legend": "A reviewer requested changes.",
-      "reps": [
-        {
-          "how": "event",
-          "kind": "review_changes",
-          "absent": false
-        },
-        {
-          "how": "now_state",
-          "kind": "review",
-          "absent": false
-        }
-      ],
-      "dimension": "review",
-      "value": "reviewed"
-    },
-    {
-      "label": "none requested",
-      "tone": "gray",
-      "legend": "Nobody was asked to review.",
-      "reps": [
-        {
-          "how": "now_state",
-          "kind": "review",
-          "absent": false
-        }
-      ],
-      "dimension": "review",
-      "value": "none"
-    },
-    {
-      "label": "0 unresolved",
-      "tone": "gray",
-      "legend": "No unresolved review threads.",
-      "reps": [
-        {
-          "how": "now_state",
-          "kind": "comments",
-          "absent": false
-        }
-      ],
-      "dimension": "comments",
-      "value": "none"
-    },
-    {
-      "label": "{n} unresolved",
-      "tone": "amber",
-      "legend": "Unresolved review threads (current count, no history).",
-      "reps": [
-        {
-          "how": "now_state",
-          "kind": "comments",
-          "absent": false
-        }
-      ],
-      "dimension": "comments",
-      "value": "open"
-    },
-    {
-      "label": "clean",
-      "tone": "green",
-      "legend": "No merge conflicts.",
-      "reps": [
-        {
-          "how": "now_state",
-          "kind": "merge",
-          "absent": false
-        }
-      ],
-      "dimension": "merge",
-      "value": "clean"
-    },
-    {
-      "label": "conflicts",
-      "tone": "red",
-      "legend": "The PR conflicts with its base (current state, no history).",
-      "reps": [
-        {
-          "how": "now_state",
-          "kind": "merge",
-          "absent": false
-        }
-      ],
-      "dimension": "merge",
-      "value": "conflicts"
-    },
-    {
-      "label": "n/a",
-      "tone": "gray",
-      "legend": "Not applicable: no open PR.",
-      "reps": [
-        {
-          "how": "now_state",
-          "kind": "merge",
-          "absent": false
-        }
-      ],
-      "dimension": "merge",
-      "value": "none"
-    },
-    {
-      "label": "task started",
-      "tone": "accent",
-      "legend": "The task's start is known: the track begins there, with a working span until the PR opened.",
-      "reps": [
-        {
-          "how": "event",
-          "kind": "started",
-          "absent": false
-        },
-        {
-          "how": "phase",
-          "kind": "working",
-          "absent": false
-        }
-      ],
-      "dimension": "task",
-      "value": "started"
-    },
-    {
-      "label": "no start recorded",
-      "tone": "gray",
-      "legend": "No start was recorded: the track begins at the PR's earliest activity.",
-      "reps": [
-        {
-          "how": "event",
-          "kind": "started",
-          "absent": true
-        },
-        {
-          "how": "phase",
-          "kind": "working",
-          "absent": true
-        }
-      ],
-      "dimension": "task",
-      "value": "unknown"
-    },
-    {
-      "label": "in draft",
-      "tone": "gray",
-      "legend": "Currently a draft.",
-      "reps": [
-        {
-          "how": "phase",
-          "kind": "draft",
-          "absent": false
-        },
-        {
-          "how": "event",
-          "kind": "converted_to_draft",
-          "absent": false
-        }
-      ],
-      "dimension": "draft",
-      "value": "draft"
-    },
-    {
-      "label": "not a draft",
-      "tone": "gray",
-      "legend": "Not a draft: no draft span at the track's end.",
-      "reps": [
-        {
-          "how": "phase",
-          "kind": "draft",
-          "absent": true
-        },
-        {
-          "how": "event",
-          "kind": "ready_for_review",
-          "absent": false
-        }
-      ],
-      "dimension": "draft",
-      "value": "ready"
-    },
-    {
-      "label": "reviewers pending",
-      "tone": "amber",
-      "legend": "At least one review request is outstanding.",
-      "reps": [
-        {
-          "how": "phase",
-          "kind": "waiting",
-          "absent": false
-        },
-        {
-          "how": "event",
-          "kind": "review_requested",
-          "absent": false
-        }
-      ],
-      "dimension": "reviewers",
-      "value": "pending"
-    },
-    {
-      "label": "none pending",
-      "tone": "gray",
-      "legend": "No review request outstanding: no waiting span at the end.",
-      "reps": [
-        {
-          "how": "phase",
-          "kind": "waiting",
-          "absent": true
-        },
-        {
-          "how": "event",
-          "kind": "review_request_removed",
-          "absent": false
-        }
-      ],
-      "dimension": "reviewers",
-      "value": "none"
-    },
-    {
-      "label": "blocked",
-      "tone": "gray",
-      "legend": "Approved but its parent is unmerged: the Next line says so.",
-      "reps": [
-        {
-          "how": "now_state",
-          "kind": "next",
-          "absent": false
-        }
-      ],
-      "dimension": "blocked",
-      "value": "yes"
-    },
-    {
-      "label": "not blocked",
-      "tone": "gray",
-      "legend": "Not waiting on a parent PR.",
-      "reps": [
-        {
-          "how": "now_state",
-          "kind": "next",
-          "absent": true
-        }
-      ],
-      "dimension": "blocked",
-      "value": "no"
-    },
-    {
-      "label": "Open PR",
-      "tone": "amber",
-      "legend": "No PR yet: open one.",
-      "reps": [
-        {
-          "how": "now_state",
-          "kind": "next",
-          "absent": false
-        }
-      ],
-      "dimension": "next",
-      "value": "open_pr"
-    },
-    {
-      "label": "Personal review",
-      "tone": "accent",
-      "legend": "A validate run reviewed the branch: read its diff, then approve it (which opens the PR) or request changes.",
-      "reps": [
-        {
-          "how": "now_state",
-          "kind": "next",
-          "absent": false
-        }
-      ],
-      "dimension": "next",
-      "value": "personal_review"
-    },
-    {
-      "label": "Done",
-      "tone": "gray",
-      "legend": "Merged or closed.",
-      "reps": [
-        {
-          "how": "now_state",
-          "kind": "next",
-          "absent": false
-        }
-      ],
-      "dimension": "next",
-      "value": "done"
-    },
-    {
-      "label": "Acknowledge",
-      "tone": "amber",
-      "legend": "Merged, but it received review comments: read them, then acknowledge.",
-      "reps": [
-        {
-          "how": "now_state",
-          "kind": "next",
-          "absent": false
-        }
-      ],
-      "dimension": "next",
-      "value": "acknowledge"
-    },
-    {
-      "label": "Resolve conflicts",
-      "tone": "red",
-      "legend": "The PR has merge conflicts.",
-      "reps": [
-        {
-          "how": "now_state",
-          "kind": "next",
-          "absent": false
-        }
-      ],
-      "dimension": "next",
-      "value": "resolve_conflicts"
-    },
-    {
-      "label": "Address review",
-      "tone": "red",
-      "legend": "A reviewer requested changes.",
-      "reps": [
-        {
-          "how": "now_state",
-          "kind": "next",
-          "absent": false
-        }
-      ],
-      "dimension": "next",
-      "value": "address_review"
-    },
-    {
-      "label": "Resolve comments",
-      "tone": "amber",
-      "legend": "Unresolved review threads remain.",
-      "reps": [
-        {
-          "how": "now_state",
-          "kind": "next",
-          "absent": false
-        }
-      ],
-      "dimension": "next",
-      "value": "resolve_comments"
-    },
-    {
-      "label": "Waiting for replies",
-      "tone": "gray",
-      "legend": "You replied to every unresolved review thread: nothing to do until a reviewer answers; it comes back to you as Resolve comments after 24 hours.",
-      "reps": [
-        {
-          "how": "now_state",
-          "kind": "next",
-          "absent": false
-        }
-      ],
-      "dimension": "next",
-      "value": "await_reply"
-    },
-    {
-      "label": "Fix / re-run CI",
-      "tone": "red",
-      "legend": "CI failed.",
-      "reps": [
-        {
-          "how": "now_state",
-          "kind": "next",
-          "absent": false
-        }
-      ],
-      "dimension": "next",
-      "value": "fix_ci"
-    },
-    {
-      "label": "Waiting on CI",
-      "tone": "amber",
-      "legend": "CI is running.",
-      "reps": [
-        {
-          "how": "now_state",
-          "kind": "next",
-          "absent": false
-        }
-      ],
-      "dimension": "next",
-      "value": "wait_ci"
-    },
-    {
-      "label": "Publish PR in GitHub",
-      "tone": "accent",
-      "legend": "A draft with no failing CI: mark it ready; running checks continue.",
-      "reps": [
-        {
-          "how": "now_state",
-          "kind": "next",
-          "absent": false
-        }
-      ],
-      "dimension": "next",
-      "value": "publish"
-    },
-    {
-      "label": "Publishing PR…",
-      "tone": "gray",
-      "legend": "Being marked ready, or posted in Slack once ready, in the background; assumed to succeed, so nothing waits on you.",
-      "reps": [
-        {
-          "how": "now_state",
-          "kind": "next",
-          "absent": false
-        }
-      ],
-      "dimension": "next",
-      "value": "publishing"
-    },
-    {
-      "label": "Blocked on parent",
-      "tone": "gray",
-      "legend": "Approved, but its parent PR is not merged yet.",
-      "reps": [
-        {
-          "how": "now_state",
-          "kind": "next",
-          "absent": false
-        }
-      ],
-      "dimension": "next",
-      "value": "blocked"
-    },
-    {
-      "label": "Merge",
-      "tone": "green",
-      "legend": "Approved and ready to merge.",
-      "reps": [
-        {
-          "how": "now_state",
-          "kind": "next",
-          "absent": false
-        }
-      ],
-      "dimension": "next",
-      "value": "merge"
-    },
-    {
-      "label": "Waiting for review",
-      "tone": "gray",
-      "legend": "Waiting for a reviewer.",
-      "reps": [
-        {
-          "how": "now_state",
-          "kind": "next",
-          "absent": false
-        }
-      ],
-      "dimension": "next",
-      "value": "wait_review"
-    },
-    {
-      "label": "Request review",
-      "tone": "accent",
-      "legend": "Ready, but nobody was asked to review.",
-      "reps": [
-        {
-          "how": "now_state",
-          "kind": "next",
-          "absent": false
-        }
-      ],
-      "dimension": "next",
-      "value": "request_review"
-    },
-    {
-      "label": "Post in Slack",
-      "tone": "accent",
-      "legend": "Ready for review: post it in the review channel in Slack.",
-      "reps": [
-        {
-          "how": "now_state",
-          "kind": "next",
-          "absent": false
-        }
-      ],
-      "dimension": "next",
-      "value": "post_slack"
-    },
-    {
-      "label": "Bump in Slack",
-      "tone": "amber",
-      "legend": "Posted in Slack over a working day ago (weekends do not count) and nobody has reviewed or commented: bump it.",
-      "reps": [
-        {
-          "how": "now_state",
-          "kind": "next",
-          "absent": false
-        }
-      ],
-      "dimension": "next",
-      "value": "bump_slack"
-    },
-    {
-      "label": "With an agent",
-      "tone": "purple",
-      "legend": "An agent session has claimed this task and is working on it (a claim file; the action it replaced is in the tooltip).",
-      "reps": [
-        {
-          "how": "now_state",
-          "kind": "next",
-          "absent": false
-        }
-      ],
-      "dimension": "next",
-      "value": "claimed"
-    },
-    {
-      "label": "Deciding",
-      "tone": "amber",
-      "legend": "An agent asked a question about this task and is waiting for the answer (the action it replaced is in the tooltip).",
-      "reps": [
-        {
-          "how": "now_state",
-          "kind": "next",
-          "absent": false
-        }
-      ],
-      "dimension": "next",
-      "value": "deciding"
-    },
-    {
-      "label": "Autonomous agent",
-      "tone": "purple",
-      "legend": "One of toolbelt's autonomous agents is working on this task (a claim file; the action it replaced is in the tooltip).",
-      "reps": [
-        {
-          "how": "now_state",
-          "kind": "next",
-          "absent": false
-        }
-      ],
-      "dimension": "next",
-      "value": "autonomous"
-    }
-  ],
   "not_represented": [
     {
       "label": "Comment threads opening or resolving",
-      "why": "GitHub has no timeline event for it; only the current unresolved count is shown (Comments, in the Now tooltip)."
+      "why": "GitHub has no timeline event for it; the Review threads lane shows when `tt ui` saw unresolved threads."
     },
     {
       "label": "A PR becoming conflicting",
-      "why": "Not a GitHub event; the Git lane shows when `tt ui` saw it conflict, and Merge in the Now tooltip says whether it does now."
+      "why": "Not a GitHub event; the Merge lane shows when `tt ui` saw it conflict."
     },
     {
       "label": "CI progress between commits",
-      "why": "GitHub gives each commit's final result only; a re-run of the same commit is not an event. The CI lane shows the rollup changes `tt ui` saw."
+      "why": "GitHub gives each commit's final result only; a re-run of the same commit is not an event, so the CI lane shows one result per commit."
+    },
+    {
+      "label": "Individual commits and force pushes",
+      "why": "Not drawn: the CI lane shows what each push's checks did."
     },
     {
       "label": "When an approval went stale or was dismissed",
@@ -1350,7 +734,7 @@
     },
     {
       "label": "History of being blocked on a parent",
-      "why": "Derived from the parent's state now (Next, in the Now tooltip), not recorded."
+      "why": "Derived from the parent's state now (Next), not recorded."
     },
     {
       "label": "Conversation comments, edits, labels, assignees",

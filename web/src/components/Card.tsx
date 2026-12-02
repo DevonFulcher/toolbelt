@@ -1,8 +1,11 @@
-import { memo, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { memo, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type {
   BranchClaim,
   Catalog,
+  BranchExtras,
   HolderState,
+  LaneId,
+  LaneState,
   Link,
   LiveStatus,
   LoadedStatus,
@@ -11,7 +14,6 @@ import type {
   SiblingConflictsInfo,
   RepoWebhook,
   SlackInfo,
-  SlotDimensions,
   TimelineLane,
   Tone,
 } from "../api/generated";
@@ -23,7 +25,7 @@ import { serializeState, type ViewState } from "../logic/viewState";
 import { rollup, youText } from "../logic/rollup";
 import { LOADING, subtreeIds } from "../store/selectors";
 import { useApp, useAppStore } from "../store/StoreContext";
-import { AgentSlots, SpendSlots } from "./CardAgentSlots";
+import { AgentSlots, RunDetail, SpendSlots } from "./CardAgentSlots";
 import { CopyButton } from "./CopyButton";
 import { EstimateValue } from "./EstimateValue";
 import { MergeDialog } from "./MergeDialog";
@@ -36,13 +38,10 @@ import { ReviewInCritButton } from "./ReviewInCritButton";
 import { SetParentControls } from "./SetParentControls";
 import { SlackDialog } from "./SlackDialog";
 import { Timeline } from "./Timeline";
-import { Age, CI_TONE, ExternalLink, PR_TONE, Pill, REVIEW_TONE, WHO_TEXT, WHO_TONE } from "./presentation";
+import { Age, ExternalLink, Pill, WHO_TEXT, WHO_TONE } from "./presentation";
 import { useNow, useSecondNow } from "./useNow";
 import { formatElapsed } from "../logic/format";
 import "./card-conflicts.css";
-
-/** Every labelled slot of a card; the catalog says which dimension each shows. */
-export type SlotKey = keyof SlotDimensions;
 
 /**
  * How to read a slot's value: `ok` (data), `na` (not applicable: muted) and
@@ -56,7 +55,7 @@ function Slot({
   state = "ok",
   children,
 }: {
-  id: SlotKey;
+  id: string;
   label: string;
   state?: SlotState;
   children: ReactNode;
@@ -80,6 +79,55 @@ function Group({ id, title, aside, children }: { id: string; title: string; asid
       </div>
       <div className="group-slots">{children}</div>
     </div>
+  );
+}
+
+/** Each lane's latest state of a branch: the loaded status's (PR, review, CI, Slack, ...) and the card extras' (agent runs, Jira). */
+type LaneStates = ReadonlyMap<LaneId, LaneState>;
+
+function laneStatesOf(status: LiveStatus, extras: BranchExtras | undefined): LaneStates {
+  const states = [...(status.load === "loaded" ? status.lane_states : []), ...(extras?.lane_states ?? [])];
+  return new Map(states.map((state) => [state.lane, state]));
+}
+
+/**
+ * One slot of a lane: the lane's label (the timeline row's) and its latest
+ * state as a pill in the colour the timeline draws that state in, muted while
+ * the lane rests. The lane's own controls (`children`) follow the pill. A lane
+ * with no state has no slot, unless there is a `placeholder` to say why (its
+ * controls are then shown after it).
+ */
+function LaneSlot({
+  id,
+  catalog,
+  states,
+  placeholder,
+  children,
+}: {
+  id: LaneId;
+  catalog: Catalog;
+  states: LaneStates;
+  placeholder?: ReactNode;
+  children?: ReactNode;
+}) {
+  const spec = catalog.lanes.find((lane) => lane.id === id);
+  if (!spec) throw new Error(`card: no catalog entry for lane "${id}"`);
+  const state = states.get(id);
+  if (!state) {
+    return placeholder === undefined ? null : (
+      <Slot id={id} label={spec.label} state="na">
+        {placeholder}
+        {children}
+      </Slot>
+    );
+  }
+  return (
+    <Slot id={id} label={spec.label} state={spec.resting.includes(state.kind) ? "na" : "ok"}>
+      <Pill tone={catalog.lane_phases[state.kind].tone} title={state.detail || undefined}>
+        {state.label}
+      </Pill>
+      {children ? <> {children}</> : null}
+    </Slot>
   );
 }
 
@@ -232,6 +280,8 @@ export const Card = memo(
     const catalog = useApp((s) => s.catalog);
     const flashed = useFlashOnChange(status);
     const now = useNow();
+    const states = useMemo(() => laneStatesOf(status, extras), [status, extras]);
+    const laneStates = useMemo(() => [...states.values()], [states]);
     if (!branch || !repo || !catalog) return null;
 
     const classes = ["card"];
@@ -384,20 +434,18 @@ export const Card = memo(
             )
           }
         >
-          <PrSlots status={status} note={note} />
+          <PrSlots status={status} note={note} catalog={catalog} states={states} />
         </Group>
         <Group id="task" title="Task">
           <NextSlot
             id={id}
             status={status}
             note={note}
-            claim={claim}
-            session={sessionLink(claim, branch.agent)}
+            catalog={catalog}
+            states={states}
             slack={slack}
             slackPosting={slack ? slack.posting || slack.publishing : false}
             queue={mergeQueue}
-            siblings={siblings}
-            opening={extras?.agent.validation.opening_pr ?? false}
           />
           <Slot
             id="task_age"
@@ -445,28 +493,10 @@ export const Card = memo(
               "–"
             )}
           </Slot>
-          <Slot id="task_status" label="Task status" state={task?.state === "info" ? "ok" : "na"}>
-            {task?.state === "info" ? (
-              <span className="pill task-status">{task.status}</span>
-            ) : branch.task && branch.task_fetchable && task?.state !== "unavailable" ? (
-              "loading…"
-            ) : (
-              "–"
-            )}
-          </Slot>
-          <Slot
-            id="slack_status"
-            label="Slack status"
-            state={
-              slack?.posted
-                ? "ok"
-                : slack && !slack.skipped && status.load === "loaded" && status.pr === "open"
-                  ? "gap"
-                  : "na"
-            }
-          >
-            {slack ? <SlackStatus slack={slack} /> : "–"}
-          </Slot>
+          <LaneSlot id="jira" catalog={catalog} states={states} />
+          <LaneSlot id="slack" catalog={catalog} states={states}>
+            {slack && <SlackStatus slack={slack} />}
+          </LaneSlot>
           <Slot id="slack_age" label="Post age" state={slack?.last_at ? "ok" : "na"}>
             {slack?.last_at ? <Age text={formatElapsed((now - Date.parse(slack.last_at)) / 1000)} since={slack.last_at} /> : "–"}
           </Slot>
@@ -482,6 +512,31 @@ export const Card = memo(
               "–"
             )}
           </Slot>
+          <LaneSlot id="merge_queue" catalog={catalog} states={states}>
+            {mergeQueue && <MergeQueueControls id={id} queue={mergeQueue} />}
+          </LaneSlot>
+          <LaneSlot id="decision" catalog={catalog} states={states}>
+            {states.get("decision")?.kind === "decision_pending" && (
+              <DecisionsButton id={id} session={sessionLink(claim, branch.agent)} />
+            )}
+          </LaneSlot>
+          <LaneSlot id="personal_review" catalog={catalog} states={states}>
+            {states.get("personal_review")?.kind === "personal_review_waiting" &&
+              (extras?.agent.validation.opening_pr ? (
+                <Pill tone={WHO_TONE.ci} title="Pushing the branch and opening its PR">
+                  Opening PR…
+                </Pill>
+              ) : (
+                <PersonalReviewButton id={id} />
+              ))}
+          </LaneSlot>
+          {/* Claims are pushed on their own, so a holder can be known before the lane's state is. */}
+          <LaneSlot id="claim" catalog={catalog} states={states} placeholder={claim.holders.length > 0 ? note : undefined}>
+            <ClaimChips claim={claim} />
+          </LaneSlot>
+          <LaneSlot id="siblings" catalog={catalog} states={states}>
+            {siblings && <SiblingConflictSummary siblings={siblings} />}
+          </LaneSlot>
         </Group>
         {!branch.removed && (
           <>
@@ -496,7 +551,22 @@ export const Card = memo(
             />
           }
         >
-          <AgentSlots extras={extras} branchId={id} session={sessionLink(claim, branch.agent)} Slot={Slot} />
+          <AgentSlots
+            extras={extras}
+            branchId={id}
+            session={sessionLink(claim, branch.agent)}
+            Slot={Slot}
+            runState={
+              <LaneSlot
+                id="agent"
+                catalog={catalog}
+                states={states}
+                placeholder={extras === undefined ? "loading agent info…" : undefined}
+              >
+                {extras?.agent.latest_run && <RunDetail run={extras.agent.latest_run} />}
+              </LaneSlot>
+            }
+          />
         </Group>
         <Group
           id="spend"
@@ -520,6 +590,7 @@ export const Card = memo(
             startedAt={branch.started_at}
             catalog={catalog}
             lanes={extras?.lanes ?? []}
+            laneStates={laneStates}
             id={id}
             now={now}
           />
@@ -554,65 +625,47 @@ function unloadedNote(status: Exclude<LiveStatus, LoadedStatus>, pathMissing: bo
   return "loading…";
 }
 
-/** The Next slot (the Task group's first). */
+/** The Next slot (the Task group's first): the Next lane's latest state and
+ * the buttons of the action that is next. */
 function NextSlot({
   id,
   status,
   note,
-  claim,
-  session,
+  catalog,
+  states,
   slack,
   slackPosting,
   queue,
-  siblings,
-  opening,
 }: {
   id: string;
-  /** The PR of an approved branch is being opened. */
-  opening: boolean;
   status: LiveStatus;
   note: ReactNode;
-  claim: BranchClaim;
-  /** The task's interactive session, when it has one. */
-  session: Link | null;
+  catalog: Catalog;
+  states: LaneStates;
   /** Slack configuration and posting state for this branch. */
   slack: SlackInfo | null;
   /** A message about the PR is being posted in Slack in the background. */
   slackPosting: boolean;
   /** Where the PR stands in the merge queue (``null``: nothing to say). */
   queue: MergeQueueInfo | null;
-  /** How its head merges with the other open tasks' (``null``: cleanly). */
-  siblings: SiblingConflictsInfo | null;
 }) {
   if (status.load !== "loaded") {
     return (
       <Slot id="next" label="Next" state="na">
         {note}
-        <ClaimChips claim={claim} />
       </Slot>
     );
   }
   const { would_be: wouldBe } = status.next;
+  const next = states.get("next");
+  if (!next) throw new Error("card: a loaded status has no Next lane state");
+  const merging = queue?.queued || queue?.merging;
   return (
     <Slot id="next" label="Next">
-      {status.next.kind === "merge" && (queue?.queued || queue?.merging) ? (
-        <Pill tone={WHO_TONE.ci} title="Being merged">
-          Merging…
-        </Pill>
-      ) : status.next.kind === "merge" ? (
+      {status.next.kind === "merge" && !merging ? (
         <MergeButton id={id} status={status} />
       ) : status.next.kind === "acknowledge" ? (
         <AcknowledgeButton request={() => acknowledgeComments(id, status.pr_number)} />
-      ) : status.next.kind === "personal_review" ? (
-        opening ? (
-          <Pill tone={WHO_TONE.ci} title="Pushing the branch and opening its PR">
-            Opening PR…
-          </Pill>
-        ) : (
-          <PersonalReviewButton id={id} label={status.next.label} />
-        )
-      ) : status.next.kind === "deciding" ? (
-        <DecisionsButton id={id} label={status.next.label} session={session} />
       ) : status.next.kind === "publish" && slack !== null ? (
         <SlackButton id={id} status={status} posting={slackPosting} publishing />
       ) : status.next.kind === "post_slack" ? (
@@ -620,30 +673,25 @@ function NextSlot({
       ) : status.next.kind === "bump_slack" ? (
         <SlackButton id={id} status={status} posting={slackPosting} />
       ) : status.next.kind === "address_review" ? (
-        <Pill tone={WHO_TONE[status.next.who]} title={reviewLinkTitle(status)} href={reviewLinkHref(status)}>
-          {status.next.label}
+        <Pill
+          tone={catalog.lane_phases[next.kind].tone}
+          title={reviewLinkTitle(status)}
+          href={reviewLinkHref(status)}
+        >
+          {next.label}
         </Pill>
       ) : (
-        <Pill tone={WHO_TONE[status.next.who]} title={status.next.kind}>
-          {status.next.label}
+        <Pill tone={catalog.lane_phases[next.kind].tone} title={status.next.kind}>
+          {next.label}
         </Pill>
       )}{" "}
       <span className="card-next-who muted">
         {wouldBe ? `would be: ${wouldBe.label}` : WHO_TEXT[status.next.who]}
       </span>
       {status.next.kind === "acknowledge" && <AcknowledgeComments comments={status.unacknowledged_comments} />}
-      {status.next.kind !== "merge" && status.can_merge_without_review && (
-        queue?.queued || queue?.merging ? (
-          <Pill tone={WHO_TONE.ci} title="Being merged">
-            Merging…
-          </Pill>
-        ) : (
-          <MergeButton id={id} status={status} />
-        )
+      {status.next.kind !== "merge" && status.can_merge_without_review && !merging && (
+        <MergeButton id={id} status={status} />
       )}
-      {queue && <MergeQueueControls id={id} queue={queue} />}
-      {siblings && <SiblingConflictSummary siblings={siblings} />}
-      <ClaimChips claim={claim} />
     </Slot>
   );
 }
@@ -780,15 +828,10 @@ function MergeButton({ id, status }: { id: string; status: LoadedStatus }) {
 
 const LAST_KIND_LABEL = { post: "Posted in Slack", bump: "Bumped in Slack", reassign: "Reassigned in Slack" } as const;
 
-/** Where the PR stands in Slack: a link to the thread once posted, "Posting…"
- * while a post is in the background, and why the last one failed or what Slack's
- * copy lacked. */
+/** What the Slack lane's pill does not say: a link to the thread once posted,
+ * "Posting…" while a post is in the background, and why the last one failed or
+ * what Slack's copy lacked. */
 function SlackStatus({ slack }: { slack: SlackInfo }) {
-  const label = slack.posted
-    ? LAST_KIND_LABEL[slack.last_kind ?? "post"]
-    : slack.skipped
-      ? "Not posting in Slack"
-      : "Not posted in Slack";
   return (
     <>
       {slack.publishing ? (
@@ -797,11 +840,9 @@ function SlackStatus({ slack }: { slack: SlackInfo }) {
         "Posting in Slack…"
       ) : slack.posted && slack.thread_link ? (
         <a href={slack.thread_link} target="_blank" rel="noreferrer">
-          {label}
+          {LAST_KIND_LABEL[slack.last_kind ?? "post"]}
         </a>
-      ) : (
-        label
-      )}
+      ) : null}
       {slack.notice && !slack.posting && !slack.publishing && (
         <span className="error" role="alert">
           {` ${slack.notice}`}
@@ -832,9 +873,9 @@ function ReassignButton({ id }: { id: string }) {
   );
 }
 
-/** Next is Personal review: a button that opens the Review view of the branch
- * against its parent, where it is approved (which opens the PR) or sent back. */
-function PersonalReviewButton({ id, label }: { id: string; label: string }) {
+/** A validated branch: a link that opens the Review view of the branch against
+ * its parent, where it is approved (which opens the PR) or sent back. */
+function PersonalReviewButton({ id }: { id: string }) {
   const store = useAppStore();
   const branch = useApp((s) => s.branchesById[id]);
   const view = useApp((s) => s.view);
@@ -850,14 +891,13 @@ function PersonalReviewButton({ id, label }: { id: string; label: string }) {
         store.getState().setView(target);
       }}
     >
-      {label}
+      Review the changes
     </a>
   );
 }
 
-/** Next is Deciding: a button that opens the questions an agent asked, to answer or
- * delete. */
-function DecisionsButton({ id, label, session }: { id: string; label: string; session: Link | null }) {
+/** The question an agent asked: a button that opens it, to answer or delete. */
+function DecisionsButton({ id, session }: { id: string; session: Link | null }) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -868,7 +908,7 @@ function DecisionsButton({ id, label, session }: { id: string; label: string; se
         title="An agent asked a question about this task: answer it (or delete it)"
         onClick={() => setOpen(true)}
       >
-        {label}
+        Answer
       </button>
       {open && <DecisionsDialog id={id} session={session} onClose={() => setOpen(false)} />}
     </>
@@ -967,35 +1007,38 @@ function ClaimChips({ claim }: { claim: BranchClaim }) {
   );
 }
 
+/** The lanes the PR group shows, in its order. */
+const PR_LANES: LaneId[] = ["pr", "review", "ci", "git", "comments"];
+
 /** Every slot of the PR group; each says why when it has no value. */
-function PrSlots({ status, note }: { status: LiveStatus; note: ReactNode }) {
+function PrSlots({
+  status,
+  note,
+  catalog,
+  states,
+}: {
+  status: LiveStatus;
+  note: ReactNode;
+  catalog: Catalog;
+  states: LaneStates;
+}) {
   if (status.load !== "loaded") {
-    const unloaded: [SlotKey, string][] = [
-      ["title", "PR title"],
-      ["pr", "PR"],
-      ["ci", "CI"],
-      ["review", "Review"],
-      ["comments", "Human comments"],
-      ["bot_comments", "Bot comments"],
-      ["merge", "Merge"],
-      ["conflict_commit", "Conflict commit"],
-      ["lines", "Lines"],
-      ["pr_age", "PR age"],
-      ["in_draft", "In draft"],
-      ["review_requested", "Review requested"],
-      ["ci_failures", "CI failures"],
-    ];
     return (
       <>
-        {unloaded.map(([key, label]) => (
-          <Slot key={key} id={key} label={label} state="na">
-            {note}
-          </Slot>
+        <Slot id="title" label="PR title" state="na">
+          {note}
+        </Slot>
+        {PR_LANES.map((lane) => (
+          <LaneSlot key={lane} id={lane} catalog={catalog} states={states} placeholder={note} />
         ))}
+        <Slot id="conflict_commit" label="Conflict commit" state="na">
+          {note}
+        </Slot>
+        <UnavailableSlots note={note} />
       </>
     );
   }
-  return <LoadedPrSlots status={status} />;
+  return <LoadedPrSlots status={status} catalog={catalog} states={states} />;
 }
 
 /** The timeline, in its own box below the groups. */
@@ -1005,6 +1048,7 @@ function TimelineSlot({
   startedAt,
   catalog,
   lanes,
+  laneStates,
   id,
   now,
 }: {
@@ -1013,13 +1057,22 @@ function TimelineSlot({
   startedAt: string | null;
   catalog: Catalog;
   lanes: readonly TimelineLane[];
+  laneStates: readonly LaneState[];
   id: string;
   now: number;
 }) {
   return (
     <Slot id="timeline" label="Timeline" state={status.load === "loaded" ? "ok" : "na"}>
       {status.load === "loaded" ? (
-        <Timeline id={id} status={status} startedAt={startedAt} catalog={catalog} lanes={lanes} now={now} />
+        <Timeline
+          id={id}
+          status={status}
+          startedAt={startedAt}
+          catalog={catalog}
+          lanes={lanes}
+          laneStates={laneStates}
+          now={now}
+        />
       ) : (
         note
       )}
@@ -1037,11 +1090,10 @@ function reviewLinkTitle(status: LoadedStatus): string {
   return status.open_comment_url !== null ? "open the review comment on GitHub" : "open the PR on GitHub";
 }
 
-function LoadedPrSlots({ status }: { status: LoadedStatus }) {
+function LoadedPrSlots({ status, catalog, states }: { status: LoadedStatus; catalog: Catalog; states: LaneStates }) {
   const { detail } = status;
   const hasPr = status.pr !== "none";
   const reviewSubmissions = detail?.review_submissions ?? [];
-  const humanComments = status.open_comments - status.open_comments_bot;
   const reviewText = reviewSubmissions.length > 0 && (
     <details className="review-submissions">
       <summary>{`Read review text (${reviewSubmissions.length})`}</summary>
@@ -1053,150 +1105,84 @@ function LoadedPrSlots({ status }: { status: LoadedStatus }) {
       ))}
     </details>
   );
+  const commentsHref = reviewLinkHref(status);
   return (
     <>
       <Slot id="title" label="PR title" state={detail && hasPr ? "ok" : "na"}>
         {detail && hasPr ? <span title={detail.title}>{detail.title}</span> : hasPr ? "PR details unavailable" : "no PR"}
       </Slot>
-      {hasPr ? (
+      <LaneSlot id="pr" catalog={catalog} states={states}>
+        {status.pr_url && (
+          <>
+            <ExternalLink href={status.pr_url}>{status.pr_number !== null ? `#${status.pr_number}` : "PR"}</ExternalLink>
+            <CopyButton text={status.pr_url} what="PR URL" />
+          </>
+        )}
+      </LaneSlot>
+      <LaneSlot id="review" catalog={catalog} states={states}>
+        {reviewText}
+      </LaneSlot>
+      <LaneSlot id="ci" catalog={catalog} states={states} />
+      <LaneSlot id="git" catalog={catalog} states={states} />
+      <LaneSlot id="comments" catalog={catalog} states={states}>
+        {status.open_comments > 0 && commentsHref && (
+          <>
+            <ExternalLink href={commentsHref}>
+              <span title={reviewLinkTitle(status)}>
+                {`${status.open_comments} comment${status.open_comments === 1 ? "" : "s"}`}
+              </span>
+            </ExternalLink>
+          </>
+        )}
+      </LaneSlot>
+
+      {status.conflict ? (
+        <Slot id="conflict_commit" label="Conflict commit">
+          <ConflictCommit conflict={status.conflict} />
+        </Slot>
+      ) : (
+        <Slot id="conflict_commit" label="Conflict commit" state="na">
+          {hasPr ? "no conflict" : "no PR"}
+        </Slot>
+      )}
+
+      {hasPr && detail ? (
         <>
-          <Slot id="pr" label="PR">
-            {status.pr_url ? (
-              <ExternalLink className={`pill tone-${PR_TONE[status.pr]}`} href={status.pr_url}>
-                {status.pr_number !== null ? `#${status.pr_number} ` : ""}
-                {status.pr}
-              </ExternalLink>
-            ) : (
-              <Pill tone={PR_TONE[status.pr]}>{status.pr}</Pill>
-            )}
-            {status.pr_url && <CopyButton text={status.pr_url} what="PR URL" />}
+          <Slot id="lines" label="Lines">
+            <span title="lines added and deleted">
+              <span className="lines-added">{`+${detail.additions}`}</span>{" "}
+              <span className="lines-deleted">{`-${detail.deletions}`}</span>
+            </span>
           </Slot>
-          {status.ci !== "none" ? (
-            <Slot id="ci" label="CI">
-              <Pill tone={CI_TONE[status.ci]}>{status.ci}</Pill>
-            </Slot>
-          ) : (
-            <Slot id="ci" label="CI" state="na">
-              <Pill tone="gray">no CI configured</Pill>
-            </Slot>
-          )}
-          {status.review !== "none" ? (
-            <Slot id="review" label="Review">
-              <Pill tone={REVIEW_TONE[status.review]}>{status.review}</Pill>
-              {reviewText}
-            </Slot>
-          ) : (
-            <Slot id="review" label="Review" state="gap">
-              <Pill tone="gray">no review requested</Pill>
-              {reviewText}
-            </Slot>
-          )}
-          <Slot id="comments" label="Human comments">
-            {humanComments > 0 ? (
-              <Pill tone="amber" title={`unresolved human review threads: ${reviewLinkTitle(status)}`} href={reviewLinkHref(status)}>
-                {`${humanComments} comment${humanComments === 1 ? "" : "s"}`}
-              </Pill>
-            ) : (
-              <Pill tone="green">0 comments</Pill>
-            )}
+          <Slot id="pr_age" label="PR age">
+            <Age {...detail.pr_age} />
           </Slot>
-          <Slot id="bot_comments" label="Bot comments">
-            {status.open_comments_bot > 0 ? (
-              <Pill tone="amber" title="unresolved review threads a bot (Copilot) started">
-                {`${status.open_comments_bot} comment${status.open_comments_bot === 1 ? "" : "s"}`}
-              </Pill>
-            ) : (
-              <Pill tone="green">0 comments</Pill>
-            )}
+          {detail.draft_age ? (
+            <Slot id="in_draft" label="In draft">
+              <Age {...detail.draft_age} />
+            </Slot>
+          ) : (
+            <Slot id="in_draft" label="In draft" state="na">
+              <Pill tone="gray">not a draft</Pill>
+            </Slot>
+          )}
+          {detail.review_request_age ? (
+            <Slot id="review_requested" label="Review requested">
+              <Age {...detail.review_request_age} />
+            </Slot>
+          ) : (
+            <Slot id="review_requested" label="Review requested" state="na">
+              <Pill tone="gray">not requested</Pill>
+            </Slot>
+          )}
+          <Slot id="ci_failures" label="CI failures">
+            <Pill tone={detail.ci_failures ? "red" : "green"}>
+              {`${detail.ci_failures} failure${detail.ci_failures === 1 ? "" : "s"}`}
+            </Pill>
           </Slot>
-          {status.merge === "conflicts" ? (
-            <Slot id="merge" label="Merge">
-              <Pill tone="red">conflicts</Pill>
-            </Slot>
-          ) : status.merge === "clean" ? (
-            <Slot id="merge" label="Merge">
-              <Pill tone="green">clean</Pill>
-            </Slot>
-          ) : (
-            <Slot id="merge" label="Merge" state="na">
-              {`n/a (PR ${status.pr})`}
-            </Slot>
-          )}
-
-          {status.conflict ? (
-            <Slot id="conflict_commit" label="Conflict commit">
-              <ConflictCommit conflict={status.conflict} />
-            </Slot>
-          ) : (
-            <Slot id="conflict_commit" label="Conflict commit" state="na">
-              no conflict
-            </Slot>
-          )}
-
-          {detail ? (
-            <>
-              <Slot id="lines" label="Lines">
-                <span title="lines added and deleted">
-                  <span className="lines-added">{`+${detail.additions}`}</span>{" "}
-                  <span className="lines-deleted">{`-${detail.deletions}`}</span>
-                </span>
-              </Slot>
-              <Slot id="pr_age" label="PR age">
-                <Age {...detail.pr_age} />
-              </Slot>
-              {detail.draft_age ? (
-                <Slot id="in_draft" label="In draft">
-                  <Age {...detail.draft_age} />
-                </Slot>
-              ) : (
-                <Slot id="in_draft" label="In draft" state="na">
-                  <Pill tone="gray">not a draft</Pill>
-                </Slot>
-              )}
-              {detail.review_request_age ? (
-                <Slot id="review_requested" label="Review requested">
-                  <Age {...detail.review_request_age} />
-                </Slot>
-              ) : (
-                <Slot id="review_requested" label="Review requested" state="na">
-                  <Pill tone="gray">not requested</Pill>
-                </Slot>
-              )}
-              <Slot id="ci_failures" label="CI failures">
-                <Pill tone={detail.ci_failures ? "red" : "green"}>
-                  {`${detail.ci_failures} failure${detail.ci_failures === 1 ? "" : "s"}`}
-                </Pill>
-              </Slot>
-            </>
-          ) : (
-            <UnavailableSlots note="PR details unavailable" />
-          )}
         </>
       ) : (
-        <>
-          <Slot id="pr" label="PR" state="gap">
-            no PR
-          </Slot>
-          <Slot id="ci" label="CI" state="na">
-            no PR
-          </Slot>
-          <Slot id="review" label="Review" state="na">
-            no PR
-          </Slot>
-          <Slot id="comments" label="Human comments" state="na">
-            no PR
-          </Slot>
-          <Slot id="bot_comments" label="Bot comments" state="na">
-            no PR
-          </Slot>
-          <Slot id="merge" label="Merge" state="na">
-            no PR
-          </Slot>
-          <Slot id="conflict_commit" label="Conflict commit" state="na">
-            no PR
-          </Slot>
-          <UnavailableSlots note="no PR" />
-        </>
+        <UnavailableSlots note={hasPr ? "PR details unavailable" : "no PR"} />
       )}
     </>
   );
@@ -1224,8 +1210,8 @@ function ConflictCommit({ conflict }: { conflict: NonNullable<LoadedStatus["conf
 }
 
 /** The PR-detail slots of a card that has no PR (or no detail), each saying why. */
-function UnavailableSlots({ note }: { note: string }) {
-  const keys: [SlotKey, string][] = [
+function UnavailableSlots({ note }: { note: ReactNode }) {
+  const keys: [string, string][] = [
     ["lines", "Lines"],
     ["pr_age", "PR age"],
     ["in_draft", "In draft"],

@@ -1,78 +1,125 @@
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, test } from "vitest";
-import type { CardExtras } from "../api/generated";
-import { ago, branch, catalog, DAY, detail, event, HOUR, MIN, noPr, NOW, pr, snapshot } from "../testing/fixtures";
+import type { LaneState, TimelineLane } from "../api/generated";
+import {
+  ago,
+  branch,
+  branchExtras,
+  cardExtras,
+  catalog,
+  DAY,
+  detail,
+  HOUR,
+  laneState,
+  MIN,
+  noPr,
+  NOW,
+  pr,
+  snapshot,
+  withLaneStates,
+} from "../testing/fixtures";
 import { renderWith } from "../testing/render";
 import { App } from "./App";
 
-const history = detail({
-  created: ago(10 * DAY),
-  events: [
-    event("opened", 10 * DAY, { detail: "Add the thing" }),
-    event("commit", 9 * DAY, { ci: "failed", detail: "a1a1a1a Fix it", actor: "devon" }),
-    event("commit", 8 * DAY, { ci: "success", detail: "b2b2b2b Fix it again" }),
-    event("review_requested", 6 * DAY, { subject: "sam", detail: "requested review from sam" }),
-    event("review", 2 * DAY, { detail: "approved", actor: "sam", subject: "sam" }),
-  ],
+const phase = (start: number, end: number | null, kind: LaneState["kind"], text = "") => ({
+  start: ago(start),
+  end: end === null ? null : ago(end),
+  kind,
+  detail: text,
+});
+const mark = (agoMs: number, kind: TimelineLane["events"][number]["kind"], text = "") => ({
+  t: ago(agoMs),
+  kind,
+  detail: text,
 });
 
-function show() {
+// What the server records for a PR opened 10 days ago, with a review and CI.
+const lanes: TimelineLane[] = [
+  {
+    lane: "pr",
+    events: [mark(10 * DAY, "pr_opened", "Add the thing")],
+    phases: [phase(10 * DAY, null, "pr_open")],
+  },
+  {
+    lane: "review",
+    events: [mark(6 * DAY, "review_requested", "sam"), mark(2 * DAY, "review_approved", "sam")],
+    phases: [phase(6 * DAY, 2 * DAY, "review_waiting"), phase(2 * DAY, null, "review_is_approved")],
+  },
+  {
+    lane: "ci",
+    events: [],
+    phases: [phase(9 * DAY, 8 * DAY, "ci_failed"), phase(8 * DAY, null, "ci_success")],
+  },
+];
+
+const approved = () =>
+  withLaneStates(
+    pr({ review: "approved", detail: detail({ created: ago(10 * DAY) }) }),
+    laneState("review", "review_is_approved"),
+  );
+
+function show(status = approved(), extra: Parameters<typeof branchExtras>[1] = {}) {
   return renderWith(
     <App clock={() => NOW} />,
-    snapshot([branch(1, "devon/a", { status: pr({ review: "approved", detail: history }) })]),
+    snapshot([branch(1, "devon/a", { status })], undefined, {
+      extras: cardExtras(branchExtras("1:devon/a", { lanes, ...extra })),
+    }),
   );
 }
 
 const track = () => document.querySelector(".tl-track") as HTMLElement;
+const rows = () => [...document.querySelectorAll<HTMLElement>(".tl-lane:not(.tl-axis-row)")];
+const label = (row: HTMLElement) => row.querySelector(".tl-lane-label")?.textContent;
 
 describe("a card's timeline", () => {
-  test("draws prominent events as focusable, labelled markers", () => {
+  test("is one uniform row per lane with history, PR, Review and CI like any other", () => {
     show();
 
-    const markers = [...track().querySelectorAll<HTMLElement>(".tl-mark:not(.tl-faint)")];
-    // Opened, the failed commit, the request and the approval; plain commits are faint dots.
-    expect(markers.map((m) => m.firstChild?.textContent)).toEqual(["◆", "●", "▸", "✓"]);
-    expect(track().querySelectorAll(".tl-faint")).toHaveLength(1);
-    for (const marker of markers) {
-      expect(marker).toHaveAttribute("tabindex", "0");
-      expect(marker.getAttribute("aria-label")).toMatch(/ago$/);
+    expect(rows().map(label)).toEqual(["PR", "Review", "CI"]);
+    for (const row of rows()) {
+      // The same label column and track in every row.
+      expect([...row.children].map((c) => c.className)).toEqual(["tl-lane-label", "tl-lane-track"]);
     }
-    expect(markers[3]).toHaveAttribute("aria-label", "approved (sam) 2d ago");
     expect(screen.getByText("started 10d ago")).toBeInTheDocument();
-    expect(screen.getByText("now")).toBeInTheDocument();
   });
 
-  test("a label grows toward the roomier side of the track and knows how much room it has", () => {
+  test("draws a lane's spans and markers from the catalog, as focusable, labelled items", () => {
     show();
+    const review = rows()[1]!;
 
-    const labels = [...track().querySelectorAll<HTMLElement>(".tl-label")];
-
-    expect(labels.length).toBeGreaterThan(0);
-    for (const label of labels) {
-      const x = Number(label.style.getPropertyValue("--x"));
-      expect(x).toBeGreaterThanOrEqual(0);
-      expect(x).toBeLessThanOrEqual(1);
-      // Past the middle the label sits left of its marker, so it can never
-      // run off the right end of the track (the CSS caps its width by --x).
-      expect(label.classList.contains("tl-flip"), label.textContent ?? "").toBe(x > 0.5);
-    }
+    const spans = review.querySelectorAll<HTMLElement>(".tl-lane-phase");
+    expect([...spans].map((p) => p.className.match(/tl-lane-phase-(\w+)/)?.[1])).toEqual([
+      "review_waiting",
+      "review_is_approved",
+    ]);
+    expect(spans[0]).toHaveClass(`tone-${catalog.lane_phases.review_waiting.tone}`);
+    const marks = [...review.querySelectorAll<HTMLElement>(".tl-mark")];
+    expect(marks.map((m) => m.textContent)).toEqual([
+      catalog.lane_events.review_requested.glyph,
+      catalog.lane_events.review_approved.glyph,
+    ]);
+    for (const item of [...spans, ...marks]) expect(item).toHaveAttribute("tabindex", "0");
+    // 10 days on the axis: the review request 6 days ago is 40% along.
+    expect(Number.parseFloat(marks[0]!.style.left)).toBeCloseTo(40);
   });
 
-  test("there is one track: always labelled, with no chip row repeating the slots above", () => {
+  test("has no commit dots, commit markers, force pushes, Expand or Hide commits", () => {
     show();
 
-    expect(document.querySelector(".tl-chips")).toBeNull();
-    expect(document.querySelector(".tl-state-row")).toBeNull();
-    expect(screen.queryByText("State now")).toBeNull();
-    expect(track().querySelectorAll(".tl-label").length).toBeGreaterThan(0);
-    expect(track().querySelectorAll(".tl-tick").length).toBeGreaterThan(0);
-    expect(track().querySelector(".tl-faint")).toBeTruthy();
-    // The log is not part of the track: closed until asked for.
+    expect(document.querySelector(".tl-faint")).toBeNull();
+    expect(document.querySelector(".tl-k-commit, .tl-k-commits, .tl-k-commit_failed, .tl-k-force_push")).toBeNull();
+    expect(screen.queryByRole("button", { name: /commits/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Expand|Collapse/ })).toBeNull();
     expect(document.querySelector(".tl-list")).toBeNull();
+    expect(document.querySelector(".tl-phase")).toBeNull();
   });
 
-  test("the end cap's tooltip lists the current states with the time", () => {
-    show();
+  test("has an axis with ticks and the now line, whose tooltip lists each lane's current state", () => {
+    show(approved(), {
+      lane_states: [laneState("agent", "agent_succeeded"), laneState("jira", "jira_status", "In Review")],
+    });
+    expect(track().querySelectorAll(".tl-tick").length).toBeGreaterThan(0);
+    expect(screen.getByText("now")).toBeInTheDocument();
     const cap = track().querySelector<HTMLElement>(".tl-now") as HTMLElement;
     expect(cap).toHaveAttribute("tabindex", "0");
 
@@ -81,101 +128,84 @@ describe("a card's timeline", () => {
     const tip = screen.getByRole("tooltip");
     expect(tip).toHaveTextContent("Now");
     expect(tip).toHaveTextContent("Ago");
-    for (const text of ["PR: open", "CI: passing", "Review: approved", "Comments: 0 unresolved", "Merge: clean"]) {
-      expect(tip).toHaveTextContent(text);
-    }
+    const items = [...tip.querySelectorAll("li")].map((li) => li.textContent);
+    // The status's lanes, then the card extras' (agent, Jira), in the catalog's order.
+    expect(items).toEqual([
+      "Next: Request review",
+      "PR: Open",
+      "Review: Approved",
+      "CI: CI passed",
+      "Merge: Clean",
+      "Review threads: No unresolved threads",
+      "Agent runs: Agent run done",
+      "Jira status: In Review",
+    ]);
   });
 
-  test("Expand shows the chronological log under the track, Collapse hides it again", () => {
+  test("the lane's label is the one its card slot carries", () => {
     show();
-    expect(document.querySelector(".tl-list")).toBeNull();
+    const card = document.querySelector("article.card") as HTMLElement;
 
-    fireEvent.click(screen.getByRole("button", { name: "Expand" }));
-
-    const rows = [...document.querySelectorAll(".tl-list tbody tr")].map((tr) => tr.children[1].textContent);
-    expect(rows).toEqual(["opened", "commit (CI failed)", "commit", "review requested", "approved"]);
-    expect(document.querySelector(".tl-list thead")).toHaveTextContent("CI");
-    expect(screen.getByRole("button", { name: "Collapse" })).toHaveAttribute("aria-expanded", "true");
-
-    fireEvent.click(screen.getByRole("button", { name: "Hide commits" }));
-    expect([...document.querySelectorAll(".tl-list tbody tr")]).toHaveLength(3);
-    expect(track().querySelector(".tl-faint")).toBeNull();
-
-    fireEvent.click(screen.getByRole("button", { name: "Collapse" }));
-    expect(document.querySelector(".tl-list")).toBeNull();
+    for (const row of rows()) {
+      const id = [...row.classList].find((c) => c.startsWith("tl-lane-") && c !== "tl-lane-label")?.slice(8) as string;
+      expect(card.querySelector(`[data-slot="${id}"] .slot-label`)?.textContent, id).toBe(label(row));
+    }
   });
 
-  test("Hide commits is there with the log closed, since commit dots are always drawn", () => {
+  test("the lane's slot and the newest span of its row are the same colour", () => {
     show();
-    const commitDots = () => track().querySelectorAll(".tl-faint").length;
-    expect(document.querySelector(".tl-list")).toBeNull();
-    expect(commitDots()).toBeGreaterThan(0);
+    const card = document.querySelector("article.card") as HTMLElement;
 
-    fireEvent.click(screen.getByRole("button", { name: "Hide commits" }));
-
-    expect(screen.getByRole("button", { name: "Show commits" })).toHaveAttribute("aria-pressed", "true");
-    expect(commitDots()).toBe(0);
-    // The choice is the card's: it survives opening the log.
-    fireEvent.click(screen.getByRole("button", { name: "Expand" }));
-    expect(screen.getByRole("button", { name: "Show commits" })).toBeInTheDocument();
-    expect([...document.querySelectorAll(".tl-list tbody tr")]).toHaveLength(3);
+    for (const [id, last] of [
+      ["review", "review_is_approved"],
+      ["ci", "ci_success"],
+      ["pr", "pr_open"],
+    ] as const) {
+      const row = rows().find((r) => r.classList.contains(`tl-lane-${id}`)) as HTMLElement;
+      const spans = row.querySelectorAll(".tl-lane-phase");
+      expect(spans[spans.length - 1], id).toHaveClass(`tone-${catalog.lane_phases[last].tone}`);
+      expect(card.querySelector(`[data-slot="${id}"] .pill`), id).toHaveClass(`tone-${catalog.lane_phases[last].tone}`);
+    }
   });
 
-  test("whether the log is open is remembered per card", () => {
-    const first = show();
-    fireEvent.click(screen.getByRole("button", { name: "Expand" }));
-    expect(first.preferences.saved.logOpen).toEqual(["1:devon/a"]);
-    first.unmount();
+  test("starts at the earliest of the task's start, the PR's creation and the earliest lane item", () => {
+    const withStart = (startedAgo: number, createdAgo: number, laneAgo: number) =>
+      renderWith(
+        <App clock={() => NOW} />,
+        snapshot([
+          branch(1, "devon/a", {
+            started_at: ago(startedAgo),
+            status: pr({ detail: detail({ created: ago(createdAgo) }) }),
+          }),
+        ], undefined, {
+          extras: cardExtras(
+            branchExtras("1:devon/a", {
+              lanes: [{ lane: "slack", events: [mark(laneAgo, "slack_post", "Pat")], phases: [] }],
+            }),
+          ),
+        }),
+      );
 
-    renderWith(
-      <App clock={() => NOW} />,
-      snapshot([branch(1, "devon/a", { status: pr({ review: "approved", detail: history }) })]),
-      { logOpen: ["1:devon/a"] },
-    );
-
-    expect(document.querySelector(".tl-list")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Collapse" })).toBeInTheDocument();
-  });
-
-  test("another card's remembered log does not open this one", () => {
-    renderWith(
-      <App clock={() => NOW} />,
-      snapshot([branch(1, "devon/a", { status: pr({ review: "approved", detail: history }) })]),
-      { logOpen: ["2:devon/a", "1:devon/other"] },
-    );
-
-    expect(document.querySelector(".tl-list")).toBeNull();
-  });
-
-  test("the legend is generated from the catalog and toggles with ?", () => {
-    show();
-    expect(document.querySelector(".tl-legend")).toBeNull();
-
-    fireEvent.click(screen.getByRole("button", { name: "?" }));
-
-    const legend = within(document.querySelector(".tl-legend") as HTMLElement);
-    for (const marker of Object.values(catalog.events)) {
-      expect(legend.getAllByText(marker.label).length).toBeGreaterThan(0);
+    for (const [startedAgo, createdAgo, laneAgo, expected] of [
+      [5, 4, 3, "started 5d ago"],
+      [5, 8, 3, "started 8d ago"],
+      [5, 4, 9, "started 9d ago"],
+    ] as const) {
+      const shown = withStart(startedAgo * DAY, createdAgo * DAY, laneAgo * DAY);
+      expect(screen.getByText(expected)).toBeInTheDocument();
+      shown.unmount();
     }
-    for (const phase of Object.values(catalog.phases)) {
-      expect(legend.getAllByText(phase.label).length).toBeGreaterThan(0);
-    }
-    for (const item of catalog.not_represented) {
-      expect(legend.getAllByText(item.label).length).toBeGreaterThan(0);
-    }
-    expect(legend.getByText(/^State now \(listed in the tooltip of the track's right end/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "?" })).toHaveAttribute("aria-pressed", "true");
   });
 
   test("hovering or focusing a marker shows its tooltip, Escape hides it", () => {
     show();
-    const approval = screen.getByLabelText("approved (sam) 2d ago");
+    const approval = rows()[1]!.querySelector(".tl-k-review_approved") as HTMLElement;
+    expect(approval).toHaveAttribute("aria-label", catalog.lane_events.review_approved.label);
 
     fireEvent.mouseEnter(approval);
 
     const tip = screen.getByRole("tooltip");
     expect(tip).toHaveTextContent("approved");
-    expect(tip).toHaveTextContent("Actor");
     expect(tip).toHaveTextContent("sam");
     expect(tip).toHaveTextContent("2d ago");
     expect(approval).toHaveAttribute("aria-describedby", "tl-tip");
@@ -192,32 +222,54 @@ describe("a card's timeline", () => {
   test("a shaded span has a tooltip with its duration", () => {
     show();
 
-    const phases = [...track().querySelectorAll<HTMLElement>(".tl-phase")];
-    const approved = phases.find((p) => p.classList.contains("tl-phase-approved")) as HTMLElement;
-    expect(approved).toHaveAttribute("tabindex", "0");
-
-    fireEvent.focus(approved);
+    const span = rows()[1]!.querySelector(".tl-lane-phase-review_is_approved") as HTMLElement;
+    fireEvent.focus(span);
 
     expect(screen.getByRole("tooltip")).toHaveTextContent("Approved");
     expect(screen.getByRole("tooltip")).toHaveTextContent("Duration");
   });
 
-  test("the open log survives a live update of the card", () => {
+  test("a live update of the card redraws its rows", () => {
     const { store } = show();
-    fireEvent.click(screen.getByRole("button", { name: "Expand" }));
+    expect(rows().map(label)).toEqual(["PR", "Review", "CI"]);
 
     act(() => {
-      store.getState().statusChanged(
-        "1:devon/a",
-        pr({
-          review: "approved",
-          detail: { ...history, events: [...history.events, event("commit", HOUR, { ci: "success" })] },
-        }),
-        1,
+      store.getState().extrasChanged(
+        cardExtras(
+          branchExtras("1:devon/a", {
+            lanes: [...lanes, { lane: "slack", events: [mark(HOUR, "slack_post", "Pat")], phases: [] }],
+          }),
+        ),
       );
     });
 
-    expect(document.querySelectorAll(".tl-list tbody tr")).toHaveLength(6);
+    expect(rows().map(label)).toEqual(["PR", "Review", "CI", "Slack"]);
+  });
+
+  test("the legend is built from the catalog's lanes and toggles with ?", () => {
+    show();
+    expect(document.querySelector(".tl-legend")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "?" }));
+
+    const legend = within(document.querySelector(".tl-legend") as HTMLElement);
+    for (const spec of catalog.lanes.filter((lane) => lane.recorded)) {
+      expect(legend.getAllByText(spec.label).length, spec.id).toBeGreaterThan(0);
+      for (const kind of spec.events) {
+        expect(legend.getAllByText(catalog.lane_events[kind].label).length, kind).toBeGreaterThan(0);
+      }
+      for (const kind of spec.phases) {
+        expect(legend.getAllByText(catalog.lane_phases[kind].label).length, kind).toBeGreaterThan(0);
+      }
+    }
+    for (const item of catalog.not_represented) {
+      expect(legend.getAllByText(item.label).length).toBeGreaterThan(0);
+    }
+    // Resting states are drawn as nothing, so they are not in it.
+    for (const text of ["No review", "Not queued", "No unresolved threads"]) {
+      expect(legend.queryByText(text), text).toBeNull();
+    }
+    expect(screen.getByRole("button", { name: "?" })).toHaveAttribute("aria-pressed", "true");
   });
 
   test("a minute-old PR still lays out", () => {
@@ -225,18 +277,19 @@ describe("a card's timeline", () => {
       <App clock={() => NOW} />,
       snapshot([
         branch(1, "devon/a", {
-          status: pr({
-            detail: detail({
-              created: ago(MIN),
-              events: [event("opened", MIN)],
-              pr_age: { text: "1m", since: ago(MIN) },
-            }),
-          }),
+          status: pr({ detail: detail({ created: ago(MIN), pr_age: { text: "1m", since: ago(MIN) } }) }),
         }),
       ]),
     );
 
     expect(screen.getByText("started 1m ago")).toBeInTheDocument();
+  });
+
+  test("a PR whose history is unavailable says so instead of drawing", () => {
+    renderWith(<App clock={() => NOW} />, snapshot([branch(1, "devon/a", { status: pr() })]));
+
+    expect(screen.getByText("PR history unavailable")).toBeInTheDocument();
+    expect(document.querySelector(".tl-lane")).toBeNull();
   });
 });
 
@@ -249,14 +302,23 @@ describe("a merged PR", () => {
           status: pr({
             pr: "merged",
             merge: "none",
-            next: { label: "Done", who: "none", kind: "done" },
-            detail: detail({
-              ended: ago(2 * DAY),
-              events: [event("opened", 10 * DAY), event("merged", 2 * DAY)],
-            }),
+            next: { label: "Done", who: "none", kind: "done", would_be: null },
+            detail: detail({ created: ago(10 * DAY), ended: ago(2 * DAY) }),
           }),
         }),
-      ]),
+      ], undefined, {
+        extras: cardExtras(
+          branchExtras("1:devon/a", {
+            lanes: [
+              {
+                lane: "pr",
+                events: [mark(10 * DAY, "pr_opened"), mark(2 * DAY, "pr_merged")],
+                phases: [phase(10 * DAY, 2 * DAY, "pr_open")],
+              },
+            ],
+          }),
+        ),
+      }),
       { search: "?done=1" },
     );
 
@@ -265,53 +327,46 @@ describe("a merged PR", () => {
     const cap = track().querySelector(".tl-end-cap") as HTMLElement;
     fireEvent.mouseEnter(cap);
     expect(screen.getByRole("tooltip")).toHaveTextContent("Merged");
-    expect(screen.getByRole("tooltip")).toHaveTextContent("PR: merged");
+    expect(screen.getByRole("tooltip")).toHaveTextContent("PR: Merged");
+    // The merge is the last thing on the axis: 100% along.
+    const merged = rows()[0]!.querySelector(".tl-k-pr_merged") as HTMLElement;
+    expect(Number.parseFloat(merged.style.left)).toBeCloseTo(100);
   });
 });
 
 describe("a task that started before its PR", () => {
-  const events = [
-    event("commit", 8 * DAY, { ci: "failed", detail: "a1a1a1a Early work" }),
-    event("opened", 4 * DAY, { detail: "Add the thing" }),
-  ];
-
-  function showStarted() {
-    return renderWith(
+  test("starts the axis at the task and draws the working phase of the PR lane", () => {
+    renderWith(
       <App clock={() => NOW} />,
       snapshot([
         branch(1, "devon/a", {
           started_at: ago(10 * DAY),
-          status: pr({ detail: detail({ created: ago(4 * DAY), events }) }),
+          status: pr({ detail: detail({ created: ago(4 * DAY) }) }),
         }),
-      ]),
+      ], undefined, {
+        extras: cardExtras(
+          branchExtras("1:devon/a", {
+            lanes: [
+              {
+                lane: "pr",
+                events: [mark(10 * DAY, "pr_started"), mark(4 * DAY, "pr_opened")],
+                phases: [phase(10 * DAY, 4 * DAY, "pr_working"), phase(4 * DAY, null, "pr_open")],
+              },
+            ],
+          }),
+        ),
+      }),
     );
-  }
-
-  test("starts the track at the task and shades the working phase", () => {
-    showStarted();
 
     expect(screen.getByText("started 10d ago")).toBeInTheDocument();
-    const markers = [...track().querySelectorAll<HTMLElement>(".tl-mark")];
-    expect(markers.map((m) => m.firstChild?.textContent)).toEqual(["◇", "●", "◆"]);
-    const working = track().querySelector<HTMLElement>(".tl-phase-working");
-    expect(working).toBeTruthy();
-    expect(working?.style.left).toBe("0%");
-    expect(working?.style.width).toBe("60%");
-
-    fireEvent.focus(working as HTMLElement);
+    const working = rows()[0]!.querySelector<HTMLElement>(".tl-lane-phase-pr_working") as HTMLElement;
+    expect(working.style.left).toBe("0%");
+    expect(working.style.width).toBe("60%");
+    fireEvent.focus(working);
     expect(screen.getByRole("tooltip")).toHaveTextContent("Working (no PR yet)");
   });
 
-  test("lists the start in the log", () => {
-    showStarted();
-
-    fireEvent.click(screen.getByRole("button", { name: "Expand" }));
-
-    const rows = [...document.querySelectorAll(".tl-list tbody tr")].map((tr) => tr.children[1].textContent);
-    expect(rows).toEqual(["Task started", "commit (CI failed)", "opened"]);
-  });
-
-  test("a branch with no PR yet still gets a track", () => {
+  test("a branch with no PR yet still gets an axis", () => {
     renderWith(
       <App clock={() => NOW} />,
       snapshot([branch(1, "devon/a", { started_at: ago(3 * DAY), status: noPr() })]),
@@ -319,7 +374,6 @@ describe("a task that started before its PR", () => {
 
     expect(screen.getByText("started 3d ago")).toBeInTheDocument();
     expect(screen.queryByText(/no history to draw/)).toBeNull();
-    expect(track().querySelector(".tl-phase-working")).toBeTruthy();
     expect(screen.getByText("now")).toBeInTheDocument();
   });
 });
@@ -338,7 +392,7 @@ describe("the weekday lines and weekend bands", () => {
     Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => px });
 
   function showDays(days: number) {
-    const long = detail({ created: ago(days * DAY), events: [event("opened", days * DAY)] });
+    const long = detail({ created: ago(days * DAY) });
     return renderWith(
       <App clock={() => NOW} />,
       snapshot([branch(1, "devon/a", { status: pr({ detail: long }) })]),
@@ -410,41 +464,49 @@ describe("the weekday lines and weekend bands", () => {
 });
 
 describe("a card's lanes", () => {
-  test("draw under the track, one row per source with history, and are in the legend", () => {
-    const extras: CardExtras = {
-      branches: [
-        {
-          id: "1:devon/a",
-          lanes: [
-            {
-              lane: "agent",
-              events: [],
-              phases: [
-                {
-                  start: new Date(NOW - 3 * DAY).toISOString(),
-                  end: new Date(NOW - 3 * DAY + HOUR).toISOString(),
-                  kind: "agent_succeeded",
-                  detail: "fix ci",
-                },
-              ],
-            },
-          ],
-          agent: { has_action: false, fetch_failure: null, trigger: null, reason: null, can_override: false, starting: false, start_error: null, latest_run: null, runs: 0, recent_runs: [], validation: { can_validate: false, validated: false, result: null, opening_pr: false, notice: null } },
-          spend: { interactive_usd: 0, interactive_unpriced_calls: 0, autonomous_usd: 0, autonomous_runs: 0 },
-        },
-      ],
-      agents_decided_at: null,
-      spend_read_at: null,
-    };
+  test("draw under the axis, one row per source with history, and are in the legend", () => {
     renderWith(
       <App clock={() => NOW} />,
-      snapshot([branch(1, "devon/a", { status: pr({ review: "approved", detail: history }) })], undefined, { extras }),
+      snapshot([branch(1, "devon/a", { status: approved() })], undefined, {
+        extras: cardExtras(
+          branchExtras("1:devon/a", {
+            lanes: [
+              ...lanes,
+              {
+                lane: "agent",
+                events: [],
+                phases: [phase(3 * DAY, 3 * DAY - HOUR, "agent_succeeded", "fix ci")],
+              },
+            ],
+          }),
+        ),
+      }),
     );
 
-    const rows = document.querySelectorAll(".tl-lane");
-    expect([...rows].map((r) => r.querySelector(".tl-lane-label")?.textContent)).toEqual(["Agent runs"]);
-    expect(rows[0]!.querySelectorAll(".tl-lane-phase")).toHaveLength(1);
+    expect(rows().map(label)).toEqual(["PR", "Review", "CI", "Agent runs"]);
+    expect(rows()[3]!.querySelectorAll(".tl-lane-phase")).toHaveLength(1);
     fireEvent.click(screen.getByTitle("What do the glyphs, colours and spans mean?"));
-    expect(screen.getByText("Lane: Agent runs")).toBeInTheDocument();
+    expect(within(document.querySelector(".tl-legend") as HTMLElement).getByText("Agent runs")).toBeInTheDocument();
+  });
+
+  test("a lane whose older history was cut off says so in its label", () => {
+    renderWith(
+      <App clock={() => NOW} />,
+      snapshot([branch(1, "devon/a", { started_at: ago(3 * DAY), status: pr({ detail: detail({ created: ago(3 * DAY) }) }) })], undefined, {
+        extras: cardExtras(
+          branchExtras("1:devon/a", {
+            lanes: [
+              {
+                lane: "jira",
+                events: [mark(2 * DAY, "jira_history_truncated", "capped")],
+                phases: [phase(2 * DAY, null, "jira_status", "In Review")],
+              },
+            ],
+          }),
+        ),
+      }),
+    );
+
+    expect(rows().map(label)).toEqual(["Jira status"]);
   });
 });

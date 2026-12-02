@@ -240,8 +240,8 @@ export function AggregatePanels({
 }) {
   const catalog = useApp((s) => s.catalog);
   const { samples, coverage } = data;
-  const opened = catalog?.events.opened;
-  const merged = catalog?.events.merged;
+  const opened = catalog?.lane_events.pr_opened;
+  const merged = catalog?.lane_events.pr_merged;
   const now = Date.parse(data.window_end);
   const weeks = data.weeks;
   const start = windowStart(now, weeks, timeZone);

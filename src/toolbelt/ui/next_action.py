@@ -121,7 +121,7 @@ type Who = Literal["you", "agent", "auto", "others", "ci", "none"]
 
 
 # The rule identifiers a ``NextAction.kind`` can take (see the table above).
-# ``pr_states`` must give each one a timeline representation; a test checks
+# ``timeline_lanes`` must give each one a timeline representation; a test checks
 # that these are exactly the kinds ``next_action`` can return.
 OPEN_PR = "open_pr"
 PERSONAL_REVIEW = "personal_review"

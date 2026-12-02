@@ -1,10 +1,13 @@
-"""Records when a branch's conflict, CI and open-comments status change, as
-the status refresher observes them (``status_transitions`` table).
+"""Records when a branch's observed lanes change (``status_transitions``
+table): the value each ``ObservedLane`` reads from a lookup (``timeline_lanes``:
+merge conflicts, open review threads and the CI rollup), as the status
+refresher sees it.
 
-GitHub has no event for a PR becoming conflicting, for review threads opening
-or resolving, or for a CI rollup moving between running, failing and passing,
-so the card timeline can only draw those spans from what ``tt ui`` itself saw. A value is recorded when it differs from
-the last one recorded for the branch; the first lookup of a branch records its
+GitHub has no event for a PR becoming conflicting or for review threads
+opening or resolving, so those lanes can only draw what ``tt ui`` itself saw
+(the CI lane is drawn from GitHub's per-commit history wherever it is known and
+from this record only elsewhere). A value is recorded when it differs from the
+last one recorded for the branch; the first lookup of a branch records its
 baseline at that moment.
 """
 
@@ -12,26 +15,9 @@ from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
-from toolbelt.git.stack.status import BranchStatus, PrState
+from toolbelt.git.stack.status import BranchStatus
 from toolbelt.git.stack.store import StackStore, default_db_path
-
-#: The dimensions recorded, with their value read from a lookup. ``conflict``
-#: is only meaningful for an open PR (``none`` otherwise), like the card's Merge.
-CONFLICT = "conflict"
-CI = "ci"
-COMMENTS = "comments"
-
-
-def observed(status: BranchStatus) -> dict[str, str]:
-    """The recorded dimensions' values for a lookup."""
-    if status.pr in (PrState.OPEN, PrState.DRAFT):
-        conflict = "conflicts" if status.has_conflicts else "clean"
-    else:
-        conflict = "none"
-    comments = (
-        "open" if status.pr is not PrState.NONE and status.open_comments else "none"
-    )
-    return {CONFLICT: conflict, CI: status.ci.value, COMMENTS: comments}
+from toolbelt.ui.timeline_lanes import observed_values
 
 
 class StatusTransitionRecorder:
@@ -48,7 +34,7 @@ class StatusTransitionRecorder:
         store = StackStore(self._db_path())
         try:
             changed = False
-            for dimension, value in observed(status).items():
+            for dimension, value in observed_values(status).items():
                 changed |= store.record_status_transition(
                     repo_id, branch, dimension, value, at
                 )

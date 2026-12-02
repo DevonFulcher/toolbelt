@@ -53,7 +53,7 @@ _TIMELINE_ITEMS = 100
 _TIMELINE_TYPES = (
     "READY_FOR_REVIEW_EVENT, CONVERT_TO_DRAFT_EVENT, REVIEW_REQUESTED_EVENT, "
     "REVIEW_REQUEST_REMOVED_EVENT, PULL_REQUEST_REVIEW, PULL_REQUEST_COMMIT, "
-    "HEAD_REF_FORCE_PUSHED_EVENT, MERGED_EVENT, CLOSED_EVENT, REOPENED_EVENT, "
+    "MERGED_EVENT, CLOSED_EVENT, REOPENED_EVENT, "
     "BASE_REF_CHANGED_EVENT"
 )
 
@@ -98,11 +98,6 @@ query($owner: String!, $repo: String!, $branch: String!) {{
               statusCheckRollup {{ state }}
               checkSuites(first: 10) {{ nodes {{ status updatedAt }} }}
             }} }}
-            ... on HeadRefForcePushedEvent {{
-              createdAt actor {{ login }}
-              beforeCommit {{ oid statusCheckRollup {{ state }} }}
-              afterCommit {{ oid }}
-            }}
             ... on MergedEvent {{ createdAt actor {{ login }} }}
             ... on ClosedEvent {{ createdAt actor {{ login }} }}
             ... on ReopenedEvent {{ createdAt actor {{ login }} }}
@@ -295,17 +290,6 @@ def _item(node: dict) -> TimelineItem | None:
             oid=commit["oid"],
             ci=_rollup_state(commit),
             ci_done=checks_completed_at(commit),
-        )
-    if kind == "HeadRefForcePushedEvent":
-        before = node.get("beforeCommit") or {}
-        after = node.get("afterCommit") or {}
-        return TimelineItem(
-            _parse_time(node["createdAt"]),
-            pr_activity.FORCE_PUSH,
-            _login(node["actor"]),
-            f"force-pushed {before.get('oid', '')[:7]} to {after.get('oid', '')[:7]}",
-            oid=before.get("oid", ""),
-            ci=_rollup_state(before),
         )
     if kind == "MergedEvent":
         return TimelineItem(

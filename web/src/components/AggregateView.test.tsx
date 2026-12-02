@@ -221,9 +221,9 @@ describe("the aggregate view", () => {
     );
     show();
 
-    const git = await screen.findByRole("region", { name: "Lane: Git" });
+    const git = await screen.findByRole("region", { name: "Lane: Merge" });
     expect(within(git).getByText("Conflicting")).toBeInTheDocument();
-    expect(within(git).getByText("No git activity")).toBeInTheDocument();
+    expect(within(git).getByText("No merge activity")).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Lane: Slack" })).toBeInTheDocument();
     expect(screen.getByText("1 × posted in Slack in this window.")).toBeInTheDocument();
     // A lane with nothing recorded is not drawn.

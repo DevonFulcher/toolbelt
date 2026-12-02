@@ -534,16 +534,6 @@ def test_facts_carry_the_pr_and_its_timeline_in_time_order():
                     "state": "PENDING",
                     "author": {"login": "lee"},
                 },
-                {
-                    "__typename": "HeadRefForcePushedEvent",
-                    "createdAt": "2026-10-01T10:00:00Z",
-                    "actor": {"login": "devon"},
-                    "beforeCommit": {
-                        "oid": "dead0000",
-                        "statusCheckRollup": {"state": "FAILURE"},
-                    },
-                    "afterCommit": {"oid": "beef1111"},
-                },
             ]
         },
         recent={
@@ -569,14 +559,12 @@ def test_facts_carry_the_pr_and_its_timeline_in_time_order():
     assert facts.merged_at == datetime(2026, 10, 3, 12, 0, tzinfo=UTC)
     assert [(i.kind, i.actor) for i in facts.items] == [
         (pa.COMMIT, "devon"),
-        (pa.FORCE_PUSH, "devon"),
         (pa.REVIEW, "sam"),
         (pa.MERGED, "devon"),
     ]
-    commit, push, review, _ = facts.items
+    commit, review, _ = facts.items
     assert commit.detail == "a1a1a1a Add it"
     assert (commit.oid, commit.ci) == ("a1a1a1a2b2", "FAILURE")
-    assert (push.oid, push.ci) == ("dead0000", "FAILURE")
     assert review.detail == "approved"
     assert facts.commit_rollups == (("c3c3c3c", "SUCCESS"), ("d4d4d4d", None))
 
@@ -705,7 +693,6 @@ def test_the_query_asks_for_everything_the_derivations_need():
         "ReviewRequestRemovedEvent",
         "PullRequestReview",
         "PullRequestCommit",
-        "HeadRefForcePushedEvent",
         "MergedEvent",
         "ClosedEvent",
         "ReopenedEvent",

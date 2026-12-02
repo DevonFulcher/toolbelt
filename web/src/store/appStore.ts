@@ -39,7 +39,6 @@ export type StaticBranch = Omit<Branch, "status" | "task_live" | "claim" | "slac
 
 /** Per-card timeline UI state, kept across live updates. */
 export interface CardUi {
-  hideCommits?: boolean;
   legend?: boolean;
 }
 
@@ -49,9 +48,6 @@ export interface Preferences {
   saveCompact(value: "" | "1"): void;
   loadCollapsed(): string[];
   saveCollapsed(keys: string[]): void;
-  /** The ids of the cards whose chronological log is open. */
-  loadLogOpen(): string[];
-  saveLogOpen(ids: string[]): void;
   /** The ids of the stacked cards whose descendants are collapsed. */
   loadFolded(): string[];
   saveFolded(ids: string[]): void;
@@ -115,8 +111,6 @@ export interface AppState {
   cardUi: Record<string, CardUi>;
   /** Keys of the collapsed card sections. */
   collapsed: string[];
-  /** Ids of the cards whose chronological log is open (remembered). */
-  logOpen: string[];
   /** Stacked view: cards whose descendants are hidden. */
   folded: string[];
 
@@ -154,7 +148,6 @@ export interface AppState {
    */
   focusRoot(root: string, view?: View): void;
   patchCardUi(id: string, patch: CardUi): void;
-  toggleLog(id: string): void;
   toggleFold(id: string): void;
   toggleSection(key: string): void;
   expandSection(key: string): void;
@@ -202,8 +195,6 @@ export const noPreferences: Preferences = {
   saveCompact: () => {},
   loadCollapsed: () => [],
   saveCollapsed: () => {},
-  loadLogOpen: () => [],
-  saveLogOpen: () => {},
   loadFolded: () => [],
   saveFolded: () => {},
 };
@@ -252,7 +243,6 @@ export function createAppStore(init: StoreInit = {}): AppStore {
     view: init.view ?? DEFAULT_STATE,
     cardUi: {},
     collapsed: preferences.loadCollapsed(),
-    logOpen: preferences.loadLogOpen(),
     folded: preferences.loadFolded(),
 
     applySnapshot(snapshot, now = clock()) {
@@ -461,12 +451,6 @@ export function createAppStore(init: StoreInit = {}): AppStore {
       set((state) => ({ cardUi: { ...state.cardUi, [id]: { ...state.cardUi[id], ...patch } } }));
     },
 
-    toggleLog(id) {
-      const open = get().logOpen;
-      const next = open.includes(id) ? open.filter((k) => k !== id) : [...open, id];
-      preferences.saveLogOpen(next);
-      set({ logOpen: next });
-    },
     toggleFold(id) {
       const folded = get().folded;
       const next = folded.includes(id) ? folded.filter((key) => key !== id) : [...folded, id];

@@ -59,7 +59,7 @@ describe("laneRows", () => {
     expect(rows[2]!.events.map((e) => e.kind)).toEqual(["slack_post"]);
   });
 
-  test("labels Jira history clipped before the track starts", () => {
+  test("marks Jira history clipped before the track starts", () => {
     const [jira] = laneRows(
       [
         {
@@ -78,7 +78,8 @@ describe("laneRows", () => {
       NOW,
     );
 
-    expect(jira?.label).toBe("Jira status · older history clipped");
+    expect(jira?.label).toBe("Jira status");
+    expect(jira?.clipped).toBe(true);
     expect(jira?.events).toEqual([]);
     expect(jira?.phases[0]?.tip).toMatchObject({
       type: "phase",
@@ -95,13 +96,23 @@ describe("laneRows", () => {
 });
 
 describe("laneLegend", () => {
-  test("lists every kind of the catalog under exactly one lane", () => {
+  test("lists every marker and drawn span of the catalog under exactly one lane with a row", () => {
     const legend = laneLegend(catalog);
+    const drawn = catalog.lanes.filter((l) => l.recorded);
+    expect(legend.map((l) => l.lane)).toEqual(drawn.map((l) => l.id));
     expect(legend.flatMap((l) => l.events.map((e) => e.kind)).sort()).toEqual(
-      Object.keys(catalog.lane_events).sort(),
+      drawn.flatMap((l) => l.events).sort(),
     );
     expect(legend.flatMap((l) => l.phases.map((p) => p.kind)).sort()).toEqual(
-      Object.keys(catalog.lane_phases).sort(),
+      drawn.flatMap((l) => l.phases).sort(),
     );
+  });
+
+  test("leaves out the resting states and the lanes with no row", () => {
+    const kinds = laneLegend(catalog).flatMap((l) => l.phases.map((p) => p.kind));
+    for (const spec of catalog.lanes) {
+      for (const resting of spec.resting) expect(kinds).not.toContain(resting);
+    }
+    expect(laneLegend(catalog).map((l) => l.lane)).not.toContain("siblings");
   });
 });

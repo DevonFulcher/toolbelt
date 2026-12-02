@@ -78,7 +78,7 @@ MAX_PAGES = 8
 _TIMELINE_TYPES = (
     "READY_FOR_REVIEW_EVENT, CONVERT_TO_DRAFT_EVENT, REVIEW_REQUESTED_EVENT, "
     "REVIEW_REQUEST_REMOVED_EVENT, PULL_REQUEST_REVIEW, PULL_REQUEST_COMMIT, "
-    "HEAD_REF_FORCE_PUSHED_EVENT, MERGED_EVENT, CLOSED_EVENT, REOPENED_EVENT, "
+    "MERGED_EVENT, CLOSED_EVENT, REOPENED_EVENT, "
     "BASE_REF_CHANGED_EVENT"
 )
 _REVIEWER = (
@@ -112,11 +112,6 @@ query($search: String!, $after: String, $first: Int!) {{
               statusCheckRollup {{ state }}
               checkSuites(first: 10) {{ nodes {{ status updatedAt }} }}
             }} }}
-            ... on HeadRefForcePushedEvent {{
-              createdAt actor {{ login }}
-              beforeCommit {{ oid statusCheckRollup {{ state }} }}
-              afterCommit {{ oid }}
-            }}
             ... on MergedEvent {{ createdAt actor {{ login }} }}
             ... on ClosedEvent {{ createdAt actor {{ login }} }}
             ... on ReopenedEvent {{ createdAt actor {{ login }} }}

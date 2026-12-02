@@ -70,7 +70,6 @@ export function renderWith(
     search?: string;
     storedCompact?: string | null;
     collapsed?: string[];
-    logOpen?: string[];
     folded?: string[];
   } = {},
 ): Rendered & ReturnType<typeof render> {
@@ -84,10 +83,6 @@ export function renderWith(
     loadCollapsed: () => options.collapsed ?? [],
     saveCollapsed: (keys: string[]) => {
       saved.collapsed = keys;
-    },
-    loadLogOpen: () => options.logOpen ?? [],
-    saveLogOpen: (ids: string[]) => {
-      saved.logOpen = ids;
     },
     loadFolded: () => options.folded ?? [],
     saveFolded: (ids: string[]) => {

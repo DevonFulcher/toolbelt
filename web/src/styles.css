@@ -209,7 +209,11 @@ a.pill:hover { text-decoration: none; background: color-mix(in srgb, currentColo
 /* The table-row indentation of `.branch` has no meaning inside a card. */
 .s-branch .branch { margin-left: 0; overflow-wrap: anywhere; }
 .s-title .slot-value { color: var(--fg); }
-.s-comments .slot-value { white-space: normal; overflow: visible; }
+/* Lane slots that carry their lane's controls: they wrap instead of cutting them off. */
+.s-pr .slot-value, .s-review .slot-value, .s-comments .slot-value, .s-slack .slot-value,
+.s-merge_queue .slot-value, .s-decision .slot-value, .s-personal_review .slot-value,
+.s-claim .slot-value, .s-siblings .slot-value, .s-agent .slot-value { white-space: normal; overflow: visible; }
+.s-slack, .s-merge_queue, .s-claim, .s-siblings { grid-column: 1 / -1; }
 .review-submissions { margin-top: 4px; color: var(--muted); font-size: 10px; }
 .review-submissions summary { cursor: pointer; }
 .review-submission { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 4px; }
@@ -234,18 +238,17 @@ a.pill:hover { text-decoration: none; background: color-mix(in srgb, currentColo
 .tl { display: grid; gap: 4px; }
 .tl-body { display: flex; gap: 6px 16px; align-items: flex-start; flex-wrap: wrap; }
 .tl-left { flex: 1 1 24rem; min-width: 0; display: grid; gap: 2px; }
-/* The pill the legend draws a current state as. */
-.tl-chip { display: inline-flex; gap: 4px; align-items: baseline; padding: 0 7px; font-size: 11px;
-           border: 1px solid var(--tone, var(--gray)); border-radius: 10px; white-space: nowrap;
-           color: var(--tone, var(--gray)); background: var(--card); }
-.tl-chip-label { color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: .04em; }
 .tl-ends { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 2px 8px;
            font-size: 11px; color: var(--muted); }
 .tl-ends button, .tl-buttons button { font-size: 11px; padding: 0 6px; border-radius: 4px; }
 .tl-buttons { display: inline-flex; flex-wrap: wrap; gap: 4px 6px; }
 .tl-legend-toggle[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: #fff; }
-.tl-track { position: relative; height: var(--tl-height, 34px); margin: 0 6px;
-            container-type: inline-size; }
+/* Every row (the axis and each lane) is a label column and a track, so the
+   labels line up and the tracks share one time axis. */
+.tl-lane { display: grid; grid-template-columns: var(--tl-label, 7.5rem) minmax(0, 1fr); gap: 0 6px;
+           align-items: stretch; margin-top: 2px; height: 14px; }
+.tl-axis-row { height: 32px; margin-top: 0; }
+.tl-track { position: relative; margin: 0 6px 0 0; }
 /* Weekday lines and weekend bands: decoration behind everything, never hit. */
 .tl-daygrid { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 .tl-weekend { position: absolute; top: 0; bottom: 0;
@@ -266,61 +269,22 @@ a.pill:hover { text-decoration: none; background: color-mix(in srgb, currentColo
            background: var(--line); }
 .tl-tick { position: absolute; top: 20px; font-size: 10px; color: var(--muted);
            transform: translateX(-50%); }
-.tl-phase { position: absolute; top: 8px; height: 12px; border-radius: 3px; opacity: .35;
-            background: var(--tone, var(--gray)); }
-.tl-phase:hover, .tl-phase:focus-visible { opacity: .6; outline: none; }
-.tl-phase-ci_failing, .tl-phase-ci_running { top: 22px; height: 5px; }
-.tl-phase-ci_failing::before, .tl-phase-ci_running::before {
-  content: ""; position: absolute; top: -4px; bottom: -4px; left: 0; right: 0; }
 .tl-mark { position: absolute; top: 14px; transform: translate(-50%, -50%); font-size: 12px;
            line-height: 1; white-space: nowrap; color: var(--tone, var(--gray)); }
 .tl-mark:hover, .tl-mark:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px;
                                          border-radius: 4px; }
-.tl-lane { position: relative; margin: 2px 6px 0; height: 14px; }
-.tl-lane-label { position: absolute; left: 2px; top: 1px; z-index: 1; pointer-events: none;
-                 font-size: 9px; line-height: 12px; color: var(--muted); }
-.tl-lane-track { position: absolute; inset: 0; border-top: 1px dotted var(--line); }
+.tl-lane-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0;
+                 font-size: 10px; line-height: 14px; color: var(--muted); }
+.tl-lane-track { position: relative; margin-right: 6px; border-top: 1px dotted var(--line); }
 .tl-lane-phase { position: absolute; top: 3px; height: 9px; border-radius: 3px; opacity: .55;
                  background: var(--tone, var(--gray)); }
 .tl-lane-phase:hover, .tl-lane-phase:focus-visible { opacity: .85; outline: none; }
 .tl-lane-mark { top: 8px; }
-.tl-faint { opacity: .55; font-size: 10px; }
-.tl-k-commits { border: 1px solid var(--gray); border-radius: 8px; padding: 1px 4px; background: var(--card); }
 .tl-now, .tl-end-cap { position: absolute; right: -1px; top: 2px; bottom: 2px; width: 8px;
                        border-right: 2px solid var(--accent); box-sizing: border-box; }
 .tl-end-cap { border-right-color: var(--line); }
-.tl-track .tl-mark { z-index: 1; }
 .tl-now:hover, .tl-now:focus-visible, .tl-end-cap:hover, .tl-end-cap:focus-visible {
   outline: none; border-right-color: var(--fg); }
-/* A label never outgrows the track: --x is the marker's fraction across it, so
-   the room on the label's side is (1 - x) or x of the track width (cqw), less
-   the marker and a margin. Longer text is cut with an ellipsis; the marker's
-   tooltip carries the full text. */
-.tl-label { position: absolute; left: 100%; top: 50%; transform: translateY(-50%);
-            margin-left: 4px; font-size: 11px; color: var(--fg); pointer-events: none;
-            white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-            max-width: max(2rem, calc((1 - var(--x, 0)) * 100cqw - 14px)); }
-.tl-label.tl-flip { left: auto; right: 100%; margin-left: 0; margin-right: 4px;
-                    max-width: max(2rem, calc(var(--x, 1) * 100cqw - 14px)); }
-
-/* The chronological log table: sticky headers, Detail takes the rest. */
-.tl-list-wrap { max-height: 14rem; overflow: auto; margin-top: 6px; border-top: 1px solid var(--line);
-                white-space: normal; }
-.tl-list { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed;
-           font-size: 12px; }
-.tl-list th { position: sticky; top: 0; z-index: 1; background: var(--card); text-align: left;
-              font-size: 10px; text-transform: uppercase; letter-spacing: .04em; font-weight: 600;
-              color: var(--muted); padding: 3px 12px 3px 0; border-bottom: 1px solid var(--line); }
-.tl-list td { padding: 1px 12px 1px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tl-h-time, .tl-when { width: 7.5rem; }
-.tl-h-event, .tl-what { width: 11rem; }
-.tl-h-actor, .tl-who { width: 8rem; }
-.tl-h-ci, .tl-ci { width: 5rem; }
-.tl-when, .tl-who { color: var(--muted); }
-.tl-when time { cursor: help; }
-.tl-i-commit_failed .tl-what, .tl-ci-failed { color: var(--red); }
-.tl-ci-success { color: var(--green); }
-
 /* Legend */
 .tl-legend { display: grid; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); gap: 8px 20px;
              margin-top: 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px;
@@ -328,13 +292,11 @@ a.pill:hover { text-decoration: none; background: color-mix(in srgb, currentColo
              background: color-mix(in srgb, var(--line) 12%, transparent); }
 .tl-legend h4 { margin: 0 0 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em;
                 color: var(--muted); }
-.tl-legend-chips .tl-legend-row { grid-template-columns: 11rem 0 minmax(0, 1fr); }
 .tl-legend-row { display: grid; grid-template-columns: 2.5rem 8rem minmax(0, 1fr); gap: 0 8px;
                  align-items: baseline; padding: 1px 0; }
 .tl-sample { color: var(--tone, var(--muted)); }
 .tl-swatch { display: inline-block; height: .7rem; width: 2.5rem; border-radius: 3px;
              background: var(--tone, var(--gray)); opacity: .5; }
-.tl-legend .tl-chip { justify-self: start; }
 
 /* Hover / focus tooltip (one element on the body) */
 .tl-tip { position: fixed; z-index: 100; max-width: 26rem; padding: 6px 9px; font-size: 12px;

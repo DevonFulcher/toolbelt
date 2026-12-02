@@ -30,19 +30,33 @@ export type ValidateResult = "pass" | "fail";
 export type AgentRunState =
   "running" | "succeeded" | "failed" | "timed_out" | "cap_reached" | "stopped" | "abandoned" | "deciding";
 export type LaneEventKind =
+  | "pr_started"
+  | "pr_opened"
+  | "pr_ready_for_review"
+  | "pr_converted_to_draft"
+  | "pr_merged"
+  | "pr_closed"
+  | "pr_reopened"
+  | "review_requested"
+  | "review_request_removed"
+  | "review_approved"
+  | "review_changes"
+  | "review_commented"
   | "slack_post"
   | "slack_bump"
   | "slack_reassign"
   | "decision_answered"
-  | "review_approved"
-  | "review_changes_requested"
+  | "file_approved"
+  | "file_changes_requested"
   | "task_in_review"
   | "jira_history_truncated";
 export type LaneId =
   | "next"
-  | "git"
+  | "pr"
   | "review"
   | "ci"
+  | "git"
+  | "comments"
   | "agent"
   | "claim"
   | "slack"
@@ -50,7 +64,8 @@ export type LaneId =
   | "decision"
   | "personal_review"
   | "task"
-  | "jira";
+  | "jira"
+  | "siblings";
 export type LanePhaseKind =
   | "next_open_pr"
   | "next_personal_review"
@@ -71,11 +86,26 @@ export type LanePhaseKind =
   | "next_claimed"
   | "next_autonomous"
   | "next_deciding"
+  | "next_done"
+  | "next_acknowledge"
+  | "pr_working"
+  | "pr_draft"
+  | "pr_open"
+  | "pr_merged"
+  | "pr_closed"
+  | "review_waiting"
+  | "review_is_approved"
+  | "review_is_changes_requested"
+  | "review_none"
+  | "ci_running"
+  | "ci_failed"
+  | "ci_success"
+  | "ci_none"
   | "git_conflicting"
+  | "git_clean"
+  | "git_none"
   | "comments_open"
-  | "ci_seen_running"
-  | "ci_seen_failed"
-  | "ci_seen_success"
+  | "comments_none"
   | "agent_running"
   | "agent_deciding"
   | "agent_succeeded"
@@ -84,17 +114,28 @@ export type LanePhaseKind =
   | "agent_cap_reached"
   | "agent_stopped"
   | "agent_abandoned"
+  | "agent_none"
   | "claim_agent_worktree"
   | "claim_agent_ref"
   | "claim_human_worktree"
   | "claim_human_ref"
   | "claim_autonomous_worktree"
   | "claim_autonomous_ref"
+  | "claim_none"
   | "slack_posted"
+  | "slack_not_posted"
+  | "slack_skipped"
   | "merge_queued"
+  | "merge_idle"
   | "decision_pending"
+  | "decision_none"
   | "personal_review_waiting"
-  | "jira_status";
+  | "personal_review_none"
+  | "jira_status"
+  | "siblings_clean"
+  | "siblings_conflict"
+  | "siblings_inherited"
+  | "siblings_unknown";
 export type WaitingOnKey = "you" | "agent" | "auto" | "ci" | "others";
 export type DecisionStatus = "pending" | "answered";
 export type ServerEvent =
@@ -115,19 +156,6 @@ export type SiblingConflictState = "conflict" | "inherited" | "unknown";
 export type SlackPostKind = "post" | "bump" | "reassign";
 export type LiveStatus = LoadingStatus | FailedStatus | LoadedStatus;
 export type CiState = "none" | "running" | "failed" | "success";
-export type CiResult = "" | "failed" | "success" | "pending";
-export type ActivityKind =
-  | "opened"
-  | "ready_for_review"
-  | "converted_to_draft"
-  | "review_requested"
-  | "review_request_removed"
-  | "review"
-  | "commit"
-  | "force_push"
-  | "merged"
-  | "closed"
-  | "reopened";
 export type MergeValue = "conflicts" | "clean" | "none";
 export type NextKind =
   | "open_pr"
@@ -152,10 +180,8 @@ export type NextKind =
   | "autonomous"
   | "deciding";
 export type Who = "you" | "agent" | "auto" | "others" | "ci" | "none";
-export type Chip = PrChip | CiChip | ReviewChip | CommentsChip | MergeChip | NextChip;
 export type PrState = "none" | "draft" | "open" | "merged" | "closed";
 export type ReviewState = "none" | "requested" | "approved" | "reviewed";
-export type CommentsValue = "none" | "open";
 export type TaskLive = TaskLoading | TaskDetails | TaskUnavailable;
 export type HolderKind = "agent" | "human" | "autonomous";
 export type HolderState = "working" | "idle" | "blocked";
@@ -164,39 +190,6 @@ export type ProposalTag = "not_relevant" | "too_big" | "already_done" | "wrong_r
 export type ProposalStatus = "pending" | "approved" | "rejected";
 export type FileApprovalState = "approved" | "changes_requested";
 export type Tone = "green" | "red" | "amber" | "gray" | "purple" | "accent";
-export type CatalogDimension =
-  "pr" | "ci" | "review" | "comments" | "merge" | "task" | "draft" | "reviewers" | "blocked" | "next";
-export type CatalogState =
-  | PrCatalogState
-  | CiCatalogState
-  | ReviewCatalogState
-  | CommentsCatalogState
-  | MergeCatalogState
-  | TaskCatalogState
-  | DraftCatalogState
-  | ReviewersCatalogState
-  | BlockedCatalogState
-  | NextCatalogState;
-export type Rep = EventRep | PhaseRep | NowRep;
-export type EventKind =
-  | "started"
-  | "opened"
-  | "commit"
-  | "commits"
-  | "commit_failed"
-  | "force_push"
-  | "review_requested"
-  | "review_request_removed"
-  | "ready_for_review"
-  | "converted_to_draft"
-  | "review_approved"
-  | "review_changes"
-  | "review_commented"
-  | "merged"
-  | "closed"
-  | "reopened";
-export type PhaseKind = "working" | "draft" | "waiting" | "ci_running" | "ci_failing" | "approved";
-export type ChipDimension = "pr" | "ci" | "review" | "comments" | "merge" | "next";
 export type FilterKey = "next" | "pr" | "ci" | "review" | "comments" | "merge";
 
 /**
@@ -829,10 +822,10 @@ export interface LoadedStatus {
   ci: CiState;
   conflict: ConflictInfo | null;
   detail: PrDetail | null;
+  lane_states: LaneState[];
   load: "loaded";
   merge: MergeValue;
   next: NextActionInfo;
-  now: Chip[];
   open_comment_url: string | null;
   open_comments: number;
   open_comments_bot: number;
@@ -861,7 +854,6 @@ export interface PrDetail {
   deletions: number;
   draft_age: Age | null;
   ended: string | null;
-  events: TimelineEvent[];
   is_draft: boolean;
   pr_age: Age;
   review_request_age: Age | null;
@@ -876,23 +868,19 @@ export interface Age {
   since: string | null;
   text: string;
 }
-/**
- * One event of a PR's history, in time order. ``ci`` is, for a commit
- * (or the commit a force push replaced), its CI result (``""``: none).
- */
-export interface TimelineEvent {
-  actor: string;
-  ci: CiResult;
-  ci_done: string | null;
-  detail: string;
-  kind: ActivityKind;
-  subject: string;
-  t: string;
-}
 export interface ReviewSubmission {
   author: string;
   body: string;
   submitted_at: string;
+}
+/**
+ * A lane's latest phase for a branch (``timeline_lanes.LaneState``).
+ */
+export interface LaneState {
+  detail: string;
+  kind: LanePhaseKind;
+  label: string;
+  lane: LaneId;
 }
 export interface NextActionInfo {
   kind: NextKind;
@@ -907,34 +895,6 @@ export interface WouldBeAction {
   kind: NextKind;
   label: string;
   who: Who;
-}
-export interface PrChip {
-  dimension: "pr";
-  value: PrState;
-}
-export interface CiChip {
-  dimension: "ci";
-  value: CiState;
-}
-export interface ReviewChip {
-  dimension: "review";
-  value: ReviewState;
-}
-export interface CommentsChip {
-  dimension: "comments";
-  n: number;
-  value: CommentsValue;
-}
-export interface MergeChip {
-  dimension: "merge";
-  value: MergeValue;
-}
-export interface NextChip {
-  dimension: "next";
-  text: string;
-  value: NextKind;
-  who: Who;
-  would_be?: string | null;
 }
 /**
  * One comment a merged PR received, shown on its Acknowledge card.
@@ -1084,6 +1044,7 @@ export interface BranchExtras {
   agent: CardAgent;
   estimate?: CardEstimate | null;
   id: string;
+  lane_states: LaneState[];
   lanes: TimelineLane[];
   remove?: RemoveInfo | null;
   set_parent?: SetParentInfo | null;
@@ -1142,8 +1103,8 @@ export interface CardEstimate {
   stage: string;
 }
 /**
- * One lane of a card's timeline, under the PR track (see
- * ``timeline_lanes.py``): what that source recorded for the branch.
+ * One lane of a card's timeline (see ``timeline_lanes.py``): what that
+ * source recorded, or GitHub's timeline of the PR gave, for the branch.
  */
 export interface TimelineLane {
   events: LaneEvent[];
@@ -1686,44 +1647,32 @@ export interface ChildRef {
   name: string;
 }
 export interface Catalog {
-  chips: ChipGroups;
-  events: EventMarkers;
   lane_events: LaneEventMarkers;
   lane_phases: LanePhaseSpans;
   lanes: LaneSpec[];
   not_represented: NotRepresented[];
-  phases: PhaseSpans;
-  slots: SlotDimensions;
-  states: CatalogState[];
 }
-/**
- * The label of each "now" chip group.
- */
-export interface ChipGroups {
-  ci: string;
-  comments: string;
-  merge: string;
-  next: string;
-  pr: string;
-  review: string;
-}
-export interface EventMarkers {
-  closed: Marker;
-  commit: Marker;
-  commit_failed: Marker;
-  commits: Marker;
-  converted_to_draft: Marker;
-  force_push: Marker;
-  merged: Marker;
-  opened: Marker;
-  ready_for_review: Marker;
-  reopened: Marker;
+export interface LaneEventMarkers {
+  decision_answered: Marker;
+  file_approved: Marker;
+  file_changes_requested: Marker;
+  jira_history_truncated: Marker;
+  pr_closed: Marker;
+  pr_converted_to_draft: Marker;
+  pr_merged: Marker;
+  pr_opened: Marker;
+  pr_ready_for_review: Marker;
+  pr_reopened: Marker;
+  pr_started: Marker;
   review_approved: Marker;
   review_changes: Marker;
   review_commented: Marker;
   review_request_removed: Marker;
   review_requested: Marker;
-  started: Marker;
+  slack_bump: Marker;
+  slack_post: Marker;
+  slack_reassign: Marker;
+  task_in_review: Marker;
 }
 export interface Marker {
   glyph: string;
@@ -1731,39 +1680,38 @@ export interface Marker {
   legend: string;
   tone: Tone;
 }
-export interface LaneEventMarkers {
-  decision_answered: Marker;
-  jira_history_truncated: Marker;
-  review_approved: Marker;
-  review_changes_requested: Marker;
-  slack_bump: Marker;
-  slack_post: Marker;
-  slack_reassign: Marker;
-  task_in_review: Marker;
-}
 export interface LanePhaseSpans {
   agent_abandoned: Span;
   agent_cap_reached: Span;
   agent_deciding: Span;
   agent_failed: Span;
+  agent_none: Span;
   agent_running: Span;
   agent_stopped: Span;
   agent_succeeded: Span;
   agent_timed_out: Span;
-  ci_seen_failed: Span;
-  ci_seen_running: Span;
-  ci_seen_success: Span;
+  ci_failed: Span;
+  ci_none: Span;
+  ci_running: Span;
+  ci_success: Span;
   claim_agent_ref: Span;
   claim_agent_worktree: Span;
   claim_autonomous_ref: Span;
   claim_autonomous_worktree: Span;
   claim_human_ref: Span;
   claim_human_worktree: Span;
+  claim_none: Span;
+  comments_none: Span;
   comments_open: Span;
+  decision_none: Span;
   decision_pending: Span;
+  git_clean: Span;
   git_conflicting: Span;
+  git_none: Span;
   jira_status: Span;
+  merge_idle: Span;
   merge_queued: Span;
+  next_acknowledge: Span;
   next_address_review: Span;
   next_autonomous: Span;
   next_await_reply: Span;
@@ -1771,6 +1719,7 @@ export interface LanePhaseSpans {
   next_bump_slack: Span;
   next_claimed: Span;
   next_deciding: Span;
+  next_done: Span;
   next_fix_ci: Span;
   next_merge: Span;
   next_open_pr: Span;
@@ -1783,8 +1732,24 @@ export interface LanePhaseSpans {
   next_resolve_conflicts: Span;
   next_wait_ci: Span;
   next_wait_review: Span;
+  personal_review_none: Span;
   personal_review_waiting: Span;
+  pr_closed: Span;
+  pr_draft: Span;
+  pr_merged: Span;
+  pr_open: Span;
+  pr_working: Span;
+  review_is_approved: Span;
+  review_is_changes_requested: Span;
+  review_none: Span;
+  review_waiting: Span;
+  siblings_clean: Span;
+  siblings_conflict: Span;
+  siblings_inherited: Span;
+  siblings_unknown: Span;
+  slack_not_posted: Span;
   slack_posted: Span;
+  slack_skipped: Span;
 }
 export interface Span {
   label: string;
@@ -1796,149 +1761,12 @@ export interface LaneSpec {
   id: LaneId;
   label: string;
   phases: LanePhaseKind[];
+  recorded: boolean;
+  resting: LanePhaseKind[];
 }
 export interface NotRepresented {
   label: string;
   why: string;
-}
-export interface PhaseSpans {
-  approved: Span;
-  ci_failing: Span;
-  ci_running: Span;
-  draft: Span;
-  waiting: Span;
-  working: Span;
-}
-export interface SlotDimensions {
-  agent_cost: CatalogDimension | null;
-  agent_run: CatalogDimension | null;
-  agent_run_summary: CatalogDimension | null;
-  agent_runs: CatalogDimension | null;
-  agent_status: CatalogDimension | null;
-  ancestors: CatalogDimension | null;
-  assigned_review: CatalogDimension | null;
-  bot_comments: CatalogDimension | null;
-  branch: CatalogDimension | null;
-  ci: CatalogDimension | null;
-  ci_failures: CatalogDimension | null;
-  comments: CatalogDimension | null;
-  conflict_commit: CatalogDimension | null;
-  cost: CatalogDimension | null;
-  descendants: CatalogDimension | null;
-  estimate: CatalogDimension | null;
-  in_draft: CatalogDimension | null;
-  lines: CatalogDimension | null;
-  merge: CatalogDimension | null;
-  next: CatalogDimension | null;
-  pr: CatalogDimension | null;
-  pr_age: CatalogDimension | null;
-  repo: CatalogDimension | null;
-  review: CatalogDimension | null;
-  review_requested: CatalogDimension | null;
-  session: CatalogDimension | null;
-  slack_age: CatalogDimension | null;
-  slack_status: CatalogDimension | null;
-  task: CatalogDimension | null;
-  task_age: CatalogDimension | null;
-  task_status: CatalogDimension | null;
-  task_title: CatalogDimension | null;
-  timeline: CatalogDimension | null;
-  title: CatalogDimension | null;
-}
-export interface PrCatalogState {
-  dimension: "pr";
-  label: string;
-  legend: string;
-  reps: Rep[];
-  tone: Tone;
-  value: PrState;
-}
-export interface EventRep {
-  absent: boolean;
-  how: "event";
-  kind: EventKind;
-}
-export interface PhaseRep {
-  absent: boolean;
-  how: "phase";
-  kind: PhaseKind;
-}
-export interface NowRep {
-  absent: boolean;
-  how: "now_state";
-  kind: ChipDimension;
-}
-export interface CiCatalogState {
-  dimension: "ci";
-  label: string;
-  legend: string;
-  reps: Rep[];
-  tone: Tone;
-  value: CiState;
-}
-export interface ReviewCatalogState {
-  dimension: "review";
-  label: string;
-  legend: string;
-  reps: Rep[];
-  tone: Tone;
-  value: ReviewState;
-}
-export interface CommentsCatalogState {
-  dimension: "comments";
-  label: string;
-  legend: string;
-  reps: Rep[];
-  tone: Tone;
-  value: CommentsValue;
-}
-export interface MergeCatalogState {
-  dimension: "merge";
-  label: string;
-  legend: string;
-  reps: Rep[];
-  tone: Tone;
-  value: MergeValue;
-}
-export interface TaskCatalogState {
-  dimension: "task";
-  label: string;
-  legend: string;
-  reps: Rep[];
-  tone: Tone;
-  value: "started" | "unknown";
-}
-export interface DraftCatalogState {
-  dimension: "draft";
-  label: string;
-  legend: string;
-  reps: Rep[];
-  tone: Tone;
-  value: "draft" | "ready";
-}
-export interface ReviewersCatalogState {
-  dimension: "reviewers";
-  label: string;
-  legend: string;
-  reps: Rep[];
-  tone: Tone;
-  value: "pending" | "none";
-}
-export interface BlockedCatalogState {
-  dimension: "blocked";
-  label: string;
-  legend: string;
-  reps: Rep[];
-  tone: Tone;
-  value: "yes" | "no";
-}
-export interface NextCatalogState {
-  dimension: "next";
-  label: string;
-  legend: string;
-  reps: Rep[];
-  tone: Tone;
-  value: NextKind;
 }
 export interface FilterSpec {
   key: FilterKey;

@@ -30,7 +30,7 @@ from toolbelt.git.stack.status import (
 )
 from toolbelt.git.stack.store import RepoIdentity, StackStore, default_db_path
 from toolbelt.tasks.tracker import TaskInfo, TaskStatusHistory
-from toolbelt.ui import api_models, pr_states, snapshot
+from toolbelt.ui import api_models, snapshot, timeline_lanes
 from toolbelt.ui.app import create_app
 from toolbelt.ui.branch_links import agent_link, owning_tracker, task_link
 from toolbelt.ui.merge_pr import MergeOutcome
@@ -214,7 +214,7 @@ def test_the_snapshot_validates_against_the_wire_models(tmp_path, make_client, f
     parsed = api_models.Snapshot.model_validate(snap(client))
 
     assert [b.name for b in parsed.branches] == ["devon/a", "devon/b"]
-    assert parsed.catalog.events.opened.glyph == "◆"
+    assert parsed.catalog.lane_events.pr_opened.glyph == "◆"
 
 
 def test_branches_carry_tree_data_for_the_client(tmp_path, make_client):
@@ -339,15 +339,13 @@ def test_the_snapshot_carries_the_event_version_it_was_read_at(tmp_path, make_cl
     assert snap(client)["version"] == 1
 
 
-def test_the_catalog_in_the_snapshot_is_the_state_catalog(make_client):
+def test_the_catalog_in_the_snapshot_is_the_lane_catalog(make_client):
     catalog = snap(make_client())["catalog"]
 
-    assert catalog["events"]["review_approved"]["glyph"] == "✓"
-    assert set(catalog["events"]) == set(pr_states.EVENTS)
-    assert set(catalog["phases"]) == set(pr_states.PHASES)
-    assert {(s["dimension"], s["value"]) for s in catalog["states"]} == {
-        (s.dimension, s.value) for s in pr_states.STATES
-    }
+    assert catalog["lane_events"]["review_approved"]["glyph"] == "✓"
+    assert set(catalog["lane_events"]) == set(timeline_lanes.LANE_EVENTS)
+    assert set(catalog["lane_phases"]) == set(timeline_lanes.LANE_PHASES)
+    assert [lane["id"] for lane in catalog["lanes"]] == list(timeline_lanes.LANES)
 
 
 # ---- status -------------------------------------------------------------------
@@ -538,9 +536,10 @@ def test_merge_is_only_meaningful_for_open_prs():
     assert merge(PrState.NONE, False) == "none"
 
 
-def test_a_status_carries_the_catalog_references_of_its_now_chips(
-    tmp_path, make_client, fetcher
-):
+LANE_OF_STATUS = {"next", "pr", "review", "ci", "git", "comments"}
+
+
+def test_a_status_carries_the_latest_state_of_each_lane(tmp_path, make_client, fetcher):
     seed_repo(tmp_path, "api", {"devon/a": "main"})
     fetcher.statuses["devon/a"] = BranchStatus(
         pr=PrState.DRAFT,
@@ -548,28 +547,25 @@ def test_a_status_carries_the_catalog_references_of_its_now_chips(
         review=ReviewState.NONE,
         url="https://github.com/o/r/pull/7",
         open_comments=3,
+        bot_comments=1,
     )
     client = make_client()
     refresh(client)
 
-    chips = status_of(client, "devon/a")["now"]
+    states = {s["lane"]: s for s in status_of(client, "devon/a")["lane_states"]}
 
-    assert [(c["dimension"], c["value"]) for c in chips] == [
-        ("pr", "draft"),
-        ("ci", "failed"),
-        ("review", "none"),
-        ("comments", "open"),
-        ("merge", "clean"),
-        ("next", "resolve_comments"),
-    ]
-    assert chips[3]["n"] == 3
-    assert chips[-1] == {
-        "dimension": "next",
-        "value": "resolve_comments",
-        "text": "Resolve comments",
-        "who": "you",
-        "would_be": None,
+    assert {
+        lane: s["kind"] for lane, s in states.items() if lane in LANE_OF_STATUS
+    } == {
+        "next": "next_resolve_comments",
+        "pr": "pr_draft",
+        "review": "review_none",
+        "ci": "ci_failed",
+        "git": "git_clean",
+        "comments": "comments_open",
     }
+    assert states["next"]["label"] == "Resolve comments"
+    assert states["comments"]["detail"] == "2 from people, 1 from bots"
 
 
 # ---- PR detail ---------------------------------------------------------------------
@@ -606,7 +602,7 @@ def make_facts(**overrides) -> PrFacts:
 
 
 class TestPrDetail:
-    def test_ages_failures_and_events_are_exposed_for_display(self):
+    def test_ages_and_failures_are_exposed_for_display(self):
         detail = snapshot.pr_detail(make_facts(), NOW)
 
         assert detail.title == "Add <b>it</b>"  # raw: the client escapes
@@ -627,16 +623,6 @@ class TestPrDetail:
             None,
             True,
         )
-        assert [e.kind for e in detail.events] == ["opened", "review_requested"]
-        assert detail.events[1].model_dump() == {
-            "t": "2026-10-06T06:00:00Z",
-            "kind": "review_requested",
-            "actor": "devon",
-            "detail": "requested review from sam",
-            "ci": "",
-            "subject": "sam",
-            "ci_done": None,
-        }
 
     def test_review_submission_bodies_are_serialized_for_the_card(self):
         detail = snapshot.pr_detail(
@@ -742,7 +728,6 @@ class TestPrDetail:
         detail = status_of(client, "devon/a")["detail"]
 
         assert detail["created"] == "2026-10-01T09:00:00Z"
-        assert detail["events"][0]["kind"] == "opened"
 
 
 # ---- links and tasks ----------------------------------------------------------------

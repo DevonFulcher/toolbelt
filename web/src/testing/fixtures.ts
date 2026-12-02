@@ -4,13 +4,14 @@
 import catalogJson from "../api/catalog.json";
 import type {
   Branch,
+  BranchExtras,
+  CardExtras,
   Catalog,
-  Chip,
+  LaneState,
   LoadedStatus,
   PrDetail,
   Repo,
   Snapshot,
-  TimelineEvent,
 } from "../api/generated";
 
 export const catalog = catalogJson as unknown as Catalog;
@@ -22,37 +23,48 @@ export const DAY = 24 * HOUR;
 export const iso = (ms: number): string => new Date(ms).toISOString();
 export const ago = (ms: number): string => iso(NOW - ms);
 
-export function event(kind: TimelineEvent["kind"], agoMs: number, extra: Partial<TimelineEvent> = {}): TimelineEvent {
-  return { t: ago(agoMs), kind, actor: "devon", detail: "", ci: "", subject: "", ci_done: null, ...extra };
+/** A lane's state as the server would send it; the label is the phase's own unless given. */
+export function laneState(
+  lane: LaneState["lane"],
+  kind: LaneState["kind"],
+  label?: string,
+  detail = "",
+): LaneState {
+  return { lane, kind, label: label ?? catalog.lane_phases[kind].label, detail };
 }
 
-/** The "now" chips the server would send for a status. */
-function chipsFor(status: Omit<LoadedStatus, "now">): Chip[] {
-  const chips: Chip[] = [{ dimension: "pr", value: status.pr }];
-  if (status.pr !== "none") {
-    chips.push(
-      { dimension: "ci", value: status.ci },
-      { dimension: "review", value: status.review },
+/** The lane states the server would send for a status (the lanes of its own: next, PR, review, CI, merge, threads). */
+function laneStatesFor(status: Omit<LoadedStatus, "lane_states">): LaneState[] {
+  const hasPr = status.pr !== "none";
+  const review = hasPr ? status.review : "none";
+  const humans = status.open_comments - status.open_comments_bot;
+  return [
+    laneState(
+      "next",
+      `next_${status.next.kind}`,
+      status.next.label,
+      status.next.would_be ? `would be: ${status.next.would_be.label}` : "",
+    ),
+    laneState("pr", status.pr === "none" ? "pr_working" : `pr_${status.pr}`),
+    laneState(
+      "review",
       {
-        dimension: "comments",
-        value: status.open_comments ? "open" : "none",
-        n: status.open_comments,
-      },
-      { dimension: "merge", value: status.merge },
-    );
-  }
-  chips.push({
-    dimension: "next",
-    value: status.next.kind,
-    text: status.next.label,
-    who: status.next.who,
-    would_be: status.next.would_be?.label ?? null,
-  });
-  return chips;
+        none: "review_none",
+        requested: "review_waiting",
+        approved: "review_is_approved",
+        reviewed: "review_is_changes_requested",
+      }[review] as LaneState["kind"],
+    ),
+    laneState("ci", `ci_${status.ci}`),
+    laneState("git", { conflicts: "git_conflicting", clean: "git_clean", none: "git_none" }[status.merge] as LaneState["kind"]),
+    hasPr && status.open_comments
+      ? laneState("comments", "comments_open", undefined, `${humans} from people, ${status.open_comments_bot} from bots`)
+      : laneState("comments", "comments_none"),
+  ];
 }
 
-export function pr(overrides: Partial<Omit<LoadedStatus, "now">> = {}): LoadedStatus {
-  const base: Omit<LoadedStatus, "now"> = {
+export function pr(overrides: Partial<LoadedStatus> = {}): LoadedStatus {
+  const base: Omit<LoadedStatus, "lane_states"> = {
     load: "loaded",
     pr: "open",
     pr_number: 5,
@@ -70,7 +82,16 @@ export function pr(overrides: Partial<Omit<LoadedStatus, "now">> = {}): LoadedSt
     detail: null,
     ...overrides,
   };
-  return { ...base, now: chipsFor(base) };
+  return { ...base, lane_states: overrides.lane_states ?? laneStatesFor(base) };
+}
+
+/** `status` with more lane states (the server's own for Slack, claims, the merge queue, ...), after its own. */
+export function withLaneStates(status: LoadedStatus, ...states: LaneState[]): LoadedStatus {
+  const lanes = new Set(states.map((state) => state.lane));
+  return {
+    ...status,
+    lane_states: [...status.lane_states.filter((state) => !lanes.has(state.lane)), ...states],
+  };
 }
 
 export function noPr(): LoadedStatus {
@@ -85,6 +106,34 @@ export function noPr(): LoadedStatus {
   });
 }
 
+/** A task's card extras with no agent run, no spend and no history of any lane. */
+export function branchExtras(id: string, overrides: Partial<BranchExtras> = {}): BranchExtras {
+  return {
+    id,
+    lanes: [],
+    lane_states: [],
+    agent: {
+      has_action: false,
+      fetch_failure: null,
+      trigger: null,
+      reason: null,
+      can_override: false,
+      starting: false,
+      start_error: null,
+      latest_run: null,
+      runs: 0,
+      recent_runs: [],
+      validation: { can_validate: false, validated: false, result: null, opening_pr: false, notice: null },
+    },
+    spend: { interactive_usd: 0, interactive_unpriced_calls: 0, autonomous_usd: 0, autonomous_runs: 0 },
+    ...overrides,
+  };
+}
+
+export function cardExtras(...branches: BranchExtras[]): CardExtras {
+  return { branches, agents_decided_at: null, spend_read_at: null };
+}
+
 export function detail(overrides: Partial<PrDetail> = {}): PrDetail {
   return {
     title: "Add the thing",
@@ -97,7 +146,6 @@ export function detail(overrides: Partial<PrDetail> = {}): PrDetail {
     created: ago(5 * DAY),
     ended: null,
     is_draft: false,
-    events: [event("opened", 5 * DAY, { detail: "Add the thing" })],
     review_submissions: [],
     ...overrides,
   };

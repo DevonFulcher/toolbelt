@@ -4,6 +4,7 @@ what the task has cost. Read from the dispatcher's last decisions, the run
 records and the spend ledger when the page asks."""
 
 from collections.abc import Callable
+from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 
 from toolbelt.autonomous_agents.dispatcher import Dispatcher
@@ -20,10 +21,11 @@ from toolbelt.ui import aggregate
 from toolbelt.ui import api_models as api
 from toolbelt.ui.agents_view import reason_info, run_info
 from toolbelt.ui.estimate_feed import LiveTask, ModelHub, live_estimates
-from toolbelt.ui.lane_history import build_lanes
+from toolbelt.ui.lane_history import build_lanes, with_pr_lanes
 from toolbelt.ui.personal_review import validated_tasks
 from toolbelt.ui.pr_activity import PrFacts
 from toolbelt.ui.snapshot import row_id
+from toolbelt.ui.timeline_lanes import LaneInputs, PrHistory, current_states
 
 #: How many of a branch's runs a card lists.
 RECENT_RUNS = 50
@@ -38,11 +40,12 @@ def folded_next(
     lanes: dict[str, list[api.TimelineLane]],
     repo_slug: Callable[[int], str | None],
     pr_facts: Callable[[int, str], tuple[PrFacts, str] | None],
-) -> tuple[dict[str, list[aggregate.Segment]], list[LiveTask]]:
+) -> tuple[dict[str, list[aggregate.Segment]], list[LiveTask], dict[str, PrHistory]]:
     """Each tracked task's Next over its life (the same fold of
     ``next_action`` the aggregate view runs, on the PR's facts as last looked
     up; a task whose PR facts are not in yet has none), and the tasks that
-    have a PR as the finish estimate needs them."""
+    have a PR as the finish estimate needs them, and what GitHub's timeline of
+    each task's PR gives its PR, Review and CI lanes."""
     tracked = store.tracked_branch_facts()
     slack_from = min(
         (
@@ -58,6 +61,7 @@ def folded_next(
     with_pr = []
     plain: list[list[aggregate.Segment]] = []
     folded: dict[str, list[aggregate.Segment]] = {}
+    histories: dict[str, PrHistory] = {}
     for task in tracked:
         task_lanes = lanes.get(task.task_id, [])
         # The PR's facts decide whether it has a PR: the stack DB records the
@@ -68,8 +72,14 @@ def folded_next(
                 folded[task.task_id] = aggregate.task_segments(
                     None, task.started_at, None, task_lanes, slack_from, now
                 )
+                histories[task.task_id] = PrHistory(
+                    None, "", task.started_at, None, now
+                )
             continue
         facts, review_now = looked_up
+        histories[task.task_id] = PrHistory(
+            facts, review_now, task.started_at, None, now
+        )
         record = aggregate.PrRecord(
             repo=repo_slug(task.repo_id) or f"repo:{task.repo_id}",
             head_branch=task.name,
@@ -110,17 +120,25 @@ def folded_next(
                 row_id=row_id(task.repo_id, task.name),
             )
         )
-    return folded, live
+    return folded, live, histories
 
 
 def next_lanes(
     lanes: dict[str, list[api.TimelineLane]],
     folded: dict[str, list[aggregate.Segment]],
+    histories: dict[str, PrHistory],
     now: datetime,
 ) -> dict[str, tuple[api.TimelineLane, ...]]:
-    """Each tracked task's lanes with its Next (the "next" lane) first."""
+    """Each tracked task's lanes with those GitHub's timeline of its PR gives
+    (PR, Review, CI) and its Next (the "next" lane) first."""
     return {
-        task_id: aggregate.with_next_lane(lanes.get(task_id, []), segments, now)
+        task_id: aggregate.with_next_lane(
+            with_pr_lanes(lanes.get(task_id, []), histories[task_id])
+            if task_id in histories
+            else lanes.get(task_id, []),
+            segments,
+            now,
+        )
         for task_id, segments in folded.items()
     }
 
@@ -219,9 +237,13 @@ def build_card_extras(
     }
     lanes = build_lanes(store, now, repo_slug)
     validated = validated_tasks(store)
-    folded, live = folded_next(store, now, lanes, repo_slug, pr_facts)
+    folded, live, histories = folded_next(store, now, lanes, repo_slug, pr_facts)
     row_of = {t.task_id: t.row_id for t in live}
-    with_next = next_lanes(lanes, folded, now)
+    with_next = next_lanes(lanes, folded, histories, now)
+    jira_status = {
+        task_id: history.current_status
+        for task_id, history in store.task_status_histories()
+    }
     estimates, details = live_estimates(
         store, live, working_hours or WorkingHours(), now, hub, priors
     )
@@ -244,6 +266,16 @@ def build_card_extras(
             api.BranchExtras(
                 id=row_id(*key),
                 lanes=list(with_next.get(facts.task_id, lanes.get(facts.task_id, []))),
+                lane_states=[
+                    api.LaneState.model_validate(asdict(state))
+                    for state in current_states(
+                        LaneInputs(
+                            agent_known=True,
+                            agent_run_state=runs[0].state if runs else None,
+                            jira_status=jira_status.get(facts.task_id),
+                        )
+                    )
+                ],
                 agent=api.CardAgent(
                     has_action=decision is not None,
                     fetch_failure=api.CardFetchFailure(

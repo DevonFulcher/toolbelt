@@ -44,7 +44,7 @@ describe("card layout", () => {
   });
 
   test("the timeline's button row wraps, so it never makes the track wider than the card", () => {
-    // Expand, Hide commits and ? beside the start and end labels did, at 400px
+    // The buttons beside the start and end labels made the track wider, at 400px
     // in a card indented six levels.
     expect(declarations(".tl-ends")).toMatch(/flex-wrap:\s*wrap/);
     expect(declarations(".tl-buttons")).toMatch(/flex-wrap:\s*wrap/);

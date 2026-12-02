@@ -92,6 +92,9 @@ class BranchHolder:
     stale: bool
     #: What it is running, when its file says.
     activity: ClaimActivity | None = None
+    #: How it holds the task: ``worktree`` when any of its claims on it is the
+    #: task's worktree, else ``ref``.
+    claim_kind: str = "worktree"
 
 
 class ClaimsFeed:
@@ -234,7 +237,11 @@ class ClaimsFeed:
             for claim in holder.claims:
                 matched = resolve_claim(claim, self._resolved)
                 for task in matched:
-                    new.setdefault(task.key, {})[holder.holder] = BranchHolder(
+                    earlier = new.setdefault(task.key, {}).get(holder.holder)
+                    held_by_worktree = claim.kind == "worktree" or (
+                        earlier is not None and earlier.claim_kind == "worktree"
+                    )
+                    new[task.key][holder.holder] = BranchHolder(
                         holder=holder.holder,
                         kind=holder.file.kind,
                         state=holder.file.state,
@@ -242,6 +249,7 @@ class ClaimsFeed:
                         started_at=holder.file.started_at,
                         stale=holder.stale,
                         activity=holder.file.activity,
+                        claim_kind="worktree" if held_by_worktree else "ref",
                     )
                 task_ids: list[str | None] = [task.task_id for task in matched] or [
                     None

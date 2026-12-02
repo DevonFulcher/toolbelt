@@ -78,22 +78,6 @@
       "title": "ActivityHour",
       "type": "object"
     },
-    "ActivityKind": {
-      "enum": [
-        "opened",
-        "ready_for_review",
-        "converted_to_draft",
-        "review_requested",
-        "review_request_removed",
-        "review",
-        "commit",
-        "force_push",
-        "merged",
-        "closed",
-        "reopened"
-      ],
-      "type": "string"
-    },
     "Age": {
       "additionalProperties": false,
       "description": "A duration for display. ``since`` (ISO time) is set while it is still\ngrowing, so the page can keep the text current; ``None`` once it ended.",
@@ -1093,47 +1077,6 @@
       "title": "AutonomousWindow",
       "type": "object"
     },
-    "BlockedCatalogState": {
-      "additionalProperties": false,
-      "properties": {
-        "dimension": {
-          "const": "blocked",
-          "type": "string"
-        },
-        "label": {
-          "type": "string"
-        },
-        "legend": {
-          "type": "string"
-        },
-        "reps": {
-          "items": {
-            "$ref": "#/$defs/Rep"
-          },
-          "type": "array"
-        },
-        "tone": {
-          "$ref": "#/$defs/Tone"
-        },
-        "value": {
-          "enum": [
-            "yes",
-            "no"
-          ],
-          "type": "string"
-        }
-      },
-      "required": [
-        "label",
-        "tone",
-        "legend",
-        "reps",
-        "dimension",
-        "value"
-      ],
-      "title": "BlockedCatalogState",
-      "type": "object"
-    },
     "Branch": {
       "additionalProperties": false,
       "properties": {
@@ -1334,6 +1277,12 @@
         "id": {
           "type": "string"
         },
+        "lane_states": {
+          "items": {
+            "$ref": "#/$defs/LaneState"
+          },
+          "type": "array"
+        },
         "lanes": {
           "items": {
             "$ref": "#/$defs/TimelineLane"
@@ -1369,6 +1318,7 @@
       "required": [
         "id",
         "lanes",
+        "lane_states",
         "agent",
         "spend"
       ],
@@ -1667,12 +1617,6 @@
     "Catalog": {
       "additionalProperties": false,
       "properties": {
-        "chips": {
-          "$ref": "#/$defs/ChipGroups"
-        },
-        "events": {
-          "$ref": "#/$defs/EventMarkers"
-        },
         "lane_events": {
           "$ref": "#/$defs/LaneEventMarkers"
         },
@@ -1690,97 +1634,16 @@
             "$ref": "#/$defs/NotRepresented"
           },
           "type": "array"
-        },
-        "phases": {
-          "$ref": "#/$defs/PhaseSpans"
-        },
-        "slots": {
-          "$ref": "#/$defs/SlotDimensions"
-        },
-        "states": {
-          "items": {
-            "$ref": "#/$defs/CatalogState"
-          },
-          "type": "array"
         }
       },
       "required": [
-        "events",
-        "phases",
         "lanes",
         "lane_events",
         "lane_phases",
-        "chips",
-        "slots",
-        "states",
         "not_represented"
       ],
       "title": "Catalog",
       "type": "object"
-    },
-    "CatalogDimension": {
-      "enum": [
-        "pr",
-        "ci",
-        "review",
-        "comments",
-        "merge",
-        "task",
-        "draft",
-        "reviewers",
-        "blocked",
-        "next"
-      ],
-      "type": "string"
-    },
-    "CatalogState": {
-      "discriminator": {
-        "mapping": {
-          "blocked": "#/$defs/BlockedCatalogState",
-          "ci": "#/$defs/CiCatalogState",
-          "comments": "#/$defs/CommentsCatalogState",
-          "draft": "#/$defs/DraftCatalogState",
-          "merge": "#/$defs/MergeCatalogState",
-          "next": "#/$defs/NextCatalogState",
-          "pr": "#/$defs/PrCatalogState",
-          "review": "#/$defs/ReviewCatalogState",
-          "reviewers": "#/$defs/ReviewersCatalogState",
-          "task": "#/$defs/TaskCatalogState"
-        },
-        "propertyName": "dimension"
-      },
-      "oneOf": [
-        {
-          "$ref": "#/$defs/PrCatalogState"
-        },
-        {
-          "$ref": "#/$defs/CiCatalogState"
-        },
-        {
-          "$ref": "#/$defs/ReviewCatalogState"
-        },
-        {
-          "$ref": "#/$defs/CommentsCatalogState"
-        },
-        {
-          "$ref": "#/$defs/MergeCatalogState"
-        },
-        {
-          "$ref": "#/$defs/TaskCatalogState"
-        },
-        {
-          "$ref": "#/$defs/DraftCatalogState"
-        },
-        {
-          "$ref": "#/$defs/ReviewersCatalogState"
-        },
-        {
-          "$ref": "#/$defs/BlockedCatalogState"
-        },
-        {
-          "$ref": "#/$defs/NextCatalogState"
-        }
-      ]
     },
     "ChampionChange": {
       "additionalProperties": false,
@@ -1862,148 +1725,6 @@
       ],
       "title": "ChildRef",
       "type": "object"
-    },
-    "Chip": {
-      "discriminator": {
-        "mapping": {
-          "ci": "#/$defs/CiChip",
-          "comments": "#/$defs/CommentsChip",
-          "merge": "#/$defs/MergeChip",
-          "next": "#/$defs/NextChip",
-          "pr": "#/$defs/PrChip",
-          "review": "#/$defs/ReviewChip"
-        },
-        "propertyName": "dimension"
-      },
-      "oneOf": [
-        {
-          "$ref": "#/$defs/PrChip"
-        },
-        {
-          "$ref": "#/$defs/CiChip"
-        },
-        {
-          "$ref": "#/$defs/ReviewChip"
-        },
-        {
-          "$ref": "#/$defs/CommentsChip"
-        },
-        {
-          "$ref": "#/$defs/MergeChip"
-        },
-        {
-          "$ref": "#/$defs/NextChip"
-        }
-      ]
-    },
-    "ChipDimension": {
-      "enum": [
-        "pr",
-        "ci",
-        "review",
-        "comments",
-        "merge",
-        "next"
-      ],
-      "type": "string"
-    },
-    "ChipGroups": {
-      "additionalProperties": false,
-      "description": "The label of each \"now\" chip group.",
-      "properties": {
-        "ci": {
-          "type": "string"
-        },
-        "comments": {
-          "type": "string"
-        },
-        "merge": {
-          "type": "string"
-        },
-        "next": {
-          "type": "string"
-        },
-        "pr": {
-          "type": "string"
-        },
-        "review": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "pr",
-        "ci",
-        "review",
-        "comments",
-        "merge",
-        "next"
-      ],
-      "title": "ChipGroups",
-      "type": "object"
-    },
-    "CiCatalogState": {
-      "additionalProperties": false,
-      "properties": {
-        "dimension": {
-          "const": "ci",
-          "type": "string"
-        },
-        "label": {
-          "type": "string"
-        },
-        "legend": {
-          "type": "string"
-        },
-        "reps": {
-          "items": {
-            "$ref": "#/$defs/Rep"
-          },
-          "type": "array"
-        },
-        "tone": {
-          "$ref": "#/$defs/Tone"
-        },
-        "value": {
-          "$ref": "#/$defs/CiState"
-        }
-      },
-      "required": [
-        "label",
-        "tone",
-        "legend",
-        "reps",
-        "dimension",
-        "value"
-      ],
-      "title": "CiCatalogState",
-      "type": "object"
-    },
-    "CiChip": {
-      "additionalProperties": false,
-      "properties": {
-        "dimension": {
-          "const": "ci",
-          "type": "string"
-        },
-        "value": {
-          "$ref": "#/$defs/CiState"
-        }
-      },
-      "required": [
-        "dimension",
-        "value"
-      ],
-      "title": "CiChip",
-      "type": "object"
-    },
-    "CiResult": {
-      "enum": [
-        "",
-        "failed",
-        "success",
-        "pending"
-      ],
-      "type": "string"
     },
     "CiState": {
       "enum": [
@@ -2113,72 +1834,6 @@
       ],
       "title": "ClaimsEvent",
       "type": "object"
-    },
-    "CommentsCatalogState": {
-      "additionalProperties": false,
-      "properties": {
-        "dimension": {
-          "const": "comments",
-          "type": "string"
-        },
-        "label": {
-          "type": "string"
-        },
-        "legend": {
-          "type": "string"
-        },
-        "reps": {
-          "items": {
-            "$ref": "#/$defs/Rep"
-          },
-          "type": "array"
-        },
-        "tone": {
-          "$ref": "#/$defs/Tone"
-        },
-        "value": {
-          "$ref": "#/$defs/CommentsValue"
-        }
-      },
-      "required": [
-        "label",
-        "tone",
-        "legend",
-        "reps",
-        "dimension",
-        "value"
-      ],
-      "title": "CommentsCatalogState",
-      "type": "object"
-    },
-    "CommentsChip": {
-      "additionalProperties": false,
-      "properties": {
-        "dimension": {
-          "const": "comments",
-          "type": "string"
-        },
-        "n": {
-          "type": "integer"
-        },
-        "value": {
-          "$ref": "#/$defs/CommentsValue"
-        }
-      },
-      "required": [
-        "dimension",
-        "value",
-        "n"
-      ],
-      "title": "CommentsChip",
-      "type": "object"
-    },
-    "CommentsValue": {
-      "enum": [
-        "none",
-        "open"
-      ],
-      "type": "string"
     },
     "ConflictInfo": {
       "additionalProperties": false,
@@ -2693,47 +2348,6 @@
       "title": "DifftasticSpan",
       "type": "object"
     },
-    "DraftCatalogState": {
-      "additionalProperties": false,
-      "properties": {
-        "dimension": {
-          "const": "draft",
-          "type": "string"
-        },
-        "label": {
-          "type": "string"
-        },
-        "legend": {
-          "type": "string"
-        },
-        "reps": {
-          "items": {
-            "$ref": "#/$defs/Rep"
-          },
-          "type": "array"
-        },
-        "tone": {
-          "$ref": "#/$defs/Tone"
-        },
-        "value": {
-          "enum": [
-            "draft",
-            "ready"
-          ],
-          "type": "string"
-        }
-      },
-      "required": [
-        "label",
-        "tone",
-        "legend",
-        "reps",
-        "dimension",
-        "value"
-      ],
-      "title": "DraftCatalogState",
-      "type": "object"
-    },
     "EstimateAblation": {
       "additionalProperties": false,
       "description": "The pinball-loss change when a feature is taken out of ``model``\n(positive: worse without it, so signal; near zero or negative: noise).",
@@ -3186,122 +2800,6 @@
       "title": "EstimateStageAccuracy",
       "type": "object"
     },
-    "EventKind": {
-      "enum": [
-        "started",
-        "opened",
-        "commit",
-        "commits",
-        "commit_failed",
-        "force_push",
-        "review_requested",
-        "review_request_removed",
-        "ready_for_review",
-        "converted_to_draft",
-        "review_approved",
-        "review_changes",
-        "review_commented",
-        "merged",
-        "closed",
-        "reopened"
-      ],
-      "type": "string"
-    },
-    "EventMarkers": {
-      "additionalProperties": false,
-      "properties": {
-        "closed": {
-          "$ref": "#/$defs/Marker"
-        },
-        "commit": {
-          "$ref": "#/$defs/Marker"
-        },
-        "commit_failed": {
-          "$ref": "#/$defs/Marker"
-        },
-        "commits": {
-          "$ref": "#/$defs/Marker"
-        },
-        "converted_to_draft": {
-          "$ref": "#/$defs/Marker"
-        },
-        "force_push": {
-          "$ref": "#/$defs/Marker"
-        },
-        "merged": {
-          "$ref": "#/$defs/Marker"
-        },
-        "opened": {
-          "$ref": "#/$defs/Marker"
-        },
-        "ready_for_review": {
-          "$ref": "#/$defs/Marker"
-        },
-        "reopened": {
-          "$ref": "#/$defs/Marker"
-        },
-        "review_approved": {
-          "$ref": "#/$defs/Marker"
-        },
-        "review_changes": {
-          "$ref": "#/$defs/Marker"
-        },
-        "review_commented": {
-          "$ref": "#/$defs/Marker"
-        },
-        "review_request_removed": {
-          "$ref": "#/$defs/Marker"
-        },
-        "review_requested": {
-          "$ref": "#/$defs/Marker"
-        },
-        "started": {
-          "$ref": "#/$defs/Marker"
-        }
-      },
-      "required": [
-        "started",
-        "opened",
-        "commit",
-        "commits",
-        "commit_failed",
-        "force_push",
-        "review_requested",
-        "review_request_removed",
-        "ready_for_review",
-        "converted_to_draft",
-        "review_approved",
-        "review_changes",
-        "review_commented",
-        "merged",
-        "closed",
-        "reopened"
-      ],
-      "title": "EventMarkers",
-      "type": "object"
-    },
-    "EventRep": {
-      "additionalProperties": false,
-      "properties": {
-        "absent": {
-          "type": "boolean"
-        },
-        "how": {
-          "const": "event",
-          "type": "string"
-        },
-        "kind": {
-          "$ref": "#/$defs/EventKind"
-        }
-      },
-      "required": [
-        "how",
-        "kind",
-        "absent"
-      ],
-      "title": "EventRep",
-      "type": "object"
-    },
     "ExtrasEvent": {
       "additionalProperties": false,
       "description": "What the task cards show beyond their PR status changed.",
@@ -3626,12 +3124,24 @@
     },
     "LaneEventKind": {
       "enum": [
+        "pr_started",
+        "pr_opened",
+        "pr_ready_for_review",
+        "pr_converted_to_draft",
+        "pr_merged",
+        "pr_closed",
+        "pr_reopened",
+        "review_requested",
+        "review_request_removed",
+        "review_approved",
+        "review_changes",
+        "review_commented",
         "slack_post",
         "slack_bump",
         "slack_reassign",
         "decision_answered",
-        "review_approved",
-        "review_changes_requested",
+        "file_approved",
+        "file_changes_requested",
         "task_in_review",
         "jira_history_truncated"
       ],
@@ -3643,13 +3153,49 @@
         "decision_answered": {
           "$ref": "#/$defs/Marker"
         },
+        "file_approved": {
+          "$ref": "#/$defs/Marker"
+        },
+        "file_changes_requested": {
+          "$ref": "#/$defs/Marker"
+        },
         "jira_history_truncated": {
+          "$ref": "#/$defs/Marker"
+        },
+        "pr_closed": {
+          "$ref": "#/$defs/Marker"
+        },
+        "pr_converted_to_draft": {
+          "$ref": "#/$defs/Marker"
+        },
+        "pr_merged": {
+          "$ref": "#/$defs/Marker"
+        },
+        "pr_opened": {
+          "$ref": "#/$defs/Marker"
+        },
+        "pr_ready_for_review": {
+          "$ref": "#/$defs/Marker"
+        },
+        "pr_reopened": {
+          "$ref": "#/$defs/Marker"
+        },
+        "pr_started": {
           "$ref": "#/$defs/Marker"
         },
         "review_approved": {
           "$ref": "#/$defs/Marker"
         },
-        "review_changes_requested": {
+        "review_changes": {
+          "$ref": "#/$defs/Marker"
+        },
+        "review_commented": {
+          "$ref": "#/$defs/Marker"
+        },
+        "review_request_removed": {
+          "$ref": "#/$defs/Marker"
+        },
+        "review_requested": {
           "$ref": "#/$defs/Marker"
         },
         "slack_bump": {
@@ -3666,12 +3212,24 @@
         }
       },
       "required": [
+        "pr_started",
+        "pr_opened",
+        "pr_ready_for_review",
+        "pr_converted_to_draft",
+        "pr_merged",
+        "pr_closed",
+        "pr_reopened",
+        "review_requested",
+        "review_request_removed",
+        "review_approved",
+        "review_changes",
+        "review_commented",
         "slack_post",
         "slack_bump",
         "slack_reassign",
         "decision_answered",
-        "review_approved",
-        "review_changes_requested",
+        "file_approved",
+        "file_changes_requested",
         "task_in_review",
         "jira_history_truncated"
       ],
@@ -3681,9 +3239,11 @@
     "LaneId": {
       "enum": [
         "next",
-        "git",
+        "pr",
         "review",
         "ci",
+        "git",
+        "comments",
         "agent",
         "claim",
         "slack",
@@ -3691,7 +3251,8 @@
         "decision",
         "personal_review",
         "task",
-        "jira"
+        "jira",
+        "siblings"
       ],
       "type": "string"
     },
@@ -3752,11 +3313,26 @@
         "next_claimed",
         "next_autonomous",
         "next_deciding",
+        "next_done",
+        "next_acknowledge",
+        "pr_working",
+        "pr_draft",
+        "pr_open",
+        "pr_merged",
+        "pr_closed",
+        "review_waiting",
+        "review_is_approved",
+        "review_is_changes_requested",
+        "review_none",
+        "ci_running",
+        "ci_failed",
+        "ci_success",
+        "ci_none",
         "git_conflicting",
+        "git_clean",
+        "git_none",
         "comments_open",
-        "ci_seen_running",
-        "ci_seen_failed",
-        "ci_seen_success",
+        "comments_none",
         "agent_running",
         "agent_deciding",
         "agent_succeeded",
@@ -3765,17 +3341,28 @@
         "agent_cap_reached",
         "agent_stopped",
         "agent_abandoned",
+        "agent_none",
         "claim_agent_worktree",
         "claim_agent_ref",
         "claim_human_worktree",
         "claim_human_ref",
         "claim_autonomous_worktree",
         "claim_autonomous_ref",
+        "claim_none",
         "slack_posted",
+        "slack_not_posted",
+        "slack_skipped",
         "merge_queued",
+        "merge_idle",
         "decision_pending",
+        "decision_none",
         "personal_review_waiting",
-        "jira_status"
+        "personal_review_none",
+        "jira_status",
+        "siblings_clean",
+        "siblings_conflict",
+        "siblings_inherited",
+        "siblings_unknown"
       ],
       "type": "string"
     },
@@ -3794,6 +3381,9 @@
         "agent_failed": {
           "$ref": "#/$defs/Span"
         },
+        "agent_none": {
+          "$ref": "#/$defs/Span"
+        },
         "agent_running": {
           "$ref": "#/$defs/Span"
         },
@@ -3806,13 +3396,16 @@
         "agent_timed_out": {
           "$ref": "#/$defs/Span"
         },
-        "ci_seen_failed": {
+        "ci_failed": {
           "$ref": "#/$defs/Span"
         },
-        "ci_seen_running": {
+        "ci_none": {
           "$ref": "#/$defs/Span"
         },
-        "ci_seen_success": {
+        "ci_running": {
+          "$ref": "#/$defs/Span"
+        },
+        "ci_success": {
           "$ref": "#/$defs/Span"
         },
         "claim_agent_ref": {
@@ -3833,19 +3426,40 @@
         "claim_human_worktree": {
           "$ref": "#/$defs/Span"
         },
+        "claim_none": {
+          "$ref": "#/$defs/Span"
+        },
+        "comments_none": {
+          "$ref": "#/$defs/Span"
+        },
         "comments_open": {
+          "$ref": "#/$defs/Span"
+        },
+        "decision_none": {
           "$ref": "#/$defs/Span"
         },
         "decision_pending": {
           "$ref": "#/$defs/Span"
         },
+        "git_clean": {
+          "$ref": "#/$defs/Span"
+        },
         "git_conflicting": {
+          "$ref": "#/$defs/Span"
+        },
+        "git_none": {
           "$ref": "#/$defs/Span"
         },
         "jira_status": {
           "$ref": "#/$defs/Span"
         },
+        "merge_idle": {
+          "$ref": "#/$defs/Span"
+        },
         "merge_queued": {
+          "$ref": "#/$defs/Span"
+        },
+        "next_acknowledge": {
           "$ref": "#/$defs/Span"
         },
         "next_address_review": {
@@ -3867,6 +3481,9 @@
           "$ref": "#/$defs/Span"
         },
         "next_deciding": {
+          "$ref": "#/$defs/Span"
+        },
+        "next_done": {
           "$ref": "#/$defs/Span"
         },
         "next_fix_ci": {
@@ -3905,10 +3522,58 @@
         "next_wait_review": {
           "$ref": "#/$defs/Span"
         },
+        "personal_review_none": {
+          "$ref": "#/$defs/Span"
+        },
         "personal_review_waiting": {
           "$ref": "#/$defs/Span"
         },
+        "pr_closed": {
+          "$ref": "#/$defs/Span"
+        },
+        "pr_draft": {
+          "$ref": "#/$defs/Span"
+        },
+        "pr_merged": {
+          "$ref": "#/$defs/Span"
+        },
+        "pr_open": {
+          "$ref": "#/$defs/Span"
+        },
+        "pr_working": {
+          "$ref": "#/$defs/Span"
+        },
+        "review_is_approved": {
+          "$ref": "#/$defs/Span"
+        },
+        "review_is_changes_requested": {
+          "$ref": "#/$defs/Span"
+        },
+        "review_none": {
+          "$ref": "#/$defs/Span"
+        },
+        "review_waiting": {
+          "$ref": "#/$defs/Span"
+        },
+        "siblings_clean": {
+          "$ref": "#/$defs/Span"
+        },
+        "siblings_conflict": {
+          "$ref": "#/$defs/Span"
+        },
+        "siblings_inherited": {
+          "$ref": "#/$defs/Span"
+        },
+        "siblings_unknown": {
+          "$ref": "#/$defs/Span"
+        },
+        "slack_not_posted": {
+          "$ref": "#/$defs/Span"
+        },
         "slack_posted": {
+          "$ref": "#/$defs/Span"
+        },
+        "slack_skipped": {
           "$ref": "#/$defs/Span"
         }
       },
@@ -3932,11 +3597,26 @@
         "next_claimed",
         "next_autonomous",
         "next_deciding",
+        "next_done",
+        "next_acknowledge",
+        "pr_working",
+        "pr_draft",
+        "pr_open",
+        "pr_merged",
+        "pr_closed",
+        "review_waiting",
+        "review_is_approved",
+        "review_is_changes_requested",
+        "review_none",
+        "ci_running",
+        "ci_failed",
+        "ci_success",
+        "ci_none",
         "git_conflicting",
+        "git_clean",
+        "git_none",
         "comments_open",
-        "ci_seen_running",
-        "ci_seen_failed",
-        "ci_seen_success",
+        "comments_none",
         "agent_running",
         "agent_deciding",
         "agent_succeeded",
@@ -3945,17 +3625,28 @@
         "agent_cap_reached",
         "agent_stopped",
         "agent_abandoned",
+        "agent_none",
         "claim_agent_worktree",
         "claim_agent_ref",
         "claim_human_worktree",
         "claim_human_ref",
         "claim_autonomous_worktree",
         "claim_autonomous_ref",
+        "claim_none",
         "slack_posted",
+        "slack_not_posted",
+        "slack_skipped",
         "merge_queued",
+        "merge_idle",
         "decision_pending",
+        "decision_none",
         "personal_review_waiting",
-        "jira_status"
+        "personal_review_none",
+        "jira_status",
+        "siblings_clean",
+        "siblings_conflict",
+        "siblings_inherited",
+        "siblings_unknown"
       ],
       "title": "LanePhaseSpans",
       "type": "object"
@@ -3980,15 +3671,52 @@
             "$ref": "#/$defs/LanePhaseKind"
           },
           "type": "array"
+        },
+        "recorded": {
+          "type": "boolean"
+        },
+        "resting": {
+          "items": {
+            "$ref": "#/$defs/LanePhaseKind"
+          },
+          "type": "array"
         }
       },
       "required": [
         "id",
         "label",
         "events",
-        "phases"
+        "phases",
+        "resting",
+        "recorded"
       ],
       "title": "LaneSpec",
+      "type": "object"
+    },
+    "LaneState": {
+      "additionalProperties": false,
+      "description": "A lane's latest phase for a branch (``timeline_lanes.LaneState``).",
+      "properties": {
+        "detail": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/LanePhaseKind"
+        },
+        "label": {
+          "type": "string"
+        },
+        "lane": {
+          "$ref": "#/$defs/LaneId"
+        }
+      },
+      "required": [
+        "lane",
+        "kind",
+        "label",
+        "detail"
+      ],
+      "title": "LaneState",
       "type": "object"
     },
     "Link": {
@@ -4066,6 +3794,12 @@
             }
           ]
         },
+        "lane_states": {
+          "items": {
+            "$ref": "#/$defs/LaneState"
+          },
+          "type": "array"
+        },
         "load": {
           "const": "loaded",
           "type": "string"
@@ -4075,12 +3809,6 @@
         },
         "next": {
           "$ref": "#/$defs/NextActionInfo"
-        },
-        "now": {
-          "items": {
-            "$ref": "#/$defs/Chip"
-          },
-          "type": "array"
         },
         "open_comment_url": {
           "anyOf": [
@@ -4146,7 +3874,7 @@
         "can_merge_without_review",
         "conflict",
         "detail",
-        "now",
+        "lane_states",
         "unacknowledged_comments"
       ],
       "title": "LoadedStatus",
@@ -4190,61 +3918,6 @@
         "legend"
       ],
       "title": "Marker",
-      "type": "object"
-    },
-    "MergeCatalogState": {
-      "additionalProperties": false,
-      "properties": {
-        "dimension": {
-          "const": "merge",
-          "type": "string"
-        },
-        "label": {
-          "type": "string"
-        },
-        "legend": {
-          "type": "string"
-        },
-        "reps": {
-          "items": {
-            "$ref": "#/$defs/Rep"
-          },
-          "type": "array"
-        },
-        "tone": {
-          "$ref": "#/$defs/Tone"
-        },
-        "value": {
-          "$ref": "#/$defs/MergeValue"
-        }
-      },
-      "required": [
-        "label",
-        "tone",
-        "legend",
-        "reps",
-        "dimension",
-        "value"
-      ],
-      "title": "MergeCatalogState",
-      "type": "object"
-    },
-    "MergeChip": {
-      "additionalProperties": false,
-      "properties": {
-        "dimension": {
-          "const": "merge",
-          "type": "string"
-        },
-        "value": {
-          "$ref": "#/$defs/MergeValue"
-        }
-      },
-      "required": [
-        "dimension",
-        "value"
-      ],
-      "title": "MergeChip",
       "type": "object"
     },
     "MergeQueueInfo": {
@@ -4561,80 +4234,6 @@
       "title": "NextActionInfo",
       "type": "object"
     },
-    "NextCatalogState": {
-      "additionalProperties": false,
-      "properties": {
-        "dimension": {
-          "const": "next",
-          "type": "string"
-        },
-        "label": {
-          "type": "string"
-        },
-        "legend": {
-          "type": "string"
-        },
-        "reps": {
-          "items": {
-            "$ref": "#/$defs/Rep"
-          },
-          "type": "array"
-        },
-        "tone": {
-          "$ref": "#/$defs/Tone"
-        },
-        "value": {
-          "$ref": "#/$defs/NextKind"
-        }
-      },
-      "required": [
-        "label",
-        "tone",
-        "legend",
-        "reps",
-        "dimension",
-        "value"
-      ],
-      "title": "NextCatalogState",
-      "type": "object"
-    },
-    "NextChip": {
-      "additionalProperties": false,
-      "properties": {
-        "dimension": {
-          "const": "next",
-          "type": "string"
-        },
-        "text": {
-          "type": "string"
-        },
-        "value": {
-          "$ref": "#/$defs/NextKind"
-        },
-        "who": {
-          "$ref": "#/$defs/Who"
-        },
-        "would_be": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        }
-      },
-      "required": [
-        "dimension",
-        "value",
-        "text",
-        "who"
-      ],
-      "title": "NextChip",
-      "type": "object"
-    },
     "NextKind": {
       "enum": [
         "open_pr",
@@ -4676,28 +4275,6 @@
         "why"
       ],
       "title": "NotRepresented",
-      "type": "object"
-    },
-    "NowRep": {
-      "additionalProperties": false,
-      "properties": {
-        "absent": {
-          "type": "boolean"
-        },
-        "how": {
-          "const": "now_state",
-          "type": "string"
-        },
-        "kind": {
-          "$ref": "#/$defs/ChipDimension"
-        }
-      },
-      "required": [
-        "how",
-        "kind",
-        "absent"
-      ],
-      "title": "NowRep",
       "type": "object"
     },
     "ParentWait": {
@@ -4850,127 +4427,6 @@
       "title": "PersonalReviewState",
       "type": "object"
     },
-    "PhaseKind": {
-      "enum": [
-        "working",
-        "draft",
-        "waiting",
-        "ci_running",
-        "ci_failing",
-        "approved"
-      ],
-      "type": "string"
-    },
-    "PhaseRep": {
-      "additionalProperties": false,
-      "properties": {
-        "absent": {
-          "type": "boolean"
-        },
-        "how": {
-          "const": "phase",
-          "type": "string"
-        },
-        "kind": {
-          "$ref": "#/$defs/PhaseKind"
-        }
-      },
-      "required": [
-        "how",
-        "kind",
-        "absent"
-      ],
-      "title": "PhaseRep",
-      "type": "object"
-    },
-    "PhaseSpans": {
-      "additionalProperties": false,
-      "properties": {
-        "approved": {
-          "$ref": "#/$defs/Span"
-        },
-        "ci_failing": {
-          "$ref": "#/$defs/Span"
-        },
-        "ci_running": {
-          "$ref": "#/$defs/Span"
-        },
-        "draft": {
-          "$ref": "#/$defs/Span"
-        },
-        "waiting": {
-          "$ref": "#/$defs/Span"
-        },
-        "working": {
-          "$ref": "#/$defs/Span"
-        }
-      },
-      "required": [
-        "working",
-        "draft",
-        "waiting",
-        "ci_running",
-        "ci_failing",
-        "approved"
-      ],
-      "title": "PhaseSpans",
-      "type": "object"
-    },
-    "PrCatalogState": {
-      "additionalProperties": false,
-      "properties": {
-        "dimension": {
-          "const": "pr",
-          "type": "string"
-        },
-        "label": {
-          "type": "string"
-        },
-        "legend": {
-          "type": "string"
-        },
-        "reps": {
-          "items": {
-            "$ref": "#/$defs/Rep"
-          },
-          "type": "array"
-        },
-        "tone": {
-          "$ref": "#/$defs/Tone"
-        },
-        "value": {
-          "$ref": "#/$defs/PrState"
-        }
-      },
-      "required": [
-        "label",
-        "tone",
-        "legend",
-        "reps",
-        "dimension",
-        "value"
-      ],
-      "title": "PrCatalogState",
-      "type": "object"
-    },
-    "PrChip": {
-      "additionalProperties": false,
-      "properties": {
-        "dimension": {
-          "const": "pr",
-          "type": "string"
-        },
-        "value": {
-          "$ref": "#/$defs/PrState"
-        }
-      },
-      "required": [
-        "dimension",
-        "value"
-      ],
-      "title": "PrChip",
-      "type": "object"
-    },
     "PrDetail": {
       "additionalProperties": false,
       "properties": {
@@ -5005,12 +4461,6 @@
               "type": "null"
             }
           ]
-        },
-        "events": {
-          "items": {
-            "$ref": "#/$defs/TimelineEvent"
-          },
-          "type": "array"
         },
         "is_draft": {
           "type": "boolean"
@@ -5049,7 +4499,6 @@
         "created",
         "ended",
         "is_draft",
-        "events",
         "review_submissions"
       ],
       "title": "PrDetail",
@@ -5569,27 +5018,6 @@
       "title": "RemoveInfo",
       "type": "object"
     },
-    "Rep": {
-      "discriminator": {
-        "mapping": {
-          "event": "#/$defs/EventRep",
-          "now_state": "#/$defs/NowRep",
-          "phase": "#/$defs/PhaseRep"
-        },
-        "propertyName": "how"
-      },
-      "oneOf": [
-        {
-          "$ref": "#/$defs/EventRep"
-        },
-        {
-          "$ref": "#/$defs/PhaseRep"
-        },
-        {
-          "$ref": "#/$defs/NowRep"
-        }
-      ]
-    },
     "Repo": {
       "additionalProperties": false,
       "properties": {
@@ -5644,43 +5072,6 @@
       "title": "RepoWebhook",
       "type": "object"
     },
-    "ReviewCatalogState": {
-      "additionalProperties": false,
-      "properties": {
-        "dimension": {
-          "const": "review",
-          "type": "string"
-        },
-        "label": {
-          "type": "string"
-        },
-        "legend": {
-          "type": "string"
-        },
-        "reps": {
-          "items": {
-            "$ref": "#/$defs/Rep"
-          },
-          "type": "array"
-        },
-        "tone": {
-          "$ref": "#/$defs/Tone"
-        },
-        "value": {
-          "$ref": "#/$defs/ReviewState"
-        }
-      },
-      "required": [
-        "label",
-        "tone",
-        "legend",
-        "reps",
-        "dimension",
-        "value"
-      ],
-      "title": "ReviewCatalogState",
-      "type": "object"
-    },
     "ReviewChangedFile": {
       "additionalProperties": false,
       "properties": {
@@ -5713,24 +5104,6 @@
         "old_path"
       ],
       "title": "ReviewChangedFile",
-      "type": "object"
-    },
-    "ReviewChip": {
-      "additionalProperties": false,
-      "properties": {
-        "dimension": {
-          "const": "review",
-          "type": "string"
-        },
-        "value": {
-          "$ref": "#/$defs/ReviewState"
-        }
-      },
-      "required": [
-        "dimension",
-        "value"
-      ],
-      "title": "ReviewChip",
       "type": "object"
     },
     "ReviewCommentInfo": {
@@ -5921,47 +5294,6 @@
         "submitted_at"
       ],
       "title": "ReviewSubmission",
-      "type": "object"
-    },
-    "ReviewersCatalogState": {
-      "additionalProperties": false,
-      "properties": {
-        "dimension": {
-          "const": "reviewers",
-          "type": "string"
-        },
-        "label": {
-          "type": "string"
-        },
-        "legend": {
-          "type": "string"
-        },
-        "reps": {
-          "items": {
-            "$ref": "#/$defs/Rep"
-          },
-          "type": "array"
-        },
-        "tone": {
-          "$ref": "#/$defs/Tone"
-        },
-        "value": {
-          "enum": [
-            "pending",
-            "none"
-          ],
-          "type": "string"
-        }
-      },
-      "required": [
-        "label",
-        "tone",
-        "legend",
-        "reps",
-        "dimension",
-        "value"
-      ],
-      "title": "ReviewersCatalogState",
       "type": "object"
     },
     "ServerEvent": {
@@ -6828,389 +6160,6 @@
       "title": "SlackWindow",
       "type": "object"
     },
-    "SlotDimensions": {
-      "additionalProperties": false,
-      "properties": {
-        "agent_cost": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/CatalogDimension"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "agent_run": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/CatalogDimension"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "agent_run_summary": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/CatalogDimension"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "agent_runs": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/CatalogDimension"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "agent_status": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/CatalogDimension"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "ancestors": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/CatalogDimension"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "assigned_review": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/CatalogDimension"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "bot_comments": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/CatalogDimension"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "branch": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/CatalogDimension"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "ci": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/CatalogDimension"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "ci_failures": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/CatalogDimension"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "comments": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/CatalogDimension"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "conflict_commit": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/CatalogDimension"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "cost": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/CatalogDimension"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "descendants": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/CatalogDimension"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "estimate": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/CatalogDimension"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "in_draft": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/CatalogDimension"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "lines": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/CatalogDimension"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "merge": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/CatalogDimension"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "next": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/CatalogDimension"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "pr": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/CatalogDimension"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "pr_age": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/CatalogDimension"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "repo": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/CatalogDimension"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "review": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/CatalogDimension"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "review_requested": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/CatalogDimension"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "session": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/CatalogDimension"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "slack_age": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/CatalogDimension"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "slack_status": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/CatalogDimension"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "task": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/CatalogDimension"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "task_age": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/CatalogDimension"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "task_status": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/CatalogDimension"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "task_title": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/CatalogDimension"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "timeline": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/CatalogDimension"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "title": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/CatalogDimension"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "required": [
-        "next",
-        "pr",
-        "ci",
-        "review",
-        "comments",
-        "bot_comments",
-        "merge",
-        "conflict_commit",
-        "in_draft",
-        "review_requested",
-        "ci_failures",
-        "title",
-        "task_age",
-        "pr_age",
-        "timeline",
-        "lines",
-        "agent_status",
-        "agent_runs",
-        "agent_run",
-        "agent_run_summary",
-        "cost",
-        "agent_cost",
-        "slack_status",
-        "slack_age",
-        "assigned_review",
-        "repo",
-        "branch",
-        "task",
-        "task_title",
-        "estimate",
-        "task_status",
-        "session",
-        "ancestors",
-        "descendants"
-      ],
-      "title": "SlotDimensions",
-      "type": "object"
-    },
     "Snapshot": {
       "additionalProperties": false,
       "properties": {
@@ -7724,47 +6673,6 @@
       "title": "StructureEvent",
       "type": "object"
     },
-    "TaskCatalogState": {
-      "additionalProperties": false,
-      "properties": {
-        "dimension": {
-          "const": "task",
-          "type": "string"
-        },
-        "label": {
-          "type": "string"
-        },
-        "legend": {
-          "type": "string"
-        },
-        "reps": {
-          "items": {
-            "$ref": "#/$defs/Rep"
-          },
-          "type": "array"
-        },
-        "tone": {
-          "$ref": "#/$defs/Tone"
-        },
-        "value": {
-          "enum": [
-            "started",
-            "unknown"
-          ],
-          "type": "string"
-        }
-      },
-      "required": [
-        "label",
-        "tone",
-        "legend",
-        "reps",
-        "dimension",
-        "value"
-      ],
-      "title": "TaskCatalogState",
-      "type": "object"
-    },
     "TaskDetails": {
       "additionalProperties": false,
       "properties": {
@@ -7866,54 +6774,9 @@
       "title": "TaskUnavailable",
       "type": "object"
     },
-    "TimelineEvent": {
-      "additionalProperties": false,
-      "description": "One event of a PR's history, in time order. ``ci`` is, for a commit\n(or the commit a force push replaced), its CI result (``\"\"``: none).",
-      "properties": {
-        "actor": {
-          "type": "string"
-        },
-        "ci": {
-          "$ref": "#/$defs/CiResult"
-        },
-        "ci_done": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "detail": {
-          "type": "string"
-        },
-        "kind": {
-          "$ref": "#/$defs/ActivityKind"
-        },
-        "subject": {
-          "type": "string"
-        },
-        "t": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "t",
-        "kind",
-        "actor",
-        "detail",
-        "ci",
-        "subject",
-        "ci_done"
-      ],
-      "title": "TimelineEvent",
-      "type": "object"
-    },
     "TimelineLane": {
       "additionalProperties": false,
-      "description": "One lane of a card's timeline, under the PR track (see\n``timeline_lanes.py``): what that source recorded for the branch.",
+      "description": "One lane of a card's timeline (see ``timeline_lanes.py``): what that\nsource recorded, or GitHub's timeline of the PR gave, for the branch.",
       "properties": {
         "events": {
           "items": {

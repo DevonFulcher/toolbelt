@@ -1,11 +1,15 @@
-"""Every status the card shows has a place on its timeline (see
-``timeline_lanes.py``): a lane draws it, the PR track does, or
-``NOT_TIMELINE_STATUS`` says why not."""
+"""Every status the card shows is the latest state of a lane (see
+``timeline_lanes.py``): a lane covers its type, or ``NOT_TIMELINE_STATUS`` says
+why not. A lane's slot (``current``) and the newest entry of its row
+(``history``) read the same table of kinds."""
 
 import typing
 from datetime import UTC, datetime, timedelta
 from enum import Enum
 
+import pytest
+
+from toolbelt.git.stack.status import BranchStatus, CiState, PrState, ReviewState
 from toolbelt.git.stack.store import (
     PrCandidate,
     PrLink,
@@ -15,27 +19,25 @@ from toolbelt.git.stack.store import (
     default_db_path,
 )
 from toolbelt.tasks.tracker import TaskStatusChange, TaskStatusHistory
-from toolbelt.ui import api_models, pr_states
+from toolbelt.ui import api_models
+from toolbelt.ui import next_action as na
+from toolbelt.ui.claims_feed import BranchHolder
 from toolbelt.ui.lane_history import build_lanes
+from toolbelt.ui.status_transitions import StatusTransitionRecorder
 from toolbelt.ui.timeline_lanes import (
     LANE_EVENTS,
+    LANE_LIST,
     LANE_PHASES,
-    LANE_SOURCES,
+    LANES,
     NOT_TIMELINE_STATUS,
+    LaneInputs,
+    MergeQueueFacts,
+    ObservedLane,
+    SlackFacts,
+    covered_status_types,
+    current_states,
 )
 
-#: Status types the PR track draws (``pr_states``).
-PR_TRACK_STATUS = {
-    "PrState",
-    "CiState",
-    "ReviewState",
-    "MergeValue",
-    "ActivityKind",
-    "EventKind",
-    "PhaseKind",
-    "ChipDimension",
-    "CatalogDimension",
-}
 #: Types of the lanes' own vocabulary and plumbing.
 LANE_PLUMBING = {"LaneId", "LaneEventKind", "LanePhaseKind"}
 
@@ -64,54 +66,51 @@ def status_types() -> dict[str, object]:
 
 
 def test_every_status_type_is_drawn_or_says_why_not():
-    covered = {c.status for source in LANE_SOURCES for c in source.covers}
+    covered = set(covered_status_types())
     for name in status_types():
         assert (
-            name in covered
-            or name in PR_TRACK_STATUS
-            or name in LANE_PLUMBING
-            or name in NOT_TIMELINE_STATUS
-        ), f"{name} is a status with no timeline lane: cover it in timeline_lanes.py"
+            name in covered or name in LANE_PLUMBING or name in NOT_TIMELINE_STATUS
+        ), f"{name} is a status with no lane: cover it in timeline_lanes.py"
 
 
 def test_every_value_of_a_covered_type_maps_to_kinds_of_its_lane():
     types = status_types()
-    for source in LANE_SOURCES:
-        for coverage in source.covers:
-            if coverage.detail:
-                continue
-            status = types[coverage.status]
-            assert set(coverage.kinds) == values(status), (source.id, coverage.status)
-            for kinds in coverage.kinds.values():
+    for lane in LANE_LIST:
+        for status, kinds_of in lane.covers.items():
+            assert set(kinds_of) == values(types[status]), (lane.id, status)
+            for kinds in kinds_of.values():
                 for kind in kinds:
-                    assert kind in source.events or kind in source.phases, (
-                        source.id,
-                        kind,
-                    )
+                    assert kind in lane.events or kind in lane.phases, (lane.id, kind)
 
 
-def test_every_kind_is_used_by_a_covered_value_or_its_source_history():
+def test_every_kind_is_used_by_a_covered_value_or_its_lanes_own_history():
     # The merge queue and the validated span have no status type: each span is
-    # drawn from its own history.
-    used = {
-        kind
-        for source in LANE_SOURCES
-        for coverage in source.covers
-        for kinds in coverage.kinds.values()
-        for kind in kinds
-    } | {
-        "merge_queued",
-        "personal_review_waiting",
-        "jira_status",
-        "jira_history_truncated",
-        "slack_posted",
-    }
-    # Claims cross HolderKind with ClaimKind, so each holder maps to both.
+    # drawn from its own history, and the PR and Review markers from GitHub's
+    # timeline events.
+    used = (
+        {
+            kind
+            for lane in LANE_LIST
+            for kinds_of in lane.covers.values()
+            for kinds in kinds_of.values()
+            for kind in kinds
+        }
+        | {kind for lane in LANE_LIST for kind in lane.resting}
+        | set(LANES["pr"].events)
+        | set(LANES["review"].events)
+        | {
+            "merge_queued",
+            "personal_review_waiting",
+            "jira_status",
+            "jira_history_truncated",
+            "slack_posted",
+        }
+    )
     assert used == set(LANE_EVENTS) | set(LANE_PHASES)
 
 
 def test_the_not_drawn_list_names_real_types_and_nothing_covered():
-    covered = {c.status for source in LANE_SOURCES for c in source.covers}
+    covered = set(covered_status_types())
     for name in NOT_TIMELINE_STATUS:
         assert name in status_types(), name
         assert name not in covered, name
@@ -119,10 +118,143 @@ def test_the_not_drawn_list_names_real_types_and_nothing_covered():
 
 def test_the_catalog_carries_every_lane_kind():
     catalog = api_models.build_catalog()
-    assert [lane.id for lane in catalog.lanes] == [s.id for s in LANE_SOURCES]
+    assert [lane.id for lane in catalog.lanes] == [lane.id for lane in LANE_LIST]
     assert set(catalog.lane_events.model_dump()) == set(LANE_EVENTS)
     assert set(catalog.lane_phases.model_dump()) == set(LANE_PHASES)
-    assert pr_states.EVENTS  # the PR track keeps its own vocabulary
+    resting = {kind for lane in catalog.lanes for kind in lane.resting}
+    drawn = {kind for lane in catalog.lanes for kind in lane.phases}
+    assert not resting & drawn
+
+
+def test_a_lanes_current_state_is_a_kind_of_that_lane():
+    inputs = LaneInputs(
+        status=BranchStatus(
+            pr=PrState.OPEN,
+            ci=CiState.RUNNING,
+            review=ReviewState.APPROVED,
+            url="u",
+            open_comments=2,
+        ),
+        bot_comments=1,
+        action=na.NextAction("Blocked on x", na.WHO_OTHERS, na.BLOCKED),
+        claim_holders=(
+            BranchHolder("h", "agent", "working", None, datetime.now(UTC), False),
+        ),
+        slack=SlackFacts(posted=True),
+        merge_queue=MergeQueueFacts(queued=True),
+        deciding=True,
+        validated=False,
+        sibling_states=("inherited", "conflict"),
+        agent_known=True,
+        agent_run_state="failed",
+        jira_status="In Review",
+    )
+
+    states = {state.lane: state for state in current_states(inputs)}
+
+    assert list(states) == [lane.id for lane in LANE_LIST if lane.id in states] and set(
+        states
+    ) == {lane.id for lane in LANE_LIST} - {"task", "personal_review"}
+    for lane_id, state in states.items():
+        lane = LANES[lane_id]
+        assert state.kind in {**lane.phases, **lane.resting}, (lane_id, state)
+    assert states["next"].label == "Blocked on x"
+    assert states["next"].kind == "next_blocked"
+    assert states["claim"].kind == "claim_agent_worktree"
+    assert states["siblings"].kind == "siblings_conflict"
+    assert states["jira"].label == "In Review"
+    assert states["merge_queue"].kind == "merge_queued"
+    assert states["decision"].kind == "decision_pending"
+    assert states["agent"].kind == "agent_failed"
+
+
+def test_a_lane_with_nothing_to_say_has_no_state():
+    assert current_states(LaneInputs()) == []
+    status = BranchStatus(
+        pr=PrState.NONE, ci=CiState.NONE, review=ReviewState.NONE, url=None
+    )
+    states = {s.lane: s.kind for s in current_states(LaneInputs(status=status))}
+    assert states == {
+        "pr": "pr_working",
+        "review": "review_none",
+        "ci": "ci_none",
+        "git": "git_none",
+        "comments": "comments_none",
+        "personal_review": "personal_review_none",
+    }
+
+
+def _observed_status(
+    *, pr=PrState.OPEN, ci=CiState.NONE, conflicts=False, comments=0
+) -> BranchStatus:
+    return BranchStatus(
+        pr=pr,
+        ci=ci,
+        review=ReviewState.NONE,
+        url="u",
+        open_comments=comments,
+        has_conflicts=conflicts,
+    )
+
+
+OBSERVED = [
+    ("git", _observed_status(conflicts=True)),
+    ("git", _observed_status()),
+    ("git", _observed_status(pr=PrState.MERGED)),
+    ("comments", _observed_status(comments=2)),
+    ("comments", _observed_status()),
+    ("ci", _observed_status(ci=CiState.NONE)),
+    ("ci", _observed_status(ci=CiState.RUNNING)),
+    ("ci", _observed_status(ci=CiState.FAILED)),
+    ("ci", _observed_status(ci=CiState.SUCCESS)),
+]
+
+
+def test_the_observed_lanes_are_every_value_of_their_types():
+    seen: dict[str, set[str]] = {}
+    for lane_id, status in OBSERVED:
+        lane = LANES[lane_id]
+        assert isinstance(lane, ObservedLane)
+        seen.setdefault(lane_id, set()).add(lane.observe(status))
+    types = status_types()
+    for lane_id, found in seen.items():
+        lane = LANES[lane_id]
+        assert isinstance(lane, ObservedLane)
+        assert found == values(types[lane.status_type]), lane_id
+
+
+@pytest.mark.parametrize(("lane_id", "status"), OBSERVED)
+def test_an_observed_lanes_slot_and_newest_row_entry_come_from_one_table(
+    lane_id: str, status: BranchStatus
+):
+    store = StackStore(default_db_path())
+    repo_id = store.ensure_repo(
+        RepoIdentity(
+            git_common_dir=default_db_path().parent / "x" / ".git",
+            path=default_db_path().parent / "x",
+            remote_url=None,
+        )
+    )
+    store.set_parent(repo_id, "a", "main")
+    (facts,) = store.tracked_branch_facts()
+    at = datetime(2026, 1, 1, tzinfo=UTC)
+    StatusTransitionRecorder().observe(repo_id, "a", status, at)
+
+    (current,) = (
+        s for s in current_states(LaneInputs(status=status)) if s.lane == lane_id
+    )
+    drawn = {
+        lane.lane: lane
+        for lane in build_lanes(store, at, lambda _: None)[facts.task_id]
+    }
+
+    lane = LANES[lane_id]
+    if lane_id in drawn:
+        (newest,) = [p for p in drawn[lane_id].phases if p.end is None]
+        assert newest.kind == current.kind
+        assert newest.kind in lane.phases
+    else:
+        assert current.kind in lane.resting
 
 
 def test_a_branchs_history_reaches_its_lanes():
@@ -245,9 +377,6 @@ def test_slack_post_is_a_live_phase_and_updates_remain_events():
 
 
 def test_a_lookup_records_conflict_and_ci_once_per_change():
-    from toolbelt.git.stack.status import BranchStatus, CiState, PrState, ReviewState
-    from toolbelt.ui.status_transitions import StatusTransitionRecorder
-
     def status(conflicts: bool, ci: CiState) -> BranchStatus:
         return BranchStatus(
             pr=PrState.OPEN,
@@ -275,8 +404,8 @@ def test_a_lookup_records_conflict_and_ci_once_per_change():
     assert not recorder.observe(repo_id, "a", status(False, CiState.RUNNING), at)
     assert recorder.observe(repo_id, "a", status(True, CiState.RUNNING), at)
     assert [(t.dimension, t.value, t.task_id) for t in store.status_transitions()] == [
-        ("conflict", "clean", facts.task_id),
         ("ci", "running", facts.task_id),
+        ("conflict", "clean", facts.task_id),
         ("comments", "none", facts.task_id),
         ("conflict", "conflicts", facts.task_id),
     ]

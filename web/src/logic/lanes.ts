@@ -1,7 +1,8 @@
-// The lanes under a card's PR track: one thin row per source of status that
-// has something to show (git conflicts, observed CI, agent runs, claims, Slack,
-// the merge queue, decisions, the task tracker), on the same time axis as the
-// track. Which lanes and kinds exist, and how each looks, comes from the
+// A card's timeline rows: one thin row per lane that has history (PR, review,
+// CI, merge conflicts, review threads, agent runs, claims, Slack, the merge
+// queue, decisions, personal review, the task tracker), all on the same time
+// axis and all labelled with the lane's own label, the one its card slot
+// carries. Which lanes and kinds exist, and how each looks, comes from the
 // catalog the server sends (`catalog.lanes`, `lane_events`, `lane_phases`), so
 // a status added on the server is drawn here without per-kind code.
 import type {
@@ -35,12 +36,14 @@ export interface LaneEventDraw {
 export interface LaneRow {
   lane: LaneId;
   label: string;
+  /** History older than the axis's start was left out. */
+  clipped: boolean;
   phases: LanePhaseDraw[];
   events: LaneEventDraw[];
 }
 
 /**
- * The rows to draw under a track that runs from `start` to `end` (ms). An item
+ * The rows to draw on a track that runs from `start` to `end` (ms). An item
  * outside that range is left out, one that straddles it is clipped, and a span
  * with no end runs to `now` (or the track's end, when that is earlier).
  */
@@ -105,9 +108,6 @@ export function laneRows(
           kind: event.kind,
           label: info.label,
           detail: event.detail,
-          actor: "",
-          subject: "",
-          ci: "",
           ms,
         },
       });
@@ -115,7 +115,8 @@ export function laneRows(
     if (phases.length || events.length || truncatedStart) {
       rows.push({
         lane: spec.id,
-        label: truncatedStart ? `${spec.label} · older history clipped` : spec.label,
+        label: spec.label,
+        clipped: truncatedStart,
         phases,
         events,
       });
@@ -131,9 +132,9 @@ export interface LaneLegend {
   phases: { kind: LanePhaseKind; tone: Tone; label: string; legend: string }[];
 }
 
-/** Each lane's markers and spans, for the legend. */
+/** Each lane's markers and spans, for the legend (a lane without a row has none). */
 export function laneLegend(catalog: Catalog): LaneLegend[] {
-  return catalog.lanes.map((spec) => ({
+  return catalog.lanes.filter((spec) => spec.recorded).map((spec) => ({
     lane: spec.id,
     label: spec.label,
     events: spec.events.map((kind) => ({ kind, ...catalog.lane_events[kind] })),

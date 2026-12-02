@@ -238,6 +238,7 @@ from toolbelt.ui.snapshot import (
     branch_claim,
     build_snapshot,
     descendants,
+    live_lane_inputs,
     live_status,
     parent_context,
     row_id,
@@ -246,6 +247,7 @@ from toolbelt.ui.status_transitions import StatusTransitionRecorder
 from toolbelt.ui.task_cache import TaskInfoCache
 from toolbelt.ui.task_feed import LinkedTask, TaskFeed
 from toolbelt.ui.task_status_sync import TaskStatusSync
+from toolbelt.ui.timeline_lanes import NO_LANE_INPUTS, LaneInputs
 from toolbelt.ui.untracked_prs import (
     DEFAULT_INTERVAL_SECONDS as DEFAULT_UNTRACKED_INTERVAL_SECONDS,
 )
@@ -767,7 +769,16 @@ def create_app(
             tuple(merge_without_review), slug_of_repo(repo_id)
         )
 
-    def branch_status(repo_id: int, parents: Parents, name: str, now: datetime):
+    def branch_status(
+        repo_id: int,
+        parents: Parents,
+        name: str,
+        now: datetime,
+        lanes: LaneInputs = NO_LANE_INPUTS,
+    ):
+        """The branch's status; ``lanes`` carries what the claim, Slack, merge
+        queue and siblings lanes read (left out where only its next action is
+        wanted: the merge queue asks for that to say what can be queued)."""
         fetched = refresher.get(repo_id, name)
         return live_status(
             fetched,
@@ -780,6 +791,7 @@ def create_app(
             claims.validated(repo_id, name),
             _acknowledged_prs(repo_id),
             repo_merges_without_review(repo_id),
+            lanes,
         )
 
     def publish_claims(changed: set[BranchKey]) -> None:
@@ -803,9 +815,20 @@ def create_app(
                         "claim": branch_claim(
                             claims.holders(repo_id, name), now
                         ).model_dump(mode="json"),
-                        "status": branch_status(repo_id, parents, name, now).model_dump(
-                            mode="json"
-                        ),
+                        "status": branch_status(
+                            repo_id,
+                            parents,
+                            name,
+                            now,
+                            live_lane_inputs(
+                                claims.holders(repo_id, name),
+                                slack.info(
+                                    repo_id, name, refresher.get(repo_id, name), now
+                                ),
+                                merge_queue.info(repo_id, name),
+                                sibling_conflicts.info(repo_id, name),
+                            ),
+                        ).model_dump(mode="json"),
                     }
                     for (repo_id, name), parents in affected.items()
                 ]
@@ -825,9 +848,18 @@ def create_app(
                 "status",
                 {
                     "branch_id": row_id(repo_id, name),
-                    "status": branch_status(repo_id, parents, name, now).model_dump(
-                        mode="json"
-                    ),
+                    "status": branch_status(
+                        repo_id,
+                        parents,
+                        name,
+                        now,
+                        live_lane_inputs(
+                            claims.holders(repo_id, name),
+                            info,
+                            queue_info,
+                            sibling_info,
+                        ),
+                    ).model_dump(mode="json"),
                     "slack": info.model_dump(mode="json") if info else None,
                     "merge_queue": queue_info.model_dump(mode="json")
                     if queue_info

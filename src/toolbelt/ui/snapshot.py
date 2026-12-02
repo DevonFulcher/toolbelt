@@ -9,6 +9,7 @@ same ``live_status`` produces a branch's status for the snapshot and for the
 
 import re
 from collections.abc import Callable
+from dataclasses import asdict, replace
 from datetime import datetime
 from pathlib import Path
 from typing import Protocol
@@ -21,7 +22,7 @@ from toolbelt.git.stack.store import Parents, StackStore, default_db_path
 from toolbelt.git.worktrees import current_branch
 from toolbelt.tasks.tracker import TaskTracker
 from toolbelt.ui import api_models as api
-from toolbelt.ui import branch_links, pr_activity, pr_states
+from toolbelt.ui import branch_links, pr_activity, timeline_lanes
 from toolbelt.ui.claims_feed import BranchHolder
 from toolbelt.ui.conflict_commit import ConflictCommit
 from toolbelt.ui.landed_prs import LandedPr
@@ -38,6 +39,12 @@ from toolbelt.ui.repo_visibility import visible_repos
 from toolbelt.ui.sibling_conflicts import NO_SIBLING_CONFLICTS, SiblingConflictLookup
 from toolbelt.ui.slack_tracker import NO_SLACK, SlackLookup
 from toolbelt.ui.task_feed import TaskFeed
+from toolbelt.ui.timeline_lanes import (
+    NO_LANE_INPUTS,
+    LaneInputs,
+    MergeQueueFacts,
+    SlackFacts,
+)
 
 #: How much of each comment the Acknowledge card carries (the link has the rest).
 COMMENT_PREVIEW_CHARS = 600
@@ -268,20 +275,28 @@ def pr_detail(facts: PrFacts, now: datetime) -> api.PrDetail:
             )
             for submission in facts.review_submissions
         ],
-        events=[
-            api.TimelineEvent.model_validate(
-                {
-                    "t": _iso(event.time),
-                    "kind": event.kind,
-                    "actor": event.actor,
-                    "detail": event.detail,
-                    "ci": event.ci,
-                    "subject": event.subject,
-                    "ci_done": _iso(event.ci_done) if event.ci_done else None,
-                }
-            )
-            for event in activity.timeline
-        ],
+    )
+
+
+def live_lane_inputs(
+    holders: tuple[BranchHolder, ...],
+    slack: api.SlackInfo | None,
+    merge_queue: api.MergeQueueInfo | None,
+    siblings: api.SiblingConflictsInfo | None,
+) -> LaneInputs:
+    """What the claim, Slack, merge queue and siblings lanes read for a live
+    branch, from the same infos the card carries beside its status."""
+    return LaneInputs(
+        claim_holders=holders,
+        slack=SlackFacts(posted=slack.posted, skipped=slack.skipped)
+        if slack is not None
+        else None,
+        merge_queue=MergeQueueFacts(
+            queued=merge_queue.queued, merging=merge_queue.merging
+        )
+        if merge_queue is not None
+        else None,
+        sibling_states=tuple(c.state for c in siblings.conflicts) if siblings else (),
     )
 
 
@@ -312,6 +327,7 @@ def loaded_status(
     validated: bool = False,
     acknowledged_prs: frozenset[int] = frozenset(),
     merge_without_review: bool = False,
+    lane_inputs: LaneInputs = NO_LANE_INPUTS,
 ) -> api.LoadedStatus:
     """``acknowledged_prs`` are the repo's merged PRs whose comments the user
     acknowledged. ``parent`` is the stack context for the next action; ``facts`` (with
@@ -357,16 +373,15 @@ def loaded_status(
         unacknowledged_comments=bool(unacknowledged),
         now=now,
     )
-    chips = pr_states.current_states(
-        pr=status.pr.value,
-        ci=status.ci.value,
-        review=status.review.value,
-        open_comments=open_comments,
-        merge=merge,
-        next_kind=action.kind,
-        next_who=action.who,
-        next_label=action.label,
-        next_would_be=action.would_be.label if action.would_be else None,
+    lane_states = timeline_lanes.current_states(
+        replace(
+            lane_inputs,
+            status=status,
+            bot_comments=open_comments_bot,
+            action=action,
+            deciding=deciding,
+            validated=validated,
+        )
     )
     return api.LoadedStatus.model_validate(
         {
@@ -408,10 +423,7 @@ def loaded_status(
             ],
             "conflict": conflict_info(conflict, status.url) if conflict else None,
             "detail": pr_detail(facts, now) if facts is not None else None,
-            "now": [
-                {"dimension": c["dimension"], "value": c["value"], **c["args"]}
-                for c in chips
-            ],
+            "lane_states": [asdict(state) for state in lane_states],
         }
     )
 
@@ -427,6 +439,7 @@ def live_status(
     validated: bool = False,
     acknowledged_prs: frozenset[int] = frozenset(),
     merge_without_review: bool = False,
+    lane_inputs: LaneInputs = NO_LANE_INPUTS,
 ) -> api.LoadingStatus | api.FailedStatus | api.LoadedStatus:
     if fetched is None:
         return api.LoadingStatus(load="loading")
@@ -445,6 +458,7 @@ def live_status(
         validated=validated,
         acknowledged_prs=acknowledged_prs,
         merge_without_review=merge_without_review,
+        lane_inputs=lane_inputs,
     )
 
 
@@ -531,6 +545,10 @@ def build_snapshot(
                     links.task if links else None, tracker=owner
                 )
                 agent = branch_links.agent_link(links.agent_link if links else None)
+                holders = claims.holders(repo.id, name)
+                slack_info = slack.info(repo.id, name, looked_up, now)
+                queue_info = merge_queue.info(repo.id, name)
+                sibling_info = sibling_conflicts.info(repo.id, name)
                 branches.append(
                     api.Branch(
                         id=row_id(repo.id, name),
@@ -554,10 +572,10 @@ def build_snapshot(
                         task_fetchable=fetchable,
                         task_live=task_feed.get(repo.id, name) if fetchable else None,
                         agent=_link(agent),
-                        claim=branch_claim(claims.holders(repo.id, name), now),
-                        slack=slack.info(repo.id, name, looked_up, now),
-                        merge_queue=merge_queue.info(repo.id, name),
-                        sibling_conflicts=sibling_conflicts.info(repo.id, name),
+                        claim=branch_claim(holders, now),
+                        slack=slack_info,
+                        merge_queue=queue_info,
+                        sibling_conflicts=sibling_info,
                         started_at=_iso(started_at) if started_at else None,
                         status=live_status(
                             looked_up,
@@ -572,6 +590,9 @@ def build_snapshot(
                             claims.validated(repo.id, name),
                             acknowledged_prs,
                             merge_without_review(repo.id),
+                            live_lane_inputs(
+                                holders, slack_info, queue_info, sibling_info
+                            ),
                         ),
                     )
                 )

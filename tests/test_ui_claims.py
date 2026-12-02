@@ -334,12 +334,12 @@ def test_a_claimed_branch_reads_with_an_agent_and_keeps_what_it_would_be(tmp_pat
     (holder,) = a["claim"]["holders"]
     assert holder["state"] == "working" and holder["stale"] is False
     assert holder["link"] == {"label": "Open session", "href": "claude://x/1"}
-    chip = next(c for c in a["status"]["now"] if c["dimension"] == "next")
-    assert (chip["value"], chip["who"], chip["would_be"]) == (
-        "claimed",
-        "agent",
-        "Resolve comments",
+    lanes = {state["lane"]: state for state in a["status"]["lane_states"]}
+    assert (lanes["next"]["kind"], lanes["next"]["detail"]) == (
+        "next_claimed",
+        "would be: Resolve comments",
     )
+    assert lanes["claim"]["kind"].startswith("claim_agent_")
     assert branches(client)["devon/c"]["claim"] == {"holders": []}
 
 

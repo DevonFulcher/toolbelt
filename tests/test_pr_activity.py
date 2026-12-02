@@ -1,4 +1,4 @@
-"""Ages, CI failure counting and the event timeline, from canned PR facts."""
+"""Ages and CI failure counting, from canned PR facts."""
 
 from datetime import UTC, datetime, timedelta
 
@@ -170,59 +170,6 @@ class TestCiFailureCount:
 
         assert derive_activity(facts(commit_rollups=rollups), NOW).ci_failure_count == 1
 
-    def test_force_pushed_away_commits_still_count(self):
-        history = (
-            item(3, pa.FORCE_PUSH, oid="dead", ci="FAILURE"),
-            item(4, pa.FORCE_PUSH, oid="beef", ci="SUCCESS"),
-        )
-        rollups = (("a1", "FAILURE"),)
-
-        activity = derive_activity(facts(commit_rollups=rollups, items=history), NOW)
-
-        assert activity.ci_failure_count == 2
-
-    def test_a_force_pushed_commit_that_is_also_listed_counts_once(self):
-        history = (item(3, pa.FORCE_PUSH, oid="a1", ci="FAILURE"),)
-        rollups = (("a1", "FAILURE"),)
-
-        activity = derive_activity(facts(commit_rollups=rollups, items=history), NOW)
-
-        assert activity.ci_failure_count == 1
-
-
-class TestTimeline:
-    def test_starts_with_opened_and_is_in_time_order(self):
-        history = (
-            item(9, pa.MERGED, detail="merged"),
-            item(2, pa.COMMIT, detail="abc1234 Fix"),
-            item(5, pa.REVIEW, actor="sam", detail="approved"),
-        )
-
-        timeline = derive_activity(facts(items=history), NOW).timeline
-
-        assert [(e.kind, e.actor) for e in timeline] == [
-            (pa.OPENED, "devon"),
-            (pa.COMMIT, "devon"),
-            (pa.REVIEW, "sam"),
-            (pa.MERGED, "devon"),
-        ]
-        assert timeline[0].detail == "Add the thing"
-        assert timeline[0].time == at(0)
-
-    def test_events_at_the_same_instant_keep_github_order(self):
-        history = (
-            item(3, pa.READY_FOR_REVIEW),
-            item(3, pa.REVIEW_REQUESTED, subject="sam"),
-        )
-
-        timeline = derive_activity(facts(items=history), NOW).timeline
-
-        assert [e.kind for e in timeline] == [
-            pa.OPENED,
-            pa.READY_FOR_REVIEW,
-            pa.REVIEW_REQUESTED,
-        ]
-
 
 class TestFormatAge:
     def test_compact_units(self):
@@ -261,27 +208,6 @@ class TestFormatAge:
 
 
 class TestPreOpenCommits:
-    def test_commits_pushed_before_the_pr_was_opened_come_before_opened(self):
-        # The PR's commits are reported whatever their date; the client puts
-        # the ones before the PR opened inside the task's working phase.
-        activity = derive_activity(
-            facts(
-                items=(
-                    item(-30, pa.COMMIT, detail="aaa1111 first"),
-                    item(-2, pa.COMMIT, detail="bbb2222 second"),
-                    item(1, pa.COMMIT, detail="ccc3333 third"),
-                )
-            ),
-            NOW,
-        )
-
-        assert [(e.kind, e.detail) for e in activity.timeline] == [
-            ("commit", "aaa1111 first"),
-            ("commit", "bbb2222 second"),
-            ("opened", "Add the thing"),
-            ("commit", "ccc3333 third"),
-        ]
-
     def test_the_pr_age_still_counts_from_the_pr_not_the_commits(self):
         activity = derive_activity(
             facts(items=(item(-30, pa.COMMIT, detail="aaa1111 first"),)), NOW
@@ -317,17 +243,3 @@ class TestCommitCiPhases:
             pa.CiPhase("failing", at(3)),
         )
         assert pa.commit_ci_phases("success", at(3), at(2)) == ()
-
-    def test_the_timeline_event_carries_the_completion_time(self):
-        facts_ = facts(
-            items=(
-                item(1, pa.COMMIT, oid="c1", ci="FAILURE", ci_done=at(2)),
-                item(3, pa.COMMIT, oid="c2", ci="SUCCESS"),
-            )
-        )
-
-        events = [
-            e for e in derive_activity(facts_, NOW).timeline if e.kind == pa.COMMIT
-        ]
-
-        assert [e.ci_done for e in events] == [at(2), None]

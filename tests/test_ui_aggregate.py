@@ -3,7 +3,6 @@ from them, the GitHub fetch and the endpoint. Pure inputs and an injected
 `gh` page runner and clocks: nothing touches GitHub."""
 
 import asyncio
-import json
 import re
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
@@ -23,7 +22,6 @@ from toolbelt.git.stack.store import (
 from toolbelt.ui import aggregate as agg
 from toolbelt.ui import api_models as api
 from toolbelt.ui import pr_activity as act
-from toolbelt.ui import pr_states
 from toolbelt.ui.aggregate import PrRecord, TaskFact
 from toolbelt.ui.aggregate_feed import (
     OPEN_SWEEP_INTERVAL,
@@ -35,11 +33,10 @@ from toolbelt.ui.aggregate_feed import (
 )
 from toolbelt.ui.app import create_app
 from toolbelt.ui.pr_activity import PrFacts, TimelineItem
-from toolbelt.ui.timeline_lanes import LANE_SOURCES, NEXT_LANE_KINDS
+from toolbelt.ui.timeline_lanes import LANE_LIST, NEXT_LANE_KINDS
 
 # A Monday, so the window's weeks line up with the test's hours.
 MONDAY = datetime(2026, 10, 5, tzinfo=UTC)
-VECTORS = Path(__file__).parent.parent / "web" / "src" / "testing" / "phaseVectors.json"
 
 
 def at(hours: float) -> datetime:
@@ -142,60 +139,6 @@ def states(record: PrRecord, now_hours: float) -> list[tuple[float, float, str]]
     ]
 
 
-# ---- parity with the card timeline's phase rules ----------------------------------
-
-
-_CI_BACK = {"failed": "FAILURE", "success": "SUCCESS", "pending": "PENDING", "": None}
-
-
-@pytest.mark.parametrize(
-    "case", json.loads(VECTORS.read_text())["cases"], ids=lambda c: c["name"]
-)
-def test_the_phases_match_the_card_timelines_for_the_shared_vectors(case):
-    start = MONDAY
-    items = tuple(
-        TimelineItem(
-            time=start + timedelta(minutes=e["t"]),
-            kind=e["kind"],
-            actor=e["actor"],
-            detail=e["detail"],
-            subject=e["subject"],
-            oid=f"oid{e['t']}",
-            ci=_CI_BACK[e["ci"]],
-            ci_done=start + timedelta(minutes=e["ciDone"]) if "ciDone" in e else None,
-        )
-        for e in case["events"]
-    )
-    facts = PrFacts(
-        number=1,
-        title="t",
-        author="me",
-        base_ref="main",
-        head_oid="",
-        state={"open": "OPEN", "merged": "MERGED", "closed": "CLOSED"}[case["state"]],
-        is_draft=case["draft"],
-        created_at=start,
-        merged_at=None,
-        closed_at=None,
-        requested_reviewers=(),
-        commit_rollups=(),
-        items=items,
-    )
-
-    spans = agg.phase_spans(
-        facts,
-        review_now=case["review"],
-        start=start + timedelta(minutes=case["start"]),
-        end=start + timedelta(minutes=case["end"]),
-    )
-
-    got = [
-        [kind, (t0 - start).total_seconds() / 60, (t1 - start).total_seconds() / 60]
-        for kind, t0, t1 in spans
-    ]
-    assert got == case["spans"]
-
-
 # ---- reconstructing a PR's states ---------------------------------------------------------
 
 
@@ -292,21 +235,6 @@ def test_a_pending_head_commit_is_running_until_the_end():
     record = pr(items=(commit(2, "PENDING", "c1"),))
 
     assert states(record, now_hours=6) == [(0, 2, "request_review"), (2, 6, "wait_ci")]
-
-
-def test_a_force_push_ends_failing_and_the_pr_is_ready_without_a_request():
-    record = pr(
-        items=(
-            commit(1, "ERROR", "c1"),
-            item(act.FORCE_PUSH, 3, oid="c1", ci="ERROR"),
-        )
-    )
-
-    assert states(record, now_hours=5) == [
-        (0, 1, "request_review"),
-        (1, 3, "fix_ci"),
-        (3, 5, "request_review"),
-    ]
 
 
 def test_a_closed_pr_stops_and_a_reopened_one_resumes():
@@ -842,22 +770,6 @@ def test_coverage_says_how_much_has_a_recorded_start():
 
     assert len(result.prs) == 2
     assert result.coverage.task_starts_since == "2026-10-04T19:00:00Z"
-
-
-def test_the_next_lanes_legend_is_taken_from_the_state_catalog():
-    from toolbelt.ui.timeline_lanes import LANES, NEXT_LANE_KINDS, next_phase
-
-    phases = LANES["next"].phases
-
-    assert list(phases) == [next_phase(kind) for kind in NEXT_LANE_KINDS]
-    for kind in NEXT_LANE_KINDS:
-        state = pr_states.lookup("next", kind)
-        span = phases[next_phase(kind)]
-        assert (span.label, span.tone, span.legend) == (
-            state.label,
-            state.tone,
-            state.legend,
-        )
 
 
 # ---- fetching and the endpoint ------------------------------------------------------------------
@@ -1803,7 +1715,7 @@ def test_conflicts_threads_and_slack_enter_next_from_what_was_recorded():
         fact("branch-1", None, node_id="n1", number=1),
         lanes=(
             *lanes_of("git", lane_phase("git_conflicting", 2, 4)),
-            *lanes_of("review", lane_phase("comments_open", 6, 8)),
+            *lanes_of("comments", lane_phase("comments_open", 6, 8)),
             api.TimelineLane(
                 lane="slack",
                 events=[
@@ -1880,10 +1792,10 @@ def test_a_lane_layer_lists_each_markers_times_in_the_window():
 def test_the_lanes_the_aggregate_skips_say_why_and_the_rest_have_a_layer():
     result = compute([pr(1, created=0)])
 
-    skipped = {s.id for s in LANE_SOURCES if s.aggregate_skip}
-    assert skipped == {"ci"}
+    skipped = {s.id for s in LANE_LIST if s.aggregate_skip}
+    assert skipped == {"siblings"}
     assert [lane.lane for lane in result.lanes] == [
-        s.id for s in LANE_SOURCES if s.id not in skipped
+        s.id for s in LANE_LIST if s.id not in skipped
     ]
 
 

@@ -14,18 +14,16 @@ PR merged or closed (a reopened PR counts again from the reopening).
 (``next_action.py``), the same one the card shows: ``task_segments`` runs
 ``next_action`` itself at every moment something it reads changed, so there is
 no second set of states to keep in step. The PR's own state (draft, review,
-CI) is replayed from its timeline; conflicts, open review threads, claims,
-decisions and Slack posts come from the task's lanes (``lane_history``), which
-hold what ``tt ui`` recorded. The card timeline draws the same function's
-result as its "next" lane, and ``Aggregate.lanes`` aggregates every lane the
-registry counts (``timeline_lanes.LANE_SOURCES`` without an ``aggregate_skip``):
-at each sampled instant, how many of the tasks in flight had a span of each of
-its kinds, and when its markers happened. "Who is it waiting on" groups the
-"next" lane by ``who``. A lane added to the registry gets a layer, or says why
-not. The draft, waiting, approved and CI-failing spans still follow the card
-timeline's phase rules exactly (``phase_spans`` mirrors ``phaseSpans`` in
-``web/src/logic/timeline.ts``; one shared set of vectors is checked against
-both).
+CI) is replayed from its timeline (``pr_history.replay``); conflicts, open
+review threads, claims, decisions and Slack posts come from the task's lanes
+(``lane_history``), which hold what ``tt ui`` recorded. The card draws the
+same function's result as its "next" lane, and ``Aggregate.lanes`` aggregates
+every lane the registry counts (``timeline_lanes.LANE_LIST`` without an
+``aggregate_skip``): at each sampled instant, how many of the tasks in flight
+had a span of each of its kinds, and when its markers happened. The PR, Review
+and CI lanes come from GitHub's timeline of each PR (``with_pr_lanes``), the
+same rows the card draws. "Who is it waiting on" groups the "next" lane by
+``who``. A lane added to the registry gets a layer, or says why not.
 
 **What history cannot give.** Where nothing was recorded (before ``tt ui``
 first saw a branch, or for a PR that was never a tracked branch), conflicts,
@@ -57,9 +55,11 @@ from toolbelt.git.stack.store import AgentTurn
 from toolbelt.ui import api_models as api
 from toolbelt.ui import next_action as na
 from toolbelt.ui import pr_activity as act
+from toolbelt.ui.lane_history import with_pr_lanes
 from toolbelt.ui.pr_activity import PrFacts, TimelineItem
+from toolbelt.ui.pr_history import Flags, replay
 from toolbelt.ui.slack_posts import DEFAULT_BUMP_AFTER
-from toolbelt.ui.timeline_lanes import LANE_SOURCES, next_phase
+from toolbelt.ui.timeline_lanes import LANE_LIST, PrHistory, next_phase
 
 WINDOWS = (4, 12, 26, 52)
 DEFAULT_WEEKS = 12
@@ -231,160 +231,6 @@ class TaskFact:
 # ---- replaying a PR's events ------------------------------------------------------
 
 
-@dataclass(frozen=True)
-class Flags:
-    draft: bool = False
-    #: A review request is outstanding and the PR is not a draft.
-    waiting: bool = False
-    approved: bool = False
-    #: A reviewer's latest review (not dismissed or superseded by an
-    #: approval) requests changes.
-    changes: bool = False
-    failing: bool = False
-    running: bool = False
-
-
-_CI_DONE = "ci_done"  # a synthetic event: a commit's checks completed
-
-
-def _ci_result(rollup: str | None) -> str:
-    if rollup is None:
-        return ""
-    if rollup in act.CI_FAILED_ROLLUPS:
-        return "failed"
-    return "success" if rollup == "SUCCESS" else "pending"
-
-
-def replay(
-    facts: PrFacts,
-    *,
-    review_now: str,
-    until: datetime,
-) -> list[tuple[datetime, Flags]]:
-    """The PR's flags after each event, in time order (the state holding from
-    that time until the next entry). The card timeline's rules, plus
-    ``changes``; ``running`` and ``failing`` follow ``act.commit_ci_phases``.
-    Events after ``until`` are ignored."""
-    items = [item for item in facts.items if item.time <= until]
-    done = facts.state in ("MERGED", "CLOSED")
-    # An approval that is no longer standing now ended at the next push.
-    stale_on_push = not done and review_now not in ("approved", "")
-    toggles = [
-        item
-        for item in items
-        if item.kind in (act.READY_FOR_REVIEW, act.CONVERTED_TO_DRAFT)
-    ]
-    draft = toggles[0].kind == act.READY_FOR_REVIEW if toggles else facts.is_draft
-
-    # Each commit's checks completing is an event of its own.
-    synthetic = [
-        TimelineItem(time=item.ci_done, kind=_CI_DONE, actor="", oid=item.oid)
-        for item in items
-        if item.kind == act.COMMIT
-        and item.ci_done is not None
-        and item.time < item.ci_done <= until
-    ]
-    events = sorted([*items, *synthetic], key=lambda item: item.time)
-
-    pending: set[str] = set()
-    approvers: set[str] = set()
-    changes: set[str] = set()
-    failing = False
-    running = False
-    #: Whether the head commit's checks failed once they complete.
-    fails_when_done = False
-    head: str | None = None
-    points: list[tuple[datetime, Flags]] = [(facts.created_at, Flags(draft=draft))]
-    for event in events:
-        who = event.subject or event.actor
-        if event.kind == act.READY_FOR_REVIEW:
-            draft = False
-        elif event.kind == act.CONVERTED_TO_DRAFT:
-            draft = True
-        elif event.kind == act.REVIEW_REQUESTED:
-            pending.add(who)
-        elif event.kind == act.REVIEW_REQUEST_REMOVED:
-            pending.discard(who)
-        elif event.kind == act.REVIEW:
-            pending.discard(who)
-            if event.detail == "approved":
-                approvers.add(who)
-                changes.discard(who)
-            elif event.detail == "requested changes":
-                approvers.discard(who)
-                changes.add(who)
-            elif event.detail == "review dismissed":
-                approvers.discard(who)
-                changes.discard(who)
-        elif event.kind in (act.COMMIT, act.FORCE_PUSH):
-            if stale_on_push:
-                approvers.clear()
-            phases = (
-                act.commit_ci_phases(_ci_result(event.ci), event.time, event.ci_done)
-                if event.kind == act.COMMIT
-                else ()
-            )
-            first = phases[0].kind if phases else ""
-            running = first == "running"
-            failing = first == "failing"
-            fails_when_done = len(phases) > 1 and phases[1].kind == "failing"
-            head = event.oid if event.kind == act.COMMIT else None
-        elif event.kind == _CI_DONE:
-            if event.oid == head:
-                running = False
-                failing = fails_when_done
-        else:
-            continue
-        points.append(
-            (
-                # A commit can predate the PR; the state holds from its
-                # creation (as the card clamps to the track's start).
-                max(event.time, facts.created_at),
-                Flags(
-                    draft=draft,
-                    waiting=bool(pending) and not draft,
-                    approved=bool(approvers),
-                    changes=bool(changes),
-                    failing=failing,
-                    running=running,
-                ),
-            )
-        )
-    return points
-
-
-def phase_spans(
-    facts: PrFacts,
-    *,
-    review_now: str,
-    start: datetime,
-    end: datetime,
-) -> list[tuple[str, datetime, datetime]]:
-    """The card timeline's phases (draft, waiting, approved, ci_running,
-    ci_failing) as
-    ``(kind, t0, t1)``, sorted: the same result as ``phaseSpans`` in
-    ``web/src/logic/timeline.ts`` for the same events (a shared test vector
-    file keeps them in step)."""
-    points = replay(facts, review_now=review_now, until=end)
-    spans: list[tuple[str, datetime, datetime]] = []
-    attributes = {"ci_running": "running", "ci_failing": "failing"}
-    for kind in ("draft", "waiting", "approved", "ci_running", "ci_failing"):
-        attribute = attributes.get(kind, kind)
-        began: datetime | None = None
-        for when, flags in points:
-            when = min(max(when, start), end)
-            on = getattr(flags, attribute)
-            if on and began is None:
-                began = when
-            elif not on and began is not None:
-                if when > began:
-                    spans.append((kind, began, when))
-                began = None
-        if began is not None and end > began:
-            spans.append((kind, began, end))
-    return sorted(spans, key=lambda span: span[1])
-
-
 # ---- a PR's life as segments ----------------------------------------------------------
 
 
@@ -444,16 +290,6 @@ def _on(
     return any(lo <= at < hi for lo, hi, _ in spans)
 
 
-def _review_of(flags: Flags) -> ReviewState:
-    if flags.changes:
-        return ReviewState.REVIEWED
-    if flags.approved:
-        return ReviewState.APPROVED
-    if flags.waiting:
-        return ReviewState.REQUESTED
-    return ReviewState.NONE
-
-
 def task_segments(
     pr: PrRecord | None,
     started: datetime | None,
@@ -486,7 +322,7 @@ def task_segments(
         return []
 
     conflicts = _active(lanes, "git", now)
-    threads = _active(lanes, "review", now)
+    threads = _active(lanes, "comments", now)
     claims = _active(lanes, "claim", now)
     decisions = _active(lanes, "decision", now)
     validated = _active(lanes, "personal_review", now)
@@ -520,7 +356,7 @@ def task_segments(
                 else CiState.RUNNING
                 if flags.running
                 else CiState.SUCCESS,
-                review=_review_of(flags),
+                review=flags.review(),
                 url=None,
                 open_comments=int(has_threads),
                 has_conflicts=_on(conflicts, at),
@@ -921,7 +757,7 @@ def compute(
     task_lanes: list[tuple[api.TimelineLane, ...]] = []
     for task, segments in zip(with_pr, resolved, strict=True):
         lives.append(list(segments))
-        task_lanes.append(with_next_lane(task.lanes, segments, now))
+        task_lanes.append(with_next_lane(_with_pr_lanes(task, now), segments, now))
     tasks_without_pr = 0
     for task in tasks:
         if task.pr is None and task.started is not None:
@@ -930,7 +766,9 @@ def compute(
             )
             if segments:
                 lives.append(segments)
-                task_lanes.append(with_next_lane(task.lanes, segments, now))
+                task_lanes.append(
+                    with_next_lane(_with_pr_lanes(task, now), segments, now)
+                )
                 tasks_without_pr += 1
 
     instants = sample_instants(start, now, lives, lane_boundaries(task_lanes, now))
@@ -1040,6 +878,23 @@ def sample_instants(
     )
 
 
+def _with_pr_lanes(task: Task, now: datetime) -> tuple[api.TimelineLane, ...]:
+    """The task's lanes with those GitHub's timeline of its PR gives."""
+    pr = task.pr
+    return tuple(
+        with_pr_lanes(
+            task.lanes,
+            PrHistory(
+                facts=pr.facts if pr is not None else None,
+                review_now=pr.review_now if pr is not None else "",
+                started=task.started,
+                archived=task.ended,
+                now=now,
+            ),
+        )
+    )
+
+
 def with_next_lane(
     lanes: Sequence[api.TimelineLane], segments: Sequence[Segment], now: datetime
 ) -> tuple[api.TimelineLane, ...]:
@@ -1070,7 +925,7 @@ def lane_boundaries(
     task_lanes: Sequence[Sequence[api.TimelineLane]], now: datetime
 ) -> list[datetime]:
     """Where the aggregated lanes' spans start and end."""
-    counted = {source.id for source in LANE_SOURCES if source.aggregate_skip is None}
+    counted = {source.id for source in LANE_LIST if source.aggregate_skip is None}
     return [
         datetime.fromisoformat(edge)
         for lanes in task_lanes
@@ -1121,7 +976,7 @@ def lane_layers(
         for index, segment in enumerate(flight):
             inflight[index] += segment is not None
     layers: list[api.AggregateLane] = []
-    for source in LANE_SOURCES:
+    for source in LANE_LIST:
         if source.aggregate_skip is not None:
             continue
         phase_groups = [
