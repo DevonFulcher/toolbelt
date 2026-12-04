@@ -14,6 +14,7 @@ import { subtreeIds } from "../store/selectors";
 import { useApp } from "../store/StoreContext";
 import { Dialog } from "./Dialog";
 import { StableSelect } from "./StableSelect";
+import { PillButton } from "./presentation";
 
 /** The trunk, then the repo's other branches that are not finished, as one string so the selector's result is stable. */
 function useOptions(id: string, info: SetParentInfo): string[] {
@@ -48,15 +49,13 @@ export function SetParentControls({ id, name, info }: { id: string; name: string
   const working = accepted !== null || info.setting !== null;
   return (
     <>
-      <button
-        type="button"
-        className="agents-toggle"
+      <PillButton
         disabled={working}
         title="Repoint this branch's stack parent"
         onClick={() => setOpen(true)}
       >
         {working ? "Setting parent…" : "Change parent"}
-      </button>
+      </PillButton>
       {info.notice !== null && !working && (
         <div className="error" role="alert">
           {info.notice}

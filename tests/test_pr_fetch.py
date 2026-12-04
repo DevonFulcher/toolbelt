@@ -1060,3 +1060,39 @@ def test_the_gap_survives_the_cached_lookup_round_trip():
 def test_the_query_asks_for_the_required_checks_and_the_head_commits_suites():
     assert "requiredStatusChecks { context }" in PR_QUERY
     assert "checkSuites(first: 100) { nodes { conclusion } }" in PR_QUERY
+
+
+def _asked_again(*logins: str, **overrides):
+    reviews = {
+        "nodes": [
+            {
+                "state": "CHANGES_REQUESTED",
+                "submittedAt": "2026-10-02T00:00:00Z",
+                "body": "",
+                "url": "u",
+                "author": {"__typename": "User", "login": "sam"},
+            }
+        ]
+    }
+    requests = {
+        "nodes": [
+            {"requestedReviewer": {"__typename": "User", "login": who}}
+            for who in logins
+        ]
+    }
+    node = pr_node(
+        reviews=reviews,
+        reviewRequests=requests,
+        reviewDecision="CHANGES_REQUESTED",
+        **overrides,
+    )
+    return parse_snapshot(response(node)).status.review.value
+
+
+def test_changes_requested_by_someone_asked_to_review_again_waits_for_them():
+    assert _asked_again("sam") == "requested"
+
+
+def test_changes_requested_stays_while_one_requester_was_not_asked_again():
+    assert _asked_again("kim") == "reviewed"
+    assert _asked_again() == "reviewed"

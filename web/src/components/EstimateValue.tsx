@@ -3,6 +3,7 @@ import type { BranchExtras } from "../api/generated";
 import { estimateText } from "../logic/finishEstimate";
 import { browserTimeZone } from "../logic/localTime";
 import { EstimateDialog } from "./EstimateDialog";
+import { PillButton } from "./presentation";
 
 /** A task's estimated finish: the champion model's median and p80 from now,
  * the explanation and the instants in the tooltip, and a button that opens
@@ -26,9 +27,9 @@ export function EstimateValue({
       <span className={text.known ? "estimate" : "muted estimate"} title={text.title}>
         {text.text}
       </span>{" "}
-      <button type="button" className="agents-toggle" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+      <PillButton aria-haspopup="dialog" onClick={() => setOpen(true)}>
         Models
-      </button>
+      </PillButton>
       {open && <EstimateDialog id={extras.id} branch={branch} now={now} onClose={close} />}
     </>
   );

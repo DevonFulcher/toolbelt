@@ -119,6 +119,7 @@ def replay(
             draft = True
         elif event.kind == act.REVIEW_REQUESTED:
             pending.add(who)
+            changes.discard(who)  # asked again: the PR waits for their review
         elif event.kind == act.REVIEW_REQUEST_REMOVED:
             pending.discard(who)
         elif event.kind == act.REVIEW:

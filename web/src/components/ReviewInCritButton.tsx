@@ -3,15 +3,14 @@
 
 import { useState } from "react";
 import { reviewInCrit } from "../api/client";
+import { PillButton } from "./presentation";
 
 export function ReviewInCritButton({ id, name }: { id: string; name: string }) {
   const [opening, setOpening] = useState(false);
   const [error, setError] = useState<string | null>(null);
   return (
     <>
-      <button
-        type="button"
-        className="agents-toggle"
+      <PillButton
         disabled={opening}
         title={`Open what ${name} changes against its parent in crit`}
         onClick={() => {
@@ -23,7 +22,7 @@ export function ReviewInCritButton({ id, name }: { id: string; name: string }) {
         }}
       >
         {opening ? "Opening crit…" : "Review in crit"}
-      </button>
+      </PillButton>
       {error !== null && (
         <div className="error" role="alert">
           {error}

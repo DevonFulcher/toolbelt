@@ -38,7 +38,7 @@ import { ReviewInCritButton } from "./ReviewInCritButton";
 import { SetParentControls } from "./SetParentControls";
 import { SlackDialog } from "./SlackDialog";
 import { Timeline } from "./Timeline";
-import { Age, ExternalLink, Pill, WHO_TEXT, WHO_TONE } from "./presentation";
+import { Age, ExternalLink, Pill, PillButton, WHO_TEXT, WHO_TONE } from "./presentation";
 import { useNow, useSecondNow } from "./useNow";
 import { formatElapsed } from "../logic/format";
 import "./card-conflicts.css";
@@ -102,12 +102,18 @@ function LaneSlot({
   catalog,
   states,
   placeholder,
+  href,
+  pillText,
   children,
 }: {
   id: LaneId;
   catalog: Catalog;
   states: LaneStates;
   placeholder?: ReactNode;
+  /** Where the pill goes when pressed (the place the state is shown on GitHub, Jira or Slack), if known. */
+  href?: string | null;
+  /** The pill's text when it says more than the state's label (the PR lane adds the number). */
+  pillText?: string;
   children?: ReactNode;
 }) {
   const spec = catalog.lanes.find((lane) => lane.id === id);
@@ -123,8 +129,8 @@ function LaneSlot({
   }
   return (
     <Slot id={id} label={spec.label} state={spec.resting.includes(state.kind) ? "na" : "ok"}>
-      <Pill tone={catalog.lane_phases[state.kind].tone} title={state.detail || undefined}>
-        {state.label}
+      <Pill tone={catalog.lane_phases[state.kind].tone} title={state.detail || undefined} href={href}>
+        {pillText ?? state.label}
       </Pill>
       {children ? <> {children}</> : null}
     </Slot>
@@ -493,8 +499,8 @@ export const Card = memo(
               "–"
             )}
           </Slot>
-          <LaneSlot id="jira" catalog={catalog} states={states} />
-          <LaneSlot id="slack" catalog={catalog} states={states}>
+          <LaneSlot id="jira" catalog={catalog} states={states} href={branch.task?.href} />
+          <LaneSlot id="slack" catalog={catalog} states={states} href={slack?.posted ? slack.thread_link : null}>
             {slack && <SlackStatus slack={slack} />}
           </LaneSlot>
           <Slot id="slack_age" label="Post age" state={slack?.last_at ? "ok" : "na"}>
@@ -736,18 +742,17 @@ function SiblingConflictSummary({ siblings }: { siblings: SiblingConflictsInfo }
 
   return (
     <span className="sibling-conflicts">
-      <button
+      <PillButton
         ref={trigger}
-        type="button"
-        className="sibling-conflicts-trigger"
+        tone={tone}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? popupId : undefined}
         aria-label={`Show conflict details: ${label}`}
         onClick={() => setOpen((before) => !before)}
       >
-        <Pill tone={tone}>{label}</Pill>
-      </button>
+        {label}
+      </PillButton>
       {open && (
         <div id={popupId} className="sibling-conflicts-popup" role="dialog" aria-label="Conflict details">
           <div className="sibling-conflicts-popup-head">
@@ -812,15 +817,14 @@ function MergeButton({ id, status }: { id: string; status: LoadedStatus }) {
   const target = status.pr_number !== null ? `PR #${status.pr_number}` : "this PR";
   return (
     <>
-      <button
-        type="button"
-        className="merge-button"
+      <PillButton
+        solid
         aria-haspopup="dialog"
         title="Asks before running toolbelt git merge for this PR"
         onClick={() => setOpen(true)}
       >
         Merge
-      </button>
+      </PillButton>
       {open && <MergeDialog id={id} target={target} onClose={() => setOpen(false)} />}
     </>
   );
@@ -839,9 +843,7 @@ function SlackStatus({ slack }: { slack: SlackInfo }) {
       ) : slack.posting ? (
         "Posting in Slack…"
       ) : slack.posted && slack.thread_link ? (
-        <a href={slack.thread_link} target="_blank" rel="noreferrer">
-          {LAST_KIND_LABEL[slack.last_kind ?? "post"]}
-        </a>
+        <span className="muted">{LAST_KIND_LABEL[slack.last_kind ?? "post"]}</span>
       ) : null}
       {slack.notice && !slack.posting && !slack.publishing && (
         <span className="error" role="alert">
@@ -859,15 +861,9 @@ function ReassignButton({ id }: { id: string }) {
   return (
     <>
       {" "}
-      <button
-        type="button"
-        className="link-button"
-        aria-haspopup="dialog"
-        title="Ask someone else to review it, in its Slack thread"
-        onClick={() => setOpen(true)}
-      >
+      <PillButton aria-haspopup="dialog" title="Ask someone else to review it, in its Slack thread" onClick={() => setOpen(true)}>
         Reassign
-      </button>
+      </PillButton>
       {open && <SlackDialog id={id} reassign onClose={() => setOpen(false)} />}
     </>
   );
@@ -883,7 +879,7 @@ function PersonalReviewButton({ id }: { id: string }) {
   const target: ViewState = { ...view, view: "review", repo: String(branch.repo_id), base: branch.parent, head: branch.name, file: "" };
   return (
     <a
-      className="merge-button"
+      className="pill pill-button pill-solid tone-green"
       href={serializeState(target)}
       title={`Read what ${branch.name} changes against ${branch.parent}, then approve it or request changes`}
       onClick={(event) => {
@@ -901,15 +897,14 @@ function DecisionsButton({ id, session }: { id: string; session: Link | null }) 
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button
-        type="button"
-        className="merge-button"
+      <PillButton
+        solid
         aria-haspopup="dialog"
         title="An agent asked a question about this task: answer it (or delete it)"
         onClick={() => setOpen(true)}
       >
         Answer
-      </button>
+      </PillButton>
       {open && <DecisionsDialog id={id} session={session} onClose={() => setOpen(false)} />}
     </>
   );
@@ -930,9 +925,8 @@ function SlackButton({
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button
-        type="button"
-        className="merge-button"
+      <PillButton
+        solid
         aria-haspopup="dialog"
         disabled={posting}
         title={
@@ -951,7 +945,7 @@ function SlackButton({
           : publishing
             ? "Publish PR"
             : status.next.label}
-      </button>
+      </PillButton>
       {open && <SlackDialog id={id} onClose={() => setOpen(false)} publish={publishing} />}
     </>
   );
@@ -1106,36 +1100,42 @@ function LoadedPrSlots({ status, catalog, states }: { status: LoadedStatus; cata
     </details>
   );
   const commentsHref = reviewLinkHref(status);
+  const checksHref = status.pr_url ? `${status.pr_url}/checks` : null;
   const humanComments = status.open_comments - status.open_comments_bot;
   return (
     <>
       <Slot id="title" label="PR title" state={detail && hasPr ? "ok" : "na"}>
         {detail && hasPr ? <span title={detail.title}>{detail.title}</span> : hasPr ? "PR details unavailable" : "no PR"}
       </Slot>
-      <LaneSlot id="pr" catalog={catalog} states={states}>
-        {status.pr_url && (
-          <>
-            <ExternalLink href={status.pr_url}>{status.pr_number !== null ? `#${status.pr_number}` : "PR"}</ExternalLink>
-            <CopyButton text={status.pr_url} what="PR URL" />
-          </>
-        )}
+      <LaneSlot
+        id="pr"
+        catalog={catalog}
+        states={states}
+        href={status.pr_url}
+        pillText={
+          status.pr_url && status.pr_number !== null && states.get("pr")
+            ? `${states.get("pr")?.label} #${status.pr_number}`
+            : undefined
+        }
+      >
+        {status.pr_url && <CopyButton text={status.pr_url} what="PR URL" />}
       </LaneSlot>
-      <LaneSlot id="review" catalog={catalog} states={states}>
+      <LaneSlot id="review" catalog={catalog} states={states} href={status.pr_url}>
         {reviewText}
       </LaneSlot>
-      <LaneSlot id="ci" catalog={catalog} states={states} />
-      <LaneSlot id="git" catalog={catalog} states={states} />
-      <LaneSlot id="comments" catalog={catalog} states={states}>
-        {humanComments > 0 &&
-          (commentsHref ? (
-            <ExternalLink href={commentsHref}>
-              <span title={reviewLinkTitle(status)}>{`${humanComments} from people`}</span>
-            </ExternalLink>
-          ) : (
-            <span>{`${humanComments} from people`}</span>
-          ))}
+      <LaneSlot id="ci" catalog={catalog} states={states} href={checksHref}>
+        {null}
+      </LaneSlot>
+      <LaneSlot id="git" catalog={catalog} states={states} href={status.pr_url} />
+      <LaneSlot id="comments" catalog={catalog} states={states} href={status.open_comments > 0 ? commentsHref : null}>
+        {humanComments > 0 && (
+          <Pill tone="amber" title={reviewLinkTitle(status)} href={commentsHref}>
+            {`${humanComments} from people`}
+          </Pill>
+        )}
+        {humanComments > 0 && status.open_comments_bot > 0 && " "}
         {status.open_comments_bot > 0 && (
-          <Pill tone="amber" title="unresolved review threads a bot (Copilot) started">
+          <Pill tone="amber" title="unresolved review threads a bot (Copilot) started" href={status.pr_url}>
             {`${status.open_comments_bot} from bots`}
           </Pill>
         )}
@@ -1181,7 +1181,7 @@ function LoadedPrSlots({ status, catalog, states }: { status: LoadedStatus; cata
             </Slot>
           )}
           <Slot id="ci_failures" label="CI failures">
-            <Pill tone={detail.ci_failures ? "red" : "green"}>
+            <Pill tone={detail.ci_failures ? "red" : "green"} href={checksHref}>
               {`${detail.ci_failures} failure${detail.ci_failures === 1 ? "" : "s"}`}
             </Pill>
           </Slot>

@@ -10,6 +10,7 @@ import { useEffect, useState } from "react";
 import { removeBranch } from "../api/client";
 import type { RemoveInfo } from "../api/generated";
 import { Dialog } from "./Dialog";
+import { PillButton } from "./presentation";
 
 export function RemoveBranchControls({ id, name, info }: { id: string; name: string; info: RemoveInfo }) {
   const [open, setOpen] = useState(false);
@@ -24,15 +25,13 @@ export function RemoveBranchControls({ id, name, info }: { id: string; name: str
   const working = accepted !== null || info.removing;
   return (
     <>
-      <button
-        type="button"
-        className="agents-toggle"
+      <PillButton
         disabled={working}
         title="Remove this branch, its worktree and its stack entry"
         onClick={() => setOpen(true)}
       >
         {working ? "Removing…" : "Remove branch"}
-      </button>
+      </PillButton>
       {info.notice !== null && !working && (
         <div className="error" role="alert">
           {info.notice}

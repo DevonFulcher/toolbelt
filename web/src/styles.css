@@ -78,6 +78,15 @@ table.stacks { border-collapse: separate; border-spacing: 0; width: 100%; min-wi
 .pill { color: var(--tone, inherit); display: inline-block; padding: 0 7px; border: 1px solid currentColor;
         border-radius: 10px; font-size: 12px; white-space: nowrap; }
 a.pill:hover { text-decoration: none; background: color-mix(in srgb, currentColor 12%, transparent); }
+/* A pill that is a link (opens in a new tab, marked with an arrow) or a button shares the pill's look,
+   hover and keyboard focus; a solid one is the action that moves the task on. */
+a.pill-link::after { content: " \2197"; font-size: 10px; opacity: .7; }
+.pill-button { font: inherit; font-size: 12px; line-height: inherit; cursor: pointer; background: transparent; }
+.pill-button:hover:not(:disabled) { border-color: currentColor; background: color-mix(in srgb, currentColor 12%, transparent); }
+.pill-button.pill-solid { color: #fff; background: var(--tone); border-color: var(--tone); font-weight: 600; padding: 1px 12px; }
+.pill-button.pill-solid:hover:not(:disabled) { background: var(--tone); border-color: var(--tone); filter: brightness(1.1); }
+.pill-button:disabled { opacity: .6; cursor: progress; }
+a.pill:focus-visible, .pill-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* Who a branch's next action is waiting on. */
 .next-you { color: var(--accent); font-weight: 600; }
 .next-others { color: var(--muted); }

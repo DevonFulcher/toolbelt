@@ -7,7 +7,7 @@ import type { AgentRunInfo, Branch, BranchExtras, CardValidation } from "../api/
 import { formatUsd } from "../logic/spendFormat";
 import { TRIGGER_LABEL, reasonText, runCost, when } from "./AgentsView";
 import { RunsDialog } from "./RunsDialog";
-import { Age, Pill } from "./presentation";
+import { Age, Pill, PillButton } from "./presentation";
 
 const NO_RUN = <span className="muted">–</span>;
 
@@ -76,9 +76,9 @@ export function AgentSlots({
           <>
             <Pill tone="purple">working</Pill>{" "}
             {run && (
-              <button type="button" className="agents-toggle" disabled={busy} onClick={() => act(() => stopAgentRun(run.run_id))}>
+              <PillButton disabled={busy} onClick={() => act(() => stopAgentRun(run.run_id))}>
                 Stop
-              </button>
+              </PillButton>
             )}
           </>
         ) : starting ? (
@@ -94,32 +94,30 @@ export function AgentSlots({
         ) : agent.reason === null ? (
           <>
             <span className="agent-ready">{`may ${TRIGGER_LABEL[agent.trigger ?? "fix_ci"].toLowerCase()} now`}</span>{" "}
-            <button type="button" className="agents-toggle" disabled={busy} onClick={() => act(() => startAgentRun(branchId))}>
+            <PillButton disabled={busy} onClick={() => act(() => startAgentRun(branchId))}>
               {busy ? "Starting…" : "Run an agent now"}
-            </button>
+            </PillButton>
           </>
         ) : (
           <>
             <span className="agent-blocked">{`${TRIGGER_LABEL[agent.trigger ?? "fix_ci"]}: ${reasonText(agent.reason)}`}</span>{" "}
             {agent.can_override && (
-              <button type="button" className="agents-toggle" disabled={busy} onClick={() => act(() => startAgentRun(branchId))}>
+              <PillButton disabled={busy} onClick={() => act(() => startAgentRun(branchId))}>
                 {busy ? "Starting…" : "Run an agent anyway"}
-              </button>
+              </PillButton>
             )}
           </>
         )}
         {agent?.validation.can_validate && !working && !starting && (
           <>
             {" "}
-            <button
-              type="button"
-              className="agents-toggle"
+            <PillButton
               disabled={busy}
               title="An agent reviews this branch against its parent, before any PR exists"
               onClick={() => act(() => validateTask(branchId))}
             >
               {busy ? "Starting…" : agent.validation.validated ? "Validate again" : "Validate"}
-            </button>
+            </PillButton>
           </>
         )}
         {agent && <ValidationNote validation={agent.validation} />}
@@ -141,9 +139,9 @@ export function AgentSlots({
                 {run.state === "running" ? (run.activity ? `Now: ${run.activity}` : "starting up…") : "no summary"}
               </span>
             )}{" "}
-            <button type="button" className="agents-toggle" aria-haspopup="dialog" onClick={() => setRunsOpen(true)}>
+            <PillButton aria-haspopup="dialog" onClick={() => setRunsOpen(true)}>
               Runs
-            </button>
+            </PillButton>
             {runsOpen && agent && <RunsDialog branch={run.branch} runs={agent.recent_runs} onClose={closeRuns} />}
           </>
         ) : (

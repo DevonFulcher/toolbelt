@@ -449,9 +449,8 @@ def _review_decision(node: dict) -> str:
     not require reviews even once someone approved: then it is worked out the
     way GitHub does for a required one, from each person's latest approval or
     change request (a later plain comment does not undo either; bots do not
-    count)."""
-    if node["reviewDecision"]:
-        return node["reviewDecision"]
+    count). Changes requested by people who have all been asked to review again
+    no longer count: the PR waits for them."""
     latest: dict[str, str] = {}
     for review in node["reviews"]["nodes"]:
         author = review.get("author") or {}
@@ -460,6 +459,20 @@ def _review_decision(node: dict) -> str:
             continue
         if review.get("state") in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED"):
             latest[login] = review["state"]
+    if node["reviewDecision"] == "CHANGES_REQUESTED":
+        # GitHub keeps this until the reviewer reviews again, even once they
+        # were asked to: then the PR waits for that review.
+        asked = {
+            _reviewer(request["requestedReviewer"])
+            for request in node["reviewRequests"]["nodes"]
+        }
+        requesters = {
+            login for login, state in latest.items() if state == "CHANGES_REQUESTED"
+        }
+        if requesters and requesters <= asked:
+            return ""
+    if node["reviewDecision"]:
+        return node["reviewDecision"]
     if "CHANGES_REQUESTED" in latest.values():
         return "CHANGES_REQUESTED"
     return "APPROVED" if "APPROVED" in latest.values() else ""

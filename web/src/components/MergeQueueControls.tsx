@@ -5,6 +5,7 @@
 import { useState } from "react";
 import { queueMerge, unqueueMerge } from "../api/client";
 import type { MergeQueueInfo } from "../api/generated";
+import { PillButton } from "./presentation";
 
 /** "8:00 AM", with the weekday when it is not today. */
 function resumeTime(iso: string): string {
@@ -41,21 +42,20 @@ export function MergeQueueControls({ id, queue }: { id: string; queue: MergeQueu
               </span>{" "}
             </>
           )}
-          <button type="button" className="agents-toggle" disabled={busy} onClick={() => act(() => unqueueMerge(id))}>
+          <PillButton disabled={busy} onClick={() => act(() => unqueueMerge(id))}>
             Cancel
-          </button>
+          </PillButton>
         </>
       )}
       {queue.can_queue && (
-        <button
-          type="button"
-          className="merge-button"
+        <PillButton
+          solid
           disabled={busy}
           title="Merges this PR on its own once it is ready: CI passed, approved, and any PR it is stacked on merged"
           onClick={() => act(() => queueMerge(id))}
         >
           Merge when ready
-        </button>
+        </PillButton>
       )}
       {(queue.notice ?? problem) && (
         <span className="error" role="alert">

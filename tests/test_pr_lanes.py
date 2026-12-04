@@ -165,6 +165,22 @@ def test_changes_requested_is_a_review_span():
     ]
 
 
+def test_asking_the_reviewer_who_requested_changes_again_waits_for_them():
+    f = facts(
+        [
+            item(2, act.REVIEW_REQUESTED, subject="lee"),
+            item(5, act.REVIEW, actor="lee", detail="requested changes"),
+            item(9, act.REVIEW_REQUESTED, subject="lee"),
+        ]
+    )
+
+    assert phases("review", history(f)) == [
+        ("review_waiting", 2, 5),
+        ("review_is_changes_requested", 5, 9),
+        ("review_waiting", 9, None),
+    ]
+
+
 def test_ci_is_waiting_then_failed_then_passed_per_commit():
     f = facts(
         [

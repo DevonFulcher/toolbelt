@@ -49,11 +49,16 @@ export const WHO_TONE: Record<Who, Tone> = {
   none: "gray",
 };
 
-/** A pill; with an `href` it is a link that opens in a new tab. */
+/**
+ * The one look for a status or an action on a card: a pill. Three forms share it
+ * (`pill`, `a.pill` and `button.pill-button`) so hover, keyboard focus and the
+ * disabled state are the same everywhere. With an `href` the pill is a link that
+ * opens in a new tab (marked with an arrow); without one it is plain text.
+ */
 export function Pill({ tone, title, href, children }: { tone: Tone; title?: string; href?: string | null; children: string }) {
   if (href) {
     return (
-      <a className={`pill tone-${tone}`} title={title} href={href} target="_blank" rel="noopener">
+      <a className={`pill pill-link tone-${tone}`} title={title} href={href} target="_blank" rel="noopener">
         {children}
       </a>
     );
@@ -62,6 +67,22 @@ export function Pill({ tone, title, href, children }: { tone: Tone; title?: stri
     <span className={`pill tone-${tone}`} title={title}>
       {children}
     </span>
+  );
+}
+
+/** A pill that does something when pressed. `solid` (filled) is for the action that moves the task on (Merge, Publish); the rest are outlined. Say what it is doing in `children` while `disabled`. */
+export function PillButton({
+  tone = "gray",
+  solid = false,
+  className,
+  ...rest
+}: { tone?: Tone; solid?: boolean } & Omit<React.ComponentProps<"button">, "type">) {
+  return (
+    <button
+      type="button"
+      className={`pill pill-button tone-${solid ? "green" : tone}${solid ? " pill-solid" : ""}${className ? ` ${className}` : ""}`}
+      {...rest}
+    />
   );
 }
 

@@ -4,6 +4,7 @@
 // event drops the card once it is stored.
 import { useState } from "react";
 import type { ReviewCommentInfo } from "../api/generated";
+import { PillButton } from "./presentation";
 
 const KIND_LABEL: Record<ReviewCommentInfo["kind"], string> = {
   review: "review",
@@ -28,15 +29,15 @@ export function AcknowledgeButton({ request }: { request: () => Promise<void> })
 
   return (
     <>
-      <button
-        type="button"
-        className="merge-button acknowledge-button"
+      <PillButton
+        solid
+        className="acknowledge-button"
         disabled={busy}
         title="Marks the comments on this merged PR as read, which removes the card"
         onClick={acknowledge}
       >
         {busy ? "Acknowledging…" : "Acknowledge"}
-      </button>
+      </PillButton>
       {problem && (
         <span className="error" role="alert">
           {` ${problem}`}

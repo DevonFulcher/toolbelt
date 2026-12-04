@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { refreshBranch } from "../api/client";
+import { PillButton } from "./presentation";
 import { useApp } from "../store/StoreContext";
 
 /** Longest the button stays on "Refreshing…" when no lookup arrives. */
@@ -36,15 +37,14 @@ export function RefreshButton({ id }: { id: string }) {
 
   return (
     <>
-      <button
-        type="button"
-        className="agents-toggle refresh-pr"
+      <PillButton
+        className="refresh-pr"
         title="Look this PR up again now instead of waiting for the next poll"
         disabled={before !== null}
         onClick={press}
       >
         {before !== null ? "Refreshing…" : "Refresh"}
-      </button>
+      </PillButton>
       {problem && (
         <span className="error" role="alert">
           {` ${problem}`}

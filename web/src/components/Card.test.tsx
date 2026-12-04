@@ -554,10 +554,39 @@ describe("a lane's slot", () => {
     expect(next.querySelector(".claim-chip, .sibling-conflicts, .queue-pill, button")).toBeNull();
     expect(next.querySelector(".pill")).toHaveClass(`tone-${catalog.lane_phases.next_wait_ci.tone}`);
     expect(within(slotOf("claim")).getByText("agent working")).toBeInTheDocument();
-    expect(within(slotOf("slack")).getByRole("link", { name: "Posted in Slack" })).toBeInTheDocument();
+    expect(within(slotOf("slack")).getByRole("link", { name: "Shared in Slack" })).toBeInTheDocument();
     expect(within(slotOf("merge_queue")).getByRole("button", { name: "Cancel" })).toBeInTheDocument();
     expect(within(slotOf("siblings")).getByRole("button", { name: /Show conflict details/ })).toBeInTheDocument();
     expect(within(slotOf("decision")).getByRole("button", { name: "Answer" })).toBeInTheDocument();
+  });
+
+  test("a lane's pill is the link to where the state is shown, with no second link beside it", () => {
+    showCards([
+      branch(1, "devon/a", {
+        status: pr({ pr: "draft", pr_number: 306, pr_url: "https://github.com/o/r/pull/306", open_comments: 1 }),
+      }),
+    ]);
+
+    const href = (lane: string) => slotOf(lane).querySelector("a.pill-link")?.getAttribute("href");
+    expect(within(slotOf("pr")).getByRole("link", { name: "In draft #306" })).toHaveAttribute("href", "https://github.com/o/r/pull/306");
+    expect(slotOf("pr").querySelectorAll("a")).toHaveLength(1);
+    expect(href("review")).toBe("https://github.com/o/r/pull/306");
+    expect(href("ci")).toBe("https://github.com/o/r/pull/306/checks");
+    expect(href("git")).toBe("https://github.com/o/r/pull/306");
+    expect(href("comments")).toBe("https://github.com/o/r/pull/306");
+  });
+
+  test("a lane's pill is plain text without a PR to go to", () => {
+    showCards([branch(1, "devon/none", { status: noPr() })]);
+
+    expect(slotOf("pr").querySelector("a")).toBeNull();
+    expect(slotOf("ci").querySelector("a")).toBeNull();
+  });
+
+  test("an action pill is a button with the pill look", () => {
+    showCards([branch(1, "devon/a", { status: pr() })]);
+
+    expect(screen.getByRole("button", { name: "Refresh" })).toHaveClass("pill", "pill-button");
   });
 
   test("the PR lane holds the PR link and its copy button, the Review lane the review text", () => {
@@ -572,7 +601,7 @@ describe("a lane's slot", () => {
       }),
     ]);
 
-    expect(within(slotOf("pr")).getByRole("link", { name: "#8" })).toHaveAttribute("href", "https://github.com/o/r/pull/8");
+    expect(within(slotOf("pr")).getByRole("link", { name: "Open #8" })).toHaveAttribute("href", "https://github.com/o/r/pull/8");
     expect(within(slotOf("pr")).getByRole("button", { name: /Copy/ })).toBeInTheDocument();
     expect(within(slotOf("review")).getByText("Read review text (1)")).toBeInTheDocument();
     expect(slotOf("next")).not.toHaveTextContent("Read review text");
@@ -988,7 +1017,7 @@ describe("a card while a message is posted in the background", () => {
       }),
     ]);
 
-    expect(screen.getByRole("link", { name: "Posted in Slack" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Shared in Slack" })).toHaveAttribute(
       "href",
       "https://s.slack.com/archives/C1/p1",
     );
@@ -1709,7 +1738,7 @@ describe("a card whose next action is Merge", () => {
 
     const card = document.querySelector('article[data-id="1:devon/a"]') as HTMLElement;
     expect(within(card).getByRole("button", { name: "Merge" })).toBeInTheDocument();
-    expect(card.querySelector('[data-slot="next"] .pill')).toBeNull();
+    expect(card.querySelector('[data-slot="next"] .pill:not(.pill-button)')).toBeNull();
   });
 
   test("other next actions stay pills", () => {
