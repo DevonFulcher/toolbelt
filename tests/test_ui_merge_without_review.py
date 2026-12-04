@@ -107,15 +107,18 @@ def test_a_repo_that_is_not_listed_cannot(tmp_path, fetcher):
     )
 
 
-@pytest.mark.parametrize("ci", [CiState.WAITING_FOR_APPROVAL, CiState.NOT_RUN])
-def test_a_pr_whose_ci_is_green_but_not_whole_cannot(tmp_path, fetcher, ci):
+@pytest.mark.parametrize(
+    "ci",
+    [CiState.RUNNING, CiState.FAILED, CiState.WAITING_FOR_APPROVAL, CiState.NOT_RUN],
+)
+def test_a_pr_whose_ci_has_not_passed_cannot(tmp_path, fetcher, ci):
     seed(tmp_path, {"devon/a": "main"})
     fetcher.statuses["devon/a"] = open_status(review=ReviewState.NONE, ci=ci)
 
     status = status_of(client_for(fetcher), "devon/a")
 
     assert status["can_merge_without_review"] is False
-    assert status["next"]["kind"] == "wait_ci"
+    assert status["next"]["kind"] != "merge"
 
 
 @pytest.mark.parametrize("state", [PrState.DRAFT, PrState.MERGED, PrState.CLOSED])

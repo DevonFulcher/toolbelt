@@ -409,7 +409,7 @@ def loaded_status(
             },
             "can_merge_without_review": merge_without_review
             and status.pr is PrState.OPEN
-            and status.ci not in (CiState.WAITING_FOR_APPROVAL, CiState.NOT_RUN)
+            and status.ci in (CiState.SUCCESS, CiState.NONE)
             and has_pr
             and status.url is not None
             and (parent is None or parent.pr is PrState.MERGED),
