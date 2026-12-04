@@ -522,6 +522,8 @@ def sync(
     overwrite a file with local edits, and refuses a rebase with any unstaged
     changes. On a conflict it stops with the merge or rebase in progress:
     resolve, `git add`, then rerun `sync`, which finishes the merge commit or
-    runs `git rebase --continue` for you.
+    runs `git rebase --continue` for you. A replayed commit whose conflict git
+    already resolved from a recorded resolution (rerere) needs no edit, so the
+    replay continues past it by itself.
     """
     sync_repo(merge_base_branch=merge_base_branch)

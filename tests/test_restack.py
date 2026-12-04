@@ -297,3 +297,38 @@ def test_a_landed_stack_is_synced_from_the_main_worktree_by_naming_its_branch(
     assert "devon/api" not in _branches(repo)
     assert not api_wt.exists()
     assert (tests_wt / "tests.txt").read_text() == "tests\n"
+
+
+def test_restack_continues_past_a_conflict_git_already_resolved_from_a_recorded_resolution(
+    repo: Path, tmp_path: Path
+):
+    git("config", "rerere.enabled", "true", cwd=repo)
+    git("config", "rerere.autoupdate", "true", cwd=repo)
+    api_wt = tmp_path / "wt-api"
+    create_stacked_branch("api", root=repo, wt_path=api_wt)
+    (api_wt / "shared.txt").write_text("from api\n")
+    git("add", "-A", cwd=api_wt)
+    git("commit", "-m", "api shared", cwd=api_wt)
+
+    children = []
+    for name in ("first", "second"):
+        wt = tmp_path / f"wt-{name}"
+        create_stacked_branch(name, root=api_wt, wt_path=wt)
+        (wt / "shared.txt").write_text("from api + tests\n")
+        git("add", "-A", cwd=wt)
+        git("commit", "-m", f"{name} shared", cwd=wt)
+        children.append(wt)
+    _squash_merge_to_main(repo, "shared.txt", "from main\n")
+    forge = FakeForge(merged={"devon/api"})
+
+    first, second = children
+    with pytest.raises(typer.Exit):
+        sync_stack(root=first, forge=forge)
+    (first / "shared.txt").write_text("resolved\n")
+    git("add", "shared.txt", cwd=first)
+    sync_stack(root=first, forge=forge)
+
+    sync_stack(root=second, forge=forge)  # git resolves it from the recording
+
+    assert (second / "shared.txt").read_text() == "resolved\n"
+    assert lineage.get_parent("devon/second", root=repo) == "main"

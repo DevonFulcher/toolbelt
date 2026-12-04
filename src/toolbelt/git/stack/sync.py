@@ -22,6 +22,7 @@ Worktree-per-branch is assumed: each branch is synced inside its own worktree.
 """
 
 import asyncio
+import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -263,14 +264,55 @@ def _restack(child: str, *, worktree: Path, onto: str, upstream: str) -> bool:
     False if a conflict left the rebase in progress.
     """
     if _rebase_in_progress(worktree):
-        result = run(["git", "rebase", "--continue"], cwd=worktree, check=False)
+        result = _continue_rebase(worktree)
     else:
         result = run(
             ["git", "rebase", "--onto", onto, upstream, child],
             cwd=worktree,
             check=False,
         )
+    stopped_at = _stopped_commit(worktree)
+    while result.returncode != 0 and _resolved_by_rerere(worktree):
+        result = _continue_rebase(worktree)
+        after = _stopped_commit(worktree)
+        if result.returncode != 0 and after == stopped_at:
+            break  # no progress: the rebase stops for another reason
+        stopped_at = after
     return result.returncode == 0
+
+
+def _stopped_commit(worktree: Path) -> str:
+    """The commit a rebase in progress stopped on (empty when none)."""
+    return run(
+        ["git", "rev-parse", "--quiet", "--verify", "REBASE_HEAD"],
+        cwd=worktree,
+        check=False,
+        capture_output=True,
+    ).stdout.strip()
+
+
+def _continue_rebase(worktree: Path) -> subprocess.CompletedProcess[str]:
+    return run(
+        ["git", "-c", "core.editor=true", "rebase", "--continue"],
+        cwd=worktree,
+        check=False,
+    )
+
+
+def _resolved_by_rerere(worktree: Path) -> bool:
+    """A rebase stopped on a conflict that git had already resolved from a
+    recorded resolution (``rerere``) and staged: nothing is left for a person to
+    edit, so the rebase only needs ``--continue``. False when any path is still
+    unmerged, or the rebase is not in progress."""
+    if not _rebase_in_progress(worktree):
+        return False
+    unmerged = run(
+        ["git", "ls-files", "--unmerged"],
+        cwd=worktree,
+        check=False,
+        capture_output=True,
+    )
+    return unmerged.returncode == 0 and not unmerged.stdout.strip()
 
 
 def _count(rev_range: list[str], *, worktree: Path) -> int:
