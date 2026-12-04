@@ -656,6 +656,8 @@ class CiLane(ObservedLane):
                 return kinds["running"]
             if flags.failing:
                 return kinds["failing"]
+            if flags.ci_gap is not None:
+                return self.covers["CiState"][flags.ci_gap.value][0]
             if flags.passed:
                 return kinds["passed"]
             return None
@@ -1155,6 +1157,19 @@ LANE_LIST: tuple[Lane, ...] = (
                 "From the checks of the latest commit completing with a pass "
                 "until the next push.",
             ),
+            "ci_waiting_for_approval": Span(
+                "CI waiting for approval",
+                AMBER,
+                "The latest commit's checks passed, but a workflow run is waiting "
+                "for someone to approve it (`action_required`) and the required "
+                "checks have not all reported.",
+            ),
+            "ci_not_run": Span(
+                "Required check not run",
+                AMBER,
+                "The latest commit's checks passed, but a check the base branch "
+                "requires has not reported.",
+            ),
         },
         resting={"ci_none": _rest("No CI", GRAY, "No checks are configured.")},
         resting_of={"none": "ci_none"},
@@ -1164,6 +1179,8 @@ LANE_LIST: tuple[Lane, ...] = (
                 "running": ("ci_running",),
                 "failed": ("ci_failed",),
                 "success": ("ci_success",),
+                "waiting_for_approval": ("ci_waiting_for_approval",),
+                "not_run": ("ci_not_run",),
             }
         },
     ),

@@ -80,7 +80,9 @@
       "phases": [
         "ci_running",
         "ci_failed",
-        "ci_success"
+        "ci_success",
+        "ci_waiting_for_approval",
+        "ci_not_run"
       ],
       "resting": [
         "ci_none"
@@ -529,6 +531,16 @@
       "label": "CI passed",
       "tone": "green",
       "legend": "From the checks of the latest commit completing with a pass until the next push."
+    },
+    "ci_waiting_for_approval": {
+      "label": "CI waiting for approval",
+      "tone": "amber",
+      "legend": "The latest commit's checks passed, but a workflow run is waiting for someone to approve it (`action_required`) and the required checks have not all reported."
+    },
+    "ci_not_run": {
+      "label": "Required check not run",
+      "tone": "amber",
+      "legend": "The latest commit's checks passed, but a check the base branch requires has not reported."
     },
     "ci_none": {
       "label": "No CI",

@@ -11,7 +11,7 @@ disagree about what the PR looked like at any moment. Nothing here does I/O.
 from dataclasses import dataclass
 from datetime import datetime
 
-from toolbelt.git.stack.status import ReviewState
+from toolbelt.git.stack.status import CiState, ReviewState
 from toolbelt.ui import pr_activity as act
 from toolbelt.ui.pr_activity import PrFacts, TimelineItem
 
@@ -29,6 +29,19 @@ class Flags:
     running: bool = False
     #: The head commit's checks completed and passed.
     passed: bool = False
+    #: The head commit's checks passed but CI is not whole (see
+    #: ``PrFacts.head_ci_gap``); then ``passed`` is false.
+    ci_gap: CiState | None = None
+
+    def ci(self) -> CiState:
+        """The CI state these flags amount to."""
+        if self.failing:
+            return CiState.FAILED
+        if self.running:
+            return CiState.RUNNING
+        if self.ci_gap is not None:
+            return self.ci_gap
+        return CiState.SUCCESS
 
     def review(self) -> ReviewState:
         """The review state these flags amount to (changes requested wins over
@@ -94,6 +107,8 @@ def replay(
     #: Whether the head commit's checks fail / pass once they complete.
     fails_when_done = False
     passes_when_done = False
+    #: ``facts.head_ci_gap`` while the head commit is the latest one seen.
+    ci_gap: CiState | None = None
     head: str | None = None
     points: list[tuple[datetime, Flags]] = [(facts.created_at, Flags(draft=draft))]
     for event in events:
@@ -127,13 +142,18 @@ def replay(
             failing = first == "failing"
             fails_when_done = len(phases) > 1 and phases[1].kind == "failing"
             passes_when_done = result == "success"
-            passed = passes_when_done and not running
+            ci_gap = (
+                facts.head_ci_gap
+                if passes_when_done and event.oid == facts.head_oid
+                else None
+            )
+            passed = passes_when_done and not running and ci_gap is None
             head = event.oid
         elif event.kind == _CI_DONE:
             if event.oid == head:
                 running = False
                 failing = fails_when_done
-                passed = passes_when_done
+                passed = passes_when_done and ci_gap is None
         else:
             continue
         points.append(
@@ -149,6 +169,7 @@ def replay(
                     failing=failing,
                     running=running,
                     passed=passed,
+                    ci_gap=None if running or failing else ci_gap,
                 ),
             )
         )

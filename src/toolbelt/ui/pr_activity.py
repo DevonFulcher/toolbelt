@@ -28,6 +28,8 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta
 from typing import Literal
 
+from toolbelt.git.stack.status import CiState
+
 # Event kinds, as carried in ``TimelineItem.kind``.
 OPENED = "opened"
 READY_FOR_REVIEW = "ready_for_review"
@@ -139,6 +141,10 @@ class PrFacts:
     #: When the PR's base branch changed, as ``(time, previous, current)`` in
     #: time order (a stacked PR is retargeted when its parent merges).
     base_changes: tuple[tuple[datetime, str, str], ...] = ()
+    #: Why the head commit's passing checks are not the whole of CI: a run
+    #: waits for approval (``WAITING_FOR_APPROVAL``) or a required check never
+    #: reported (``NOT_RUN``); ``None`` when neither.
+    head_ci_gap: CiState | None = None
 
 
 @dataclass(frozen=True)
@@ -357,6 +363,7 @@ def facts_to_dict(facts: PrFacts) -> dict:
             [when.isoformat(), previous, current]
             for when, previous, current in facts.base_changes
         ],
+        "head_ci_gap": facts.head_ci_gap.value if facts.head_ci_gap else None,
         "items": [
             {
                 "time": item.time.isoformat(),
@@ -409,4 +416,5 @@ def facts_from_dict(f: dict) -> PrFacts:
             (datetime.fromisoformat(when), previous, current)
             for when, previous, current in f.get("base_changes", [])
         ),
+        head_ci_gap=CiState(f["head_ci_gap"]) if f.get("head_ci_gap") else None,
     )

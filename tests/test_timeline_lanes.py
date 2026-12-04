@@ -207,6 +207,8 @@ OBSERVED = [
     ("ci", _observed_status(ci=CiState.RUNNING)),
     ("ci", _observed_status(ci=CiState.FAILED)),
     ("ci", _observed_status(ci=CiState.SUCCESS)),
+    ("ci", _observed_status(ci=CiState.WAITING_FOR_APPROVAL)),
+    ("ci", _observed_status(ci=CiState.NOT_RUN)),
 ]
 
 

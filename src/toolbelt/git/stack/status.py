@@ -60,6 +60,12 @@ class CiState(str, Enum):
     RUNNING = "running"
     FAILED = "failed"
     SUCCESS = "success"
+    #: The head commit's checks all passed, but a workflow run is waiting for
+    #: someone to approve it (GitHub's ``action_required``).
+    WAITING_FOR_APPROVAL = "waiting_for_approval"
+    #: The head commit's reported checks passed, but a check the base branch
+    #: requires has not reported.
+    NOT_RUN = "not_run"
 
 
 class ReviewState(str, Enum):
@@ -105,7 +111,12 @@ NO_PR = BranchStatus(
 # column on every row no matter which other fields that row happens to have,
 # including as more rows stream in with values `tree` hasn't seen yet.
 _PR_WIDTH = max(len(s.value) for s in PrState if s is not PrState.NONE)
-_CI_WIDTH = max(len(s.value) for s in CiState if s is not CiState.NONE)
+# The two states only ``tt ui``'s lookup reads (``pr_fetch``) never show in the tree.
+_CI_WIDTH = max(
+    len(s.value)
+    for s in CiState
+    if s not in (CiState.NONE, CiState.WAITING_FOR_APPROVAL, CiState.NOT_RUN)
+)
 _REVIEW_WIDTH = max(len(s.value) for s in ReviewState if s is not ReviewState.NONE)
 _CONFLICTS_LABEL = "merge conflicts"
 # Room for the cap of 100 threads `_REVIEW_THREADS_QUERY` fetches.

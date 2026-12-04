@@ -1,6 +1,7 @@
 """The PR, Review and CI lanes, drawn from GitHub's timeline of a PR (nothing
 recorded), and how they join a task's recorded lanes."""
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 from toolbelt.git.stack.status import BranchStatus, CiState, PrState, ReviewState
@@ -178,6 +179,50 @@ def test_ci_is_waiting_then_failed_then_passed_per_commit():
         ("ci_running", 3, 4),
         ("ci_success", 4, None),
     ]
+
+
+def test_a_gap_in_the_head_commits_ci_replaces_its_passed_span():
+    f = replace(
+        facts([item(1, act.COMMIT, oid="c1", ci="SUCCESS", ci_done=at(2))]),
+        head_oid="c1",
+        head_ci_gap=CiState.WAITING_FOR_APPROVAL,
+    )
+
+    assert phases("ci", history(f)) == [
+        ("ci_running", 1, 2),
+        ("ci_waiting_for_approval", 2, None),
+    ]
+
+
+def test_a_gap_belongs_to_the_head_commit_only():
+    f = replace(
+        facts(
+            [
+                item(1, act.COMMIT, oid="c1", ci="SUCCESS"),
+                item(3, act.COMMIT, oid="c2", ci="SUCCESS"),
+            ]
+        ),
+        head_oid="c2",
+        head_ci_gap=CiState.NOT_RUN,
+    )
+
+    assert phases("ci", history(f)) == [
+        ("ci_success", 1, 3),
+        ("ci_not_run", 3, None),
+    ]
+
+
+def test_the_card_slot_reads_the_gap_in_amber():
+    status = BranchStatus(
+        pr=PrState.OPEN,
+        ci=CiState.NOT_RUN,
+        review=ReviewState.NONE,
+        url="u",
+    )
+    state = LANES["ci"].current(LaneInputs(status=status))
+
+    assert state is not None
+    assert (state.kind, state.label) == ("ci_not_run", "Required check not run")
 
 
 def test_a_merged_prs_open_spans_stop_at_the_merge():

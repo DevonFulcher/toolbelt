@@ -37,7 +37,14 @@ export interface Row {
 // Orders the states from most to least urgent ("" sorts last). Typed as
 // records over the generated unions: a new state is a compile error here
 // until it is ranked.
-const CI_RANK: Record<CiState, string> = { failed: "1", running: "2", success: "3", none: "" };
+const CI_RANK: Record<CiState, string> = {
+  failed: "1",
+  not_run: "2",
+  waiting_for_approval: "3",
+  running: "4",
+  success: "5",
+  none: "",
+};
 const REVIEW_RANK: Record<ReviewState, string> = {
   requested: "1",
   reviewed: "2",

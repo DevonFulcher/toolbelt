@@ -273,7 +273,14 @@ def test_filters_list_every_value_with_friendly_next_labels(tmp_path, make_clien
     assert {key: [o["value"] for o in f["options"]] for key, f in filters.items()} == {
         "next": ["you", "agent", "auto", "ci", "others", "none"],
         "pr": ["none", "draft", "open", "merged", "closed"],
-        "ci": ["none", "running", "failed", "success"],
+        "ci": [
+            "none",
+            "running",
+            "failed",
+            "success",
+            "waiting_for_approval",
+            "not_run",
+        ],
         "review": ["none", "requested", "approved", "reviewed"],
         "comments": ["has comments", "none"],
         "merge": ["conflicts", "clean", "none"],

@@ -100,6 +100,8 @@ export type LanePhaseKind =
   | "ci_running"
   | "ci_failed"
   | "ci_success"
+  | "ci_waiting_for_approval"
+  | "ci_not_run"
   | "ci_none"
   | "git_conflicting"
   | "git_clean"
@@ -155,7 +157,7 @@ export type ServerEvent =
 export type SiblingConflictState = "conflict" | "inherited" | "unknown";
 export type SlackPostKind = "post" | "bump" | "reassign";
 export type LiveStatus = LoadingStatus | FailedStatus | LoadedStatus;
-export type CiState = "none" | "running" | "failed" | "success";
+export type CiState = "none" | "running" | "failed" | "success" | "waiting_for_approval" | "not_run";
 export type MergeValue = "conflicts" | "clean" | "none";
 export type NextKind =
   | "open_pr"
@@ -1692,8 +1694,10 @@ export interface LanePhaseSpans {
   agent_timed_out: Span;
   ci_failed: Span;
   ci_none: Span;
+  ci_not_run: Span;
   ci_running: Span;
   ci_success: Span;
+  ci_waiting_for_approval: Span;
   claim_agent_ref: Span;
   claim_agent_worktree: Span;
   claim_autonomous_ref: Span;

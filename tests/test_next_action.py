@@ -628,3 +628,23 @@ class TestAwaitReply:
         )
 
         assert next_action(failing, None, now=self.NOW).kind == "resolve_comments"
+
+
+class TestCiThatIsGreenButNotWhole:
+    """A green rollup hides a run awaiting approval or a required check that
+    never reported: GitHub blocks the merge, so Merge is not offered."""
+
+    @pytest.mark.parametrize(
+        ("ci", "label"),
+        [
+            (CiState.WAITING_FOR_APPROVAL, "Approve CI run"),
+            (CiState.NOT_RUN, "Required check not run"),
+        ],
+    )
+    @pytest.mark.parametrize(
+        "review", [ReviewState.APPROVED, ReviewState.NONE, ReviewState.REQUESTED]
+    )
+    def test_it_is_not_merge_and_not_a_review_step(self, ci, label, review):
+        action = next_action(status(ci=ci, review=review), None)
+
+        assert (action.kind, action.label, action.who) == ("wait_ci", label, "you")

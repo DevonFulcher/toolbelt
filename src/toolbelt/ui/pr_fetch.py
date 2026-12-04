@@ -18,7 +18,7 @@ The call is a seam (``GraphqlRunner``) so tests inject canned responses.
 import asyncio
 import re
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 
@@ -27,6 +27,7 @@ from toolbelt.git.stack.status import (
     MERGEABLE_RETRY_DELAY_SECONDS,
     NO_PR,
     BranchStatus,
+    CiState,
     count_unresolved_bot_nodes,
     count_unresolved_nodes,
     is_ai_comment,
@@ -48,6 +49,9 @@ from toolbelt.ui.pr_activity import (
 # How many of the PR's most recent commits / timeline entries are looked at.
 # Beyond these a very long-lived PR's oldest history is simply not shown.
 _COMMITS = 30
+# How many of the head commit's check contexts are looked at; with more, whether
+# a required check reported cannot be told, so it is not judged.
+_CONTEXTS = 100
 _TIMELINE_ITEMS = 100
 
 _TIMELINE_TYPES = (
@@ -67,19 +71,26 @@ query($owner: String!, $repo: String!, $branch: String!) {{
       nodes {{
         number url title state isDraft createdAt mergedAt closedAt
         headRefOid baseRefName mergeable reviewDecision additions deletions
+        baseRef {{
+          branchProtectionRule {{ requiredStatusChecks {{ context }} }}
+          rules(first: 50) {{ nodes {{ parameters {{
+            ... on RequiredStatusChecksParameters {{ requiredStatusChecks {{ context }} }}
+          }} }} }}
+        }}
         author {{ login }}
         reviewRequests(first: 20) {{ nodes {{ {_REVIEWER} }} }}
         reviewThreads(first: 100) {{ nodes {{ isResolved comments(first: 1) {{ nodes {{ author {{ __typename login }} body url }} }} last: comments(last: 1) {{ nodes {{ author {{ login }} createdAt }} }} }} }}
         reviews(last: 100) {{ nodes {{ state submittedAt body url author {{ __typename login }} }} }}
         head: commits(last: 1) {{ nodes {{ commit {{
-          statusCheckRollup {{ state contexts(first: 100) {{ nodes {{
+          statusCheckRollup {{ state contexts(first: {_CONTEXTS}) {{ totalCount nodes {{
             __typename
             ... on CheckRun {{
               name conclusion status startedAt
               checkSuite {{ workflowRun {{ databaseId createdAt workflow {{ name }} }} }}
             }}
-            ... on StatusContext {{ state }}
+            ... on StatusContext {{ context state }}
           }} }} }}
+          checkSuites(first: 100) {{ nodes {{ conclusion }} }}
         }} }} }}
         recent: commits(last: {_COMMITS}) {{ nodes {{ commit {{
           oid statusCheckRollup {{ state }}
@@ -367,6 +378,53 @@ def _check_entries(node: dict) -> list[dict]:
     ]
 
 
+def _required_contexts(node: dict) -> set[str]:
+    """The check names the base branch requires, from its branch protection rule
+    and from its rulesets."""
+    base = node.get("baseRef") or {}
+    protection = base.get("branchProtectionRule") or {}
+    required = {
+        check["context"] for check in protection.get("requiredStatusChecks") or []
+    }
+    for rule in (base.get("rules") or {}).get("nodes") or []:
+        parameters = rule.get("parameters") or {}
+        required |= {
+            check["context"] for check in parameters.get("requiredStatusChecks") or []
+        }
+    return required
+
+
+def _head_ci_gap(node: dict) -> CiState | None:
+    """What a head commit whose checks all passed (or that has none) hides: a
+    workflow run waiting for approval (a check suite concluding
+    ``ACTION_REQUIRED``) or a required check that never reported. GitHub blocks
+    the merge on both, and the rollup is green. With the required checks known,
+    a run awaiting approval only counts while one of them is still missing (an
+    optional workflow does not hold the merge). ``None`` for a PR that is not
+    open."""
+    commits = node["head"]["nodes"]
+    if node["state"] != "OPEN" or not commits:
+        return None
+    commit = commits[0]["commit"]
+    rollup = commit["statusCheckRollup"]
+    contexts: dict = rollup["contexts"] if rollup else {"totalCount": 0, "nodes": []}
+    if contexts.get("totalCount", 0) > _CONTEXTS:
+        return None
+    reported = {
+        context.get("name") or context.get("context") for context in contexts["nodes"]
+    }
+    missing = _required_contexts(node) - reported
+    suites = (commit.get("checkSuites") or {}).get("nodes") or []
+    awaiting_approval = any(
+        suite["conclusion"] == "ACTION_REQUIRED" for suite in suites
+    )
+    if awaiting_approval and (missing or not _required_contexts(node)):
+        return CiState.WAITING_FOR_APPROVAL
+    if missing:
+        return CiState.NOT_RUN
+    return None
+
+
 def timeline_items(nodes: list[dict]) -> tuple[TimelineItem, ...]:
     """A PR's ``timelineItems`` nodes as ``TimelineItem``s in time order
     (entries of kinds the UI does not use are skipped)."""
@@ -496,6 +554,11 @@ def parse_snapshot(payload: dict) -> PrSnapshot:
         bot_comments=count_unresolved_bot_nodes(node["reviewThreads"]["nodes"]),
         replied_at=replied_at(node["reviewThreads"]["nodes"], _login(node["author"])),
     )
+    ci_gap = _head_ci_gap(node)
+    if ci_gap is not None and status.ci in (CiState.SUCCESS, CiState.NONE):
+        status = replace(status, ci=ci_gap)
+    else:
+        ci_gap = None
     items = timeline_items(node["timelineItems"]["nodes"])
     submissions = _review_submissions(node["reviews"]["nodes"])
     facts = PrFacts(
@@ -519,6 +582,7 @@ def parse_snapshot(payload: dict) -> PrSnapshot:
             for entry in node["recent"]["nodes"]
         ),
         items=items,
+        head_ci_gap=ci_gap,
         base_changes=tuple(
             sorted(
                 (

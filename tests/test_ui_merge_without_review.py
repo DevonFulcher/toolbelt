@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 from test_ui import NOW, FakeStatuses, open_status, refresh, wait_until
 
-from toolbelt.git.stack.status import PrState, ReviewState
+from toolbelt.git.stack.status import CiState, PrState, ReviewState
 from toolbelt.git.stack.store import RepoIdentity, StackStore, default_db_path
 from toolbelt.ui.app import create_app
 from toolbelt.ui.merge_pr import MergeOutcome
@@ -105,6 +105,17 @@ def test_a_repo_that_is_not_listed_cannot(tmp_path, fetcher):
     assert (
         status_of(client_for(fetcher), "devon/a")["can_merge_without_review"] is False
     )
+
+
+@pytest.mark.parametrize("ci", [CiState.WAITING_FOR_APPROVAL, CiState.NOT_RUN])
+def test_a_pr_whose_ci_is_green_but_not_whole_cannot(tmp_path, fetcher, ci):
+    seed(tmp_path, {"devon/a": "main"})
+    fetcher.statuses["devon/a"] = open_status(review=ReviewState.NONE, ci=ci)
+
+    status = status_of(client_for(fetcher), "devon/a")
+
+    assert status["can_merge_without_review"] is False
+    assert status["next"]["kind"] == "wait_ci"
 
 
 @pytest.mark.parametrize("state", [PrState.DRAFT, PrState.MERGED, PrState.CLOSED])

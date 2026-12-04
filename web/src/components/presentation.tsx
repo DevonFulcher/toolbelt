@@ -19,6 +19,8 @@ export const CI_TONE: Record<CiState, Tone> = {
   success: "green",
   failed: "red",
   running: "amber",
+  waiting_for_approval: "amber",
+  not_run: "amber",
   none: "gray",
 };
 

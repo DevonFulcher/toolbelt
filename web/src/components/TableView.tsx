@@ -141,7 +141,7 @@ const TableRow = memo(function TableRow({
             <PrCell status={status} pathMissing={pathMissing} />
           </td>
           <td className="col-ci">
-            {loaded ? loaded.ci !== "none" ? <Pill tone={CI_TONE[loaded.ci]}>{loaded.ci}</Pill> : <Muted>—</Muted> : placeholder}
+            {loaded ? loaded.ci !== "none" ? <Pill tone={CI_TONE[loaded.ci]}>{loaded.ci.replaceAll("_", " ")}</Pill> : <Muted>—</Muted> : placeholder}
           </td>
           <td className="col-review">
             {loaded ? (
@@ -254,7 +254,7 @@ function CompactStatus({ status, pathMissing }: { status: LiveStatus; pathMissin
   return (
     <>
       <PrLink status={status} />
-      {status.ci !== "none" && <Pill tone={CI_TONE[status.ci]}>{`CI ${status.ci}`}</Pill>}
+      {status.ci !== "none" && <Pill tone={CI_TONE[status.ci]}>{`CI ${status.ci.replaceAll("_", " ")}`}</Pill>}
       {status.review !== "none" && <Pill tone={REVIEW_TONE[status.review]}>{status.review}</Pill>}
       {status.open_comments > 0 && (
         <Pill tone="amber" title="unresolved review threads">

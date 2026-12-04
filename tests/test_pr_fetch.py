@@ -942,3 +942,121 @@ def test_a_bot_approval_or_a_plain_comment_is_not_an_approval():
 def test_githubs_own_review_decision_is_kept_when_it_has_one():
     assert _decided(("sam", "APPROVED"), decision="REVIEW_REQUIRED") == "none"
     assert _decided(decision="APPROVED") == "approved"
+
+
+def gated_node(
+    *,
+    reported=("Analyze (actions)",),
+    required=("Analyze (actions)", "check"),
+    suites=("SUCCESS", "ACTION_REQUIRED"),
+    state="OPEN",
+    protection=False,
+    total=None,
+) -> dict:
+    """A PR whose reported checks all passed, with ``required`` named by a
+    ruleset (or, with ``protection``, by the branch protection rule)."""
+    checks = [{"context": name} for name in required]
+    base = (
+        {
+            "branchProtectionRule": {"requiredStatusChecks": checks},
+            "rules": {"nodes": []},
+        }
+        if protection
+        else {
+            "branchProtectionRule": None,
+            "rules": {
+                "nodes": [
+                    {"parameters": {}},
+                    {"parameters": {"requiredStatusChecks": checks}},
+                ]
+            },
+        }
+    )
+    return pr_node(
+        state=state,
+        baseRef=base,
+        head={
+            "nodes": [
+                {
+                    "commit": {
+                        "statusCheckRollup": {
+                            "state": "SUCCESS",
+                            "contexts": {
+                                "totalCount": len(reported) if total is None else total,
+                                "nodes": [
+                                    run_check(name, "SUCCESS") for name in reported
+                                ],
+                            },
+                        },
+                        "checkSuites": {
+                            "nodes": [{"conclusion": value} for value in suites]
+                        },
+                    }
+                }
+            ]
+        },
+    )
+
+
+def test_a_run_awaiting_approval_with_a_required_check_missing_is_not_passed():
+    snapshot = parse_snapshot(response(gated_node()))
+
+    assert snapshot.status.ci is CiState.WAITING_FOR_APPROVAL
+    assert snapshot.facts is not None
+    assert snapshot.facts.head_ci_gap is CiState.WAITING_FOR_APPROVAL
+
+
+def test_a_required_check_that_never_reported_is_not_run():
+    node = gated_node(suites=("SUCCESS",))
+
+    assert parse_snapshot(response(node)).status.ci is CiState.NOT_RUN
+
+
+def test_the_branch_protection_rules_required_checks_count_too():
+    node = gated_node(suites=("SUCCESS",), protection=True)
+
+    assert parse_snapshot(response(node)).status.ci is CiState.NOT_RUN
+
+
+def test_an_optional_run_awaiting_approval_does_not_hold_a_pr_whose_required_checks_reported():
+    node = gated_node(reported=("Analyze (actions)", "check"))
+
+    assert parse_snapshot(response(node)).status.ci is CiState.SUCCESS
+
+
+def test_a_run_awaiting_approval_counts_when_the_required_checks_are_not_known():
+    node = gated_node(required=())
+
+    assert parse_snapshot(response(node)).status.ci is CiState.WAITING_FOR_APPROVAL
+
+
+def test_a_failing_or_running_check_outranks_the_gap():
+    node = gated_node()
+    node["head"]["nodes"][0]["commit"]["statusCheckRollup"]["contexts"]["nodes"].append(
+        run_check("lint", "FAILURE")
+    )
+
+    assert parse_snapshot(response(node)).status.ci is CiState.FAILED
+
+
+def test_the_gap_is_not_judged_for_a_merged_pr_or_a_truncated_context_list():
+    assert parse_snapshot(response(gated_node(state="MERGED"))).status.ci is (
+        CiState.SUCCESS
+    )
+    assert parse_snapshot(response(gated_node(total=150))).status.ci is (
+        CiState.SUCCESS
+    )
+
+
+def test_the_gap_survives_the_cached_lookup_round_trip():
+    facts = parse_snapshot(response(gated_node())).facts
+    assert facts is not None
+
+    assert pa.facts_from_dict(pa.facts_to_dict(facts)).head_ci_gap is (
+        CiState.WAITING_FOR_APPROVAL
+    )
+
+
+def test_the_query_asks_for_the_required_checks_and_the_head_commits_suites():
+    assert "requiredStatusChecks { context }" in PR_QUERY
+    assert "checkSuites(first: 100) { nodes { conclusion } }" in PR_QUERY

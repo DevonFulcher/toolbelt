@@ -267,8 +267,9 @@ class LoadedStatus(Model):
     open_comment_url: str | None
     next: NextActionInfo
     #: The repo has a no-review policy (``merge_without_review`` in the config) and
-    #: the PR is open, not blocked on an unmerged parent PR: the card offers Merge
-    #: whatever its next action is.
+    #: the PR is open, not blocked on an unmerged parent PR and its CI is whole
+    #: (no run awaiting approval, no required check missing): the card offers
+    #: Merge whatever its next action is.
     can_merge_without_review: bool
     #: Where the conflict comes from, when the branch has one.
     conflict: ConflictInfo | None

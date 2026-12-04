@@ -34,6 +34,10 @@ draft, being published    Publishing PR…             others
 open, being posted in     Posting in Slack…          others
 Slack (a publish that
 goes on to post)
+open, CI waiting for      Approve CI run             you
+approval
+open, a required check    Required check not run     you
+has not reported
 open, CI running          Waiting on CI              ci
 approved, parent PR not   Blocked on <parent>        you if the parent's own
 merged (stacked)                                     next action is yours,
@@ -47,6 +51,13 @@ The two Slack rows apply only when Slack is configured (``slack`` is given):
 posting a ready PR in the review channel is how a review gets asked for. They
 come after CI failed so an agent still sees a failing CI first, and before CI
 running so a PR is posted while its checks run.
+
+The two CI rows that come before "Waiting on CI" (``CiState.WAITING_FOR_APPROVAL``
+and ``NOT_RUN``) are what a green CI hides: a workflow run that waits for
+someone to approve it, or a required check that never reported. They keep the
+``wait_ci`` kind (the PR is waiting on CI all the same, so the merge queue
+holds it) but stand in front of Merge and of the no-review repo's merge, which
+a PR with such a check cannot do.
 
 "Publishing PR…" replaces "Publish PR in GitHub" while the publish started from
 the card is running (``slack.publishing``, also while it goes on to post): nothing is waiting on you, because
@@ -318,6 +329,10 @@ def _underlying_action(
         if slack is not None and slack.publishing:
             return NextAction("Publishing PR…", WHO_OTHERS, PUBLISHING)
         return NextAction("Publish PR in GitHub", WHO_YOU, PUBLISH)
+    if status.ci is CiState.WAITING_FOR_APPROVAL:
+        return NextAction("Approve CI run", WHO_YOU, WAIT_CI)
+    if status.ci is CiState.NOT_RUN:
+        return NextAction("Required check not run", WHO_YOU, WAIT_CI)
     if status.ci is CiState.RUNNING:
         return NextAction("Waiting on CI", WHO_CI, WAIT_CI)
     if status.review is ReviewState.APPROVED:

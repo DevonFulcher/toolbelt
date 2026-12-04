@@ -46,7 +46,6 @@ from itertools import pairwise
 from toolbelt.git.stack.status import (
     NO_PR,
     BranchStatus,
-    CiState,
     PrState,
     ReviewState,
     is_bot,
@@ -351,11 +350,7 @@ def task_segments(
         else:
             status = BranchStatus(
                 pr=PrState.DRAFT if flags.draft else PrState.OPEN,
-                ci=CiState.FAILED
-                if flags.failing
-                else CiState.RUNNING
-                if flags.running
-                else CiState.SUCCESS,
+                ci=flags.ci(),
                 review=flags.review(),
                 url=None,
                 open_comments=int(has_threads),

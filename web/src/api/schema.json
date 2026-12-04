@@ -1731,7 +1731,9 @@
         "none",
         "running",
         "failed",
-        "success"
+        "success",
+        "waiting_for_approval",
+        "not_run"
       ],
       "title": "CiState",
       "type": "string"
@@ -3327,6 +3329,8 @@
         "ci_running",
         "ci_failed",
         "ci_success",
+        "ci_waiting_for_approval",
+        "ci_not_run",
         "ci_none",
         "git_conflicting",
         "git_clean",
@@ -3402,10 +3406,16 @@
         "ci_none": {
           "$ref": "#/$defs/Span"
         },
+        "ci_not_run": {
+          "$ref": "#/$defs/Span"
+        },
         "ci_running": {
           "$ref": "#/$defs/Span"
         },
         "ci_success": {
+          "$ref": "#/$defs/Span"
+        },
+        "ci_waiting_for_approval": {
           "$ref": "#/$defs/Span"
         },
         "claim_agent_ref": {
@@ -3611,6 +3621,8 @@
         "ci_running",
         "ci_failed",
         "ci_success",
+        "ci_waiting_for_approval",
+        "ci_not_run",
         "ci_none",
         "git_conflicting",
         "git_clean",
