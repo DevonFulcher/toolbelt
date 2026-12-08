@@ -2378,7 +2378,9 @@ def create_app(
 
         if not body.post_in_slack:
             action = branch_next(repo_id, name)
-            if action is None or action.kind not in (POST_SLACK, PUBLISH, PUBLISHING):
+            if (
+                action is None or action.kind not in (POST_SLACK, PUBLISH, PUBLISHING)
+            ) and not service.is_draft_to_publish(repo_id, name):
                 raise HTTPException(
                     status_code=409,
                     detail="This PR is no longer ready to publish.",

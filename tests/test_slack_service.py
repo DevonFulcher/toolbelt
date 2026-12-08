@@ -405,6 +405,38 @@ def test_a_branch_whose_next_action_is_not_about_slack_has_no_draft():
         rig.service.draft(1, "c", None)
 
 
+def test_a_draft_can_be_published_whatever_its_next_action_is():
+    rig = Rig()
+    rig.kinds["b"] = "fix_ci"
+    rig.looked_up["b"] = fetched(2, "DI-2: Top", pr_state=PrState.DRAFT, is_draft=True)
+
+    draft = rig.service.draft(1, "b", None)
+
+    assert draft.kind == "post"
+    assert [(pr.number, pr.pr, pr.included) for pr in draft.groups[0].prs] == [
+        (1, "open", False),
+        (2, "draft", True),
+        (3, "open", False),
+    ]
+    assert rig.service.needs_publish(rig.service._pr(1, "b")) is True
+
+
+def test_an_open_pr_with_failing_ci_still_has_no_draft():
+    rig = Rig()
+    rig.kinds["c"] = "fix_ci"
+
+    with pytest.raises(SlackNotApplicable):
+        rig.service.draft(1, "c", None)
+
+
+def test_a_draft_already_being_published_is_not_published_again():
+    rig = Rig()
+    rig.kinds["b"] = "publishing"
+    rig.looked_up["b"] = fetched(2, "DI-2: Top", pr_state=PrState.DRAFT, is_draft=True)
+
+    assert rig.service.is_draft_to_publish(1, "b") is False
+
+
 # ---- the draft of a bump -----------------------------------------------------
 
 

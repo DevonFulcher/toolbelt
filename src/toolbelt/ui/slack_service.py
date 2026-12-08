@@ -228,12 +228,26 @@ class SlackService:
         if reassign:
             return self._draft_reassign(repo_id, branch, assignee_id)
         kind = self._next_kind(repo_id, branch)
-        if kind in ("post_slack", "publish"):
+        if kind in ("post_slack", "publish") or self.is_draft_to_publish(
+            repo_id, branch
+        ):
             return self._draft_post(repo_id, branch, assignee_id, selection)
         if kind == "bump_slack":
             return self._draft_bump(repo_id, branch, assignee_id)
         raise SlackNotApplicable(
             "Nothing to post or bump: the branch's next action is not about Slack."
+        )
+
+    def is_draft_to_publish(self, repo_id: int, branch: str) -> bool:
+        """The branch's PR is a draft that is not being published already: it
+        can be published whatever its next action is (failing CI, comments or
+        conflicts come first there, and do not stop a publish)."""
+        fetched = self._fetched(repo_id, branch)
+        return (
+            fetched is not None
+            and fetched.status is not None
+            and fetched.status.pr is PrState.DRAFT
+            and self._next_kind(repo_id, branch) != "publishing"
         )
 
     def _stack_root(self, repo_id: int, branch: str) -> str:
@@ -242,10 +256,13 @@ class SlackService:
             branch = parents[branch]
         return branch
 
-    def _candidates(self) -> list[_Candidate]:
+    def _candidates(
+        self, draft_to_publish: tuple[int, str] | None = None
+    ) -> list[_Candidate]:
         """Every PR a post can cover, in any repo: those whose next action is
-        to post (or publish) it, and those an agent holds whose task would be
-        to post it. A stack's PRs come bottom first."""
+        to post (or publish) it, those an agent holds whose task would be to
+        post it, and ``draft_to_publish`` when it is a draft to publish whatever
+        its next action. A stack's PRs come bottom first."""
         repo_ids = list(dict.fromkeys(tracked.repo_id for tracked in self._branches()))
         found = []
         for repo_id in repo_ids:
@@ -255,7 +272,10 @@ class SlackService:
                 action = self._next_action(repo_id, name)
                 if action is None or (pr := self._pr(repo_id, name)) is None:
                     continue
-                if action.kind in ("post_slack", "publish"):
+                if action.kind in ("post_slack", "publish") or (
+                    (repo_id, name) == draft_to_publish
+                    and self.is_draft_to_publish(repo_id, name)
+                ):
                     found.append(_Candidate(pr, True))
                 elif _held_post(action):
                     found.append(_Candidate(pr, False))
@@ -268,9 +288,13 @@ class SlackService:
         assignee_id: str | None,
         selection: list[api.SlackDraftSelection] | None,
     ) -> api.SlackDraft:
-        candidates = self._candidates()
+        candidates = self._candidates(draft_to_publish=(repo_id, branch))
         picked = {(sel.repo, sel.number): sel for sel in selection or []}
         opener = self._next_kind(repo_id, branch)
+        if opener not in ("post_slack", "publish"):
+            # A draft whose next action is something else (see
+            # ``is_draft_to_publish``): it is published on its own.
+            opener = "publish"
         stack = self._stack_root(repo_id, branch)
 
         def checked(candidate: _Candidate) -> bool:
@@ -704,10 +728,12 @@ class SlackService:
 
     def needs_publish(self, pr: SlackPr) -> bool:
         """Whether posting the PR publishes it first: its next action is to post
-        or publish it. Refuses one that is neither that nor held by an agent
+        or publish it, or it is a draft. Refuses one that is neither that nor held by an agent
         that would do so (it changed since it was drafted)."""
         action = self._next_action(pr.repo_id, pr.branch)
         if action is not None and action.kind in ("post_slack", "publish"):
+            return True
+        if self.is_draft_to_publish(pr.repo_id, pr.branch):
             return True
         if action is not None and _held_post(action):
             return False
