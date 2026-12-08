@@ -698,6 +698,14 @@ function NextSlot({
       {status.next.kind !== "merge" && status.can_merge_without_review && !merging && (
         <MergeButton id={id} status={status} />
       )}
+      {/* A draft can be published whatever else comes first (failing CI, comments,
+       *  conflicts): the endpoint does not look at them. */}
+      {status.pr === "draft" &&
+        slack !== null &&
+        status.next.kind !== "publish" &&
+        status.next.kind !== "publishing" && (
+          <SlackButton id={id} status={status} posting={slackPosting} publishing />
+        )}
     </Slot>
   );
 }

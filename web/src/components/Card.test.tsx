@@ -835,6 +835,39 @@ describe("a card whose next action is about Slack", () => {
     }
   });
 
+  test("a draft can be published while another action, such as fixing CI, comes first", () => {
+    showCards([
+      branch(1, "devon/a", {
+        status: pr({
+          pr_number: 8,
+          pr: "draft",
+          ci: "failed",
+          next: { label: "Fix / re-run CI", who: "you", kind: "fix_ci", would_be: null },
+        }),
+        slack: configuredSlack,
+      }),
+    ]);
+
+    expect(screen.getByText("Fix / re-run CI")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Publish PR" })).toBeEnabled();
+  });
+
+  test("an open PR with failing CI has no Publish PR button", () => {
+    showCards([
+      branch(1, "devon/a", {
+        status: pr({
+          pr_number: 8,
+          pr: "open",
+          ci: "failed",
+          next: { label: "Fix / re-run CI", who: "you", kind: "fix_ci", would_be: null },
+        }),
+        slack: configuredSlack,
+      }),
+    ]);
+
+    expect(screen.queryByRole("button", { name: "Publish PR" })).toBeNull();
+  });
+
   test("a draft without Slack configuration keeps the GitHub-only publish action", () => {
     showCards([branch(1, "devon/a", { status: next("publish", "Publish PR in GitHub") })]);
 
