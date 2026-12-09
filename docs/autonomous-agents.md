@@ -92,8 +92,7 @@ thread is never resolved, and only a clear nit is replied to). A thread counts a
 a bot's when a bot account started it, or when its first comment begins by saying
 an AI wrote it under a person's account (for example "**Codex (AI) review:**" or
 "🤖 AI-generated"): the card counts those as bot comments and the agent treats
-them as its work. Comments start
-with "🤖 AI-generated on behalf of Devon:". It ends with a one-line JSON report.
+them as its work. It ends with a one-line JSON report.
 
 ## What is recorded
 

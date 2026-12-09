@@ -11,7 +11,6 @@ from claude_agent_sdk import AssistantMessage, ResultMessage, TextBlock, ToolUse
 
 from toolbelt.autonomous_agents.dispatcher import Decision
 from toolbelt.autonomous_agents.instructions import (
-    AI_PREFIX,
     build_instructions,
     build_prompt,
 )
@@ -416,7 +415,7 @@ def test_instructions_carry_the_pr_the_worktree_and_the_ground_rules():
 
     assert "https://github.com/o/api/pull/7" in text
     assert "/wt/api/a" in text
-    assert AI_PREFIX in text and "Co-Authored-By: AI Assistant" in text
+    assert "Co-Authored-By: AI Assistant" in text
     assert "Never force-push" in text
     assert 'toolbelt git save -m "<message>"' in text
     assert "never plain `git`" in text and "`needs_human`" in text

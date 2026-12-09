@@ -6,7 +6,6 @@ import json
 from toolbelt.autonomous_agents.dispatcher import Decision
 from toolbelt.autonomous_agents.limits import IMPLEMENT, VALIDATE, AgentLimits
 
-AI_PREFIX = "🤖 AI-generated on behalf of Devon:"
 TRAILER = "Co-Authored-By: AI Assistant <noreply@ai>"
 
 _GENERAL = """\
@@ -77,7 +76,6 @@ again (a limited number of times per commit).
 - Never force-push, never amend a commit that is already pushed, never skip \
 hooks (`--no-verify`).
 - End every commit message with `{trailer}`.
-- Every comment you post on GitHub must begin with "{prefix}".
 - If a push materially changes what the PR does, update the PR description.
 - Do not use more than {turns} turns or about {minutes} minutes. If you will \
 not finish, stop at a clean state (nothing half-edited, nothing uncommitted \
@@ -361,7 +359,6 @@ def build_instructions(decision: Decision, limits: AgentLimits) -> str:
         kind_of_pr=kind,
         where_rule=_where_rule(decision),
         trailer=TRAILER,
-        prefix=AI_PREFIX,
         turns=limits.run_turns,
         minutes=limits.run_timeout_seconds // 60,
     )
