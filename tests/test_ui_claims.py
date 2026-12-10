@@ -15,7 +15,7 @@ from pydantic import TypeAdapter
 from test_task_claims import NOW, ref_claim, worktree_claim, write_holder
 from test_ui import FakeStatuses, branches, open_status, refresh, seed_repo, snap
 
-from toolbelt.git.stack.status import ReviewState
+from toolbelt.git.stack.status import CiState, ReviewState
 from toolbelt.task_claims.resolution import TrackedTask
 from toolbelt.ui import api_models
 from toolbelt.ui.app import create_app
@@ -311,7 +311,7 @@ def stacked_repo(tmp_path: Path) -> int:
 
 def test_a_claimed_branch_reads_with_an_agent_and_keeps_what_it_would_be(tmp_path):
     fetcher = FakeStatuses()
-    fetcher.statuses["devon/a"] = open_status(open_comments=2)
+    fetcher.statuses["devon/a"] = open_status(ci=CiState.FAILED)
     clock = Clock()
     client, claims = make_app(tmp_path, fetcher, clock)
     stacked_repo(tmp_path)
@@ -326,9 +326,9 @@ def test_a_claimed_branch_reads_with_an_agent_and_keeps_what_it_would_be(tmp_pat
         "who": "agent",
         "kind": "claimed",
         "would_be": {
-            "label": "Resolve comments",
+            "label": "Fix / re-run CI",
             "who": "you",
-            "kind": "resolve_comments",
+            "kind": "fix_ci",
         },
     }
     (holder,) = a["claim"]["holders"]
@@ -337,7 +337,7 @@ def test_a_claimed_branch_reads_with_an_agent_and_keeps_what_it_would_be(tmp_pat
     lanes = {state["lane"]: state for state in a["status"]["lane_states"]}
     assert (lanes["next"]["kind"], lanes["next"]["detail"]) == (
         "next_claimed",
-        "would be: Resolve comments",
+        "would be: Fix / re-run CI",
     )
     assert lanes["claim"]["kind"].startswith("claim_agent_")
     assert branches(client)["devon/c"]["claim"] == {"holders": []}
@@ -405,7 +405,7 @@ def test_a_child_of_a_claimed_branch_waits_on_others(tmp_path):
 
 def test_a_claim_change_is_pushed_for_the_branch_and_its_stacked_children(tmp_path):
     fetcher = FakeStatuses()
-    fetcher.statuses["devon/a"] = open_status(open_comments=1)
+    fetcher.statuses["devon/a"] = open_status(ci=CiState.FAILED)
     fetcher.statuses["devon/b"] = open_status(review=ReviewState.APPROVED)
     clock = Clock()
     client, claims = make_app(tmp_path, fetcher, clock)
@@ -441,7 +441,7 @@ def test_a_claim_change_is_pushed_for_the_branch_and_its_stacked_children(tmp_pa
     app.state.claims_feed.poll()  # type: ignore[attr-defined]
     ((name, data),) = events()
     by_id = {p["branch_id"]: p for p in data["branches"]}
-    assert by_id[f"{repo_id}:devon/a"]["status"]["next"]["kind"] == "resolve_comments"
+    assert by_id[f"{repo_id}:devon/a"]["status"]["next"]["kind"] == "fix_ci"
     assert by_id[f"{repo_id}:devon/a"]["claim"] == {"holders": []}
     assert (
         by_id[f"{repo_id}:devon/b"]["status"]["next"]["who"] == "you"

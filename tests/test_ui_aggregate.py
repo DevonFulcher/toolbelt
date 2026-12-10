@@ -1733,7 +1733,7 @@ def test_conflicts_threads_and_slack_enter_next_from_what_was_recorded():
 
     assert _column(mix, at(1)) == {"request_review": 1}
     assert _column(mix, at(3)) == {"resolve_conflicts": 1}
-    assert _column(mix, at(7)) == {"resolve_comments": 1}
+    assert _column(mix, at(7)) == {"request_review": 1}
     # Slack rules apply from the first recorded post: posted, then a day on
     # with nobody having looked, a bump is due.
     assert _column(mix, at(12)) == {"request_review": 1}

@@ -564,14 +564,14 @@ def test_a_status_carries_the_latest_state_of_each_lane(tmp_path, make_client, f
     assert {
         lane: s["kind"] for lane, s in states.items() if lane in LANE_OF_STATUS
     } == {
-        "next": "next_resolve_comments",
+        "next": "next_fix_ci",
         "pr": "pr_draft",
         "review": "review_none",
         "ci": "ci_failed",
         "git": "git_clean",
         "comments": "comments_open",
     }
-    assert states["next"]["label"] == "Resolve comments"
+    assert states["next"]["label"] == "Fix / re-run CI"
     assert states["comments"]["detail"] == "2 from people, 1 from bots"
 
 
@@ -674,15 +674,18 @@ class TestPrDetail:
 
         assert status.detail is None
 
-    def test_a_pr_whose_threads_you_replied_to_waits_on_others_for_a_day(self):
+    def test_unresolved_threads_do_not_change_the_next_action(self):
         def next_of(replied_ago: timedelta):
-            status = open_status(open_comments=2, replied_at=NOW - replied_ago)
+            status = open_status(
+                open_comments=2,
+                review=ReviewState.APPROVED,
+                replied_at=NOW - replied_ago,
+            )
             return snapshot.loaded_status(status, parent=None, facts=None, now=NOW).next
 
-        waiting = next_of(timedelta(hours=3))
-        assert (waiting.kind, waiting.who) == ("await_reply", "others")
-        back = next_of(timedelta(hours=25))
-        assert (back.kind, back.who) == ("resolve_comments", "you")
+        for ago in (timedelta(hours=3), timedelta(hours=25)):
+            action = next_of(ago)
+            assert (action.kind, action.who) == ("merge", "you")
 
     def test_one_unresolved_human_thread_is_linked_and_several_or_none_are_not(self):
         thread = ReviewComment(

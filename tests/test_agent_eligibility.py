@@ -510,7 +510,7 @@ def test_what_an_agent_acts_on_is_what_the_card_says_for_every_status():
                 card.kind,
                 card.would_be.kind if card.would_be else None,
             ), (status, parent, slack, claimed, deciding)
-    assert triggers == {"resolve_conflicts", "resolve_comments", "fix_ci"}
+    assert triggers == {"resolve_conflicts", "fix_ci"}
 
 
 def test_a_status_with_nothing_for_an_agent_has_no_trigger():
@@ -521,18 +521,17 @@ def test_a_status_with_nothing_for_an_agent_has_no_trigger():
     assert agent_trigger(status, NOW) is None
 
 
-def test_a_pr_waiting_for_replies_has_no_trigger_but_failing_ci_still_does():
-    waiting = BranchStatus(
+def test_unresolved_threads_alone_give_an_agent_no_trigger_but_failing_ci_still_does():
+    threads = BranchStatus(
         pr=PrState.OPEN,
         ci=CiState.SUCCESS,
         review=ReviewState.NONE,
         url="u",
         open_comments=2,
-        replied_at=NOW - timedelta(hours=1),
     )
-    failing = replace(waiting, ci=CiState.FAILED)
-    stale = replace(waiting, replied_at=NOW - timedelta(hours=25))
+    stale = replace(threads, replied_at=NOW - timedelta(hours=25))
+    failing = replace(threads, ci=CiState.FAILED)
 
-    assert agent_trigger(waiting, NOW) is None
+    assert agent_trigger(threads, NOW) is None
+    assert agent_trigger(stale, NOW) is None
     assert agent_trigger(failing, NOW) == "fix_ci"
-    assert agent_trigger(stale, NOW) == "resolve_comments"

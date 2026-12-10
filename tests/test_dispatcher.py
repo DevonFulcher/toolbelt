@@ -182,7 +182,6 @@ def test_only_tasks_whose_next_action_is_an_agents_get_a_decision():
     assert {b: r.decision(b).trigger for (_, b) in r.dispatcher.decisions} == {
         "ci_failed": "fix_ci",
         "conflicts": "resolve_conflicts",
-        "comments": "resolve_comments",
     }
 
 

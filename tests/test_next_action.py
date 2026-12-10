@@ -67,12 +67,12 @@ OTHERS_PARENT = ParentContext("devon/base", PrState.OPEN, next_who="others")
             "address_review",
         ),
         (
-            "unresolved threads",
-            status(comments=2),
+            "unresolved threads do not hold back Merge",
+            status(comments=2, review=ReviewState.APPROVED),
             None,
-            "Resolve comments",
+            "Merge",
             "you",
-            "resolve_comments",
+            "merge",
         ),
         (
             "CI failed",
@@ -220,12 +220,12 @@ OTHERS_PARENT = ParentContext("devon/base", PrState.OPEN, next_who="others")
             "address_review",
         ),
         (
-            "comments beat failing CI",
+            "failing CI with unresolved threads",
             status(comments=1, ci=CiState.FAILED),
             None,
-            "Resolve comments",
+            "Fix / re-run CI",
             "you",
-            "resolve_comments",
+            "fix_ci",
         ),
         (
             "failing CI beats a draft being published",
@@ -291,7 +291,6 @@ CLAIMED = ("With an agent", "agent", "claimed")
     [
         ("no PR yet", status(pr=PrState.NONE, ci=CiState.NONE), "Open PR"),
         ("conflicts", status(conflicts=True), "Resolve conflicts"),
-        ("open comments", status(comments=2), "Resolve comments"),
         ("failing CI", status(ci=CiState.FAILED), "Fix / re-run CI"),
         ("CI running", status(ci=CiState.RUNNING), "Waiting on CI"),
         ("approved", status(review=ReviewState.APPROVED), "Merge"),
@@ -418,7 +417,6 @@ class TestSlackRules:
         [
             (status(conflicts=True), "resolve_conflicts"),
             (status(review=ReviewState.REVIEWED), "address_review"),
-            (status(comments=1), "resolve_comments"),
             # An agent must still see a failing CI first.
             (status(ci=CiState.FAILED), "fix_ci"),
         ],
@@ -542,92 +540,25 @@ class TestPublishing:
         assert (action.kind, action.who) == ("blocked", "others")
 
 
-class TestAwaitReply:
+class TestUnresolvedThreads:
+    """Unresolved review threads are never the next action, whoever answered last."""
+
     NOW = datetime(2026, 10, 20, 12, 0, tzinfo=UTC)
 
-    def replied(self, ago: timedelta, comments: int = 2) -> BranchStatus:
-        return BranchStatus(
+    @pytest.mark.parametrize("replied_at", [None, NOW, NOW - timedelta(days=2)])
+    def test_an_approved_pr_with_unresolved_threads_is_merge(self, replied_at):
+        approved = BranchStatus(
             pr=PrState.OPEN,
             ci=CiState.SUCCESS,
-            review=ReviewState.NONE,
+            review=ReviewState.APPROVED,
             url=URL,
-            open_comments=comments,
-            replied_at=self.NOW - ago,
+            open_comments=2,
+            replied_at=replied_at,
         )
 
-    def test_threads_all_replied_to_within_a_day_wait_on_others(self):
-        action = next_action(self.replied(timedelta(hours=23)), None, now=self.NOW)
+        action = next_action(approved, None, now=self.NOW)
 
-        assert (action.label, action.who, action.kind) == (
-            "Waiting for replies",
-            "others",
-            "await_reply",
-        )
-
-    def test_a_draft_waits_the_same_way(self):
-        draft = BranchStatus(
-            pr=PrState.DRAFT,
-            ci=CiState.SUCCESS,
-            review=ReviewState.NONE,
-            url=URL,
-            open_comments=1,
-            replied_at=self.NOW,
-        )
-
-        assert next_action(draft, None, now=self.NOW).kind == "await_reply"
-
-    def test_after_a_day_without_an_answer_the_threads_are_yours_again(self):
-        for ago in (timedelta(hours=24), timedelta(hours=25)):
-            action = next_action(self.replied(ago), None, now=self.NOW)
-
-            assert (action.who, action.kind) == ("you", "resolve_comments")
-
-    def test_a_thread_not_replied_to_leaves_resolve_comments(self):
-        not_replied = status(comments=2)
-
-        action = next_action(not_replied, None, now=self.NOW)
-
-        assert (action.who, action.kind) == ("you", "resolve_comments")
-
-    def test_without_a_clock_the_wait_never_applies(self):
-        assert next_action(self.replied(timedelta()), None).kind == "resolve_comments"
-
-    def test_conflicts_and_requested_changes_come_before_it(self):
-        conflicting = self.replied(timedelta())
-        conflicting = BranchStatus(**{**conflicting.__dict__, "has_conflicts": True})
-        reviewed = BranchStatus(
-            **{**self.replied(timedelta()).__dict__, "review": ReviewState.REVIEWED}
-        )
-
-        assert next_action(conflicting, None, now=self.NOW).kind == "resolve_conflicts"
-        assert next_action(reviewed, None, now=self.NOW).kind == "address_review"
-
-    def test_failing_ci_while_waiting_reads_fix_ci_not_resolve_comments(self):
-        failing = BranchStatus(
-            **{**self.replied(timedelta()).__dict__, "ci": CiState.FAILED}
-        )
-
-        action = next_action(failing, None, now=self.NOW)
-
-        assert (action.label, action.who, action.kind) == (
-            "Fix / re-run CI",
-            "you",
-            "fix_ci",
-        )
-
-    def test_running_ci_still_waits_for_replies(self):
-        running = BranchStatus(
-            **{**self.replied(timedelta()).__dict__, "ci": CiState.RUNNING}
-        )
-
-        assert next_action(running, None, now=self.NOW).kind == "await_reply"
-
-    def test_failing_ci_after_a_day_is_resolve_comments_again(self):
-        failing = BranchStatus(
-            **{**self.replied(timedelta(hours=25)).__dict__, "ci": CiState.FAILED}
-        )
-
-        assert next_action(failing, None, now=self.NOW).kind == "resolve_comments"
+        assert (action.label, action.who, action.kind) == ("Merge", "you", "merge")
 
 
 class TestCiThatIsGreenButNotWhole:
