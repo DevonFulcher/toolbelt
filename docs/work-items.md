@@ -12,11 +12,10 @@ ticket elsewhere in toolbelt (`tt task` is the claims CLI).
 version (`PRAGMA user_version` and ordered migrations, as `stacks.db` does).
 
 - **work_item**: `id` (`w-1`, `w-2`, ...: the autoincrement integer with a
-  `w-` prefix), `title`, `description`, `notes`, `status` (`open` or `closed`),
-  `priority` 0-4 (0 highest, default 2), `kind` (`task` default, `bug`,
-  `feature`, `chore`, `epic`), `parent_id` (an epic and its children),
-  `external_ref` (a Jira key or other plain text, never synced), `created_at`,
-  `updated_at`, `closed_at`, `close_reason`, `created_by`.
+  `w-` prefix), `title`, `description`, `status` (`open` or `closed`),
+  `priority` 0-4 (0 highest, default 2), `parent_id` (a parent and its
+  children), `created_at`, `updated_at`, `closed_at`, `close_reason`,
+  `created_by`.
 - **work_dependency**: `item_id` depends on `depends_on_id`, with a kind:
   `blocks`, `discovered_from` or `related`. One edge per pair; adding it
   again replaces the kind. Self-edges and cycles among `blocks` edges are
@@ -40,12 +39,12 @@ same field names as the API). Errors print `tt work: <why>` on stderr and exit
 1. An explicit id is always required.
 
 ```
-tt work create "Fix the retry loop" -d "Why and what" -p P1 -t bug \
-    --parent w-3 --dep w-5 --discovered-from w-7 --ref PLAT-412   # prints the id; --silent: only the id
+tt work create "Fix the retry loop" -d "Why and what" -p P1 \
+    --parent w-3 --dep w-5 --discovered-from w-7   # prints the id; --silent: only the id
 tt work list [--status open|closed|all] [--ready] [--blocked] [--claimed] [--unclaimed] [--parent w-3]
 tt work ready [--unclaimed]          # list --ready, by priority then id
 tt work show w-12                    # fields, dependencies both ways, comments, claim holders
-tt work update w-12 [--title --description --notes --priority --type --parent --ref]   # `none` clears --parent / --ref
+tt work update w-12 [--title --description --priority --parent]   # `none` clears --parent
 tt work close w-12 w-13 --reason "done"
 tt work reopen w-12
 tt work delete w-12 w-13 [--yes]    # hard delete; asks first without --yes
@@ -81,7 +80,7 @@ on the item in `tt ui`.
   because `tt work` writes them from other processes.
 
 The write endpoints follow `docs/async-ui.md`: they check what is cheap
-(the item exists, priority 0-4, kind, a parent that exists and is not the item
+(the item exists, priority 0-4, a parent that exists and is not the item
 or a descendant of it, no self-edge or `blocks` cycle) and answer `202
 {id}`; the write runs after, and the outcome is the next `work` event. A write
 that fails after the answer publishes `{type: "work_failed", v, item_id,
@@ -89,12 +88,12 @@ reason}`. A refused request is `404` (unknown item) or `422` (`{detail}`). The
 actor of a write (`created_by`, a comment's author) is the user running the
 server (`$TOOLBELT_ACTOR`, else the login name).
 
-- `POST /api/work` (`WorkCreate`: `title`, `description`, `notes`, `priority`,
-  `kind`, `parent_id`, `external_ref`, `depends_on`): `202 {id}`. The row is
+- `POST /api/work` (`WorkCreate`: `title`, `description`, `priority`,
+  `parent_id`, `depends_on`): `202 {id}`. The row is
   inserted before the answer, because the id comes from the insert; the `work`
   event follows.
-- `PATCH /api/work/{id}` (`WorkUpdate`: any of `title`, `description`, `notes`,
-  `priority`, `kind`, `parent_id` and `external_ref` (`null` clears them),
+- `PATCH /api/work/{id}` (`WorkUpdate`: any of `title`, `description`,
+  `priority`, `parent_id` (`null` clears it),
   `status` `open|closed` with `close_reason`).
 - `DELETE /api/work/{id}`: a hard delete, as `tt work delete`.
 - `POST /api/work/{id}/comments` (`WorkCommentCreate`: `body`).

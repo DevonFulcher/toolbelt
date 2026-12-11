@@ -20,14 +20,12 @@ from toolbelt.git.stack.store import state_dir
 from toolbelt.work_items.model import (
     DEFAULT_PRIORITY,
     DEPENDENCY_KINDS,
-    WORK_KINDS,
     Dependency,
     DependencyKind,
     ItemUpdate,
     WorkComment,
     WorkItemError,
     WorkItemRecord,
-    WorkKind,
     format_id,
     parse_id,
 )
@@ -80,6 +78,14 @@ _MIGRATIONS: list[tuple[str, ...]] = [
         """,
         "CREATE INDEX work_comment_item ON work_comment (item_id)",
         "CREATE INDEX work_dependency_depends_on ON work_dependency (depends_on_id)",
+    ),
+    # Work items no longer have a kind, an external reference or notes. A
+    # column's own CHECK does not block DROP COLUMN, so no table rebuild is
+    # needed.
+    (
+        "ALTER TABLE work_item DROP COLUMN kind",
+        "ALTER TABLE work_item DROP COLUMN external_ref",
+        "ALTER TABLE work_item DROP COLUMN notes",
     ),
 ]
 
@@ -181,16 +187,13 @@ class WorkStore:
                     id=format_id(row["id"]),
                     title=row["title"],
                     description=row["description"],
-                    notes=row["notes"],
                     status=row["status"],
                     priority=row["priority"],
-                    kind=row["kind"],
                     parent_id=(
                         None
                         if row["parent_id"] is None
                         else format_id(row["parent_id"])
                     ),
-                    external_ref=row["external_ref"],
                     created_at=row["created_at"],
                     updated_at=row["updated_at"],
                     closed_at=row["closed_at"],
@@ -252,16 +255,12 @@ class WorkStore:
         created_by: str,
         description: str = "",
         priority: int = DEFAULT_PRIORITY,
-        kind: WorkKind = "task",
         parent_id: str | None = None,
         blocked_by: Sequence[str] = (),
         discovered_from: Sequence[str] = (),
-        external_ref: str | None = None,
     ) -> WorkItemRecord:
         if not title.strip():
             raise WorkItemError("a work item needs a title")
-        if kind not in WORK_KINDS:
-            raise WorkItemError(f"kind {kind!r} is not one of {', '.join(WORK_KINDS)}")
         parent = None if parent_id is None else parse_id(parent_id)
         blockers = [parse_id(text) for text in blocked_by]
         origins = [parse_id(text) for text in discovered_from]
@@ -270,16 +269,14 @@ class WorkStore:
             for row_id in [*blockers, *origins, *([] if parent is None else [parent])]:
                 self._require(row_id)
             cursor = conn.execute(
-                "INSERT INTO work_item (title, description, priority, kind, "
-                "parent_id, external_ref, created_at, updated_at, created_by) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO work_item (title, description, priority, "
+                "parent_id, created_at, updated_at, created_by) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (
                     title.strip(),
                     description,
                     priority,
-                    kind,
                     parent,
-                    external_ref,
                     now,
                     now,
                     created_by,
@@ -315,18 +312,8 @@ class WorkStore:
             assign("title", update.title.strip())
         if update.description is not None:
             assign("description", update.description)
-        if update.notes is not None:
-            assign("notes", update.notes)
         if update.priority is not None:
             assign("priority", update.priority)
-        if update.kind is not None:
-            if update.kind not in WORK_KINDS:
-                raise WorkItemError(
-                    f"kind {update.kind!r} is not one of {', '.join(WORK_KINDS)}"
-                )
-            assign("kind", update.kind)
-        if update.external_ref is not None:
-            assign("external_ref", update.external_ref.value)
         with self._write():
             self._require(row_id)
             if update.parent_id is not None:

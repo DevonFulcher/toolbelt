@@ -162,12 +162,13 @@ describe("the spend view's window", () => {
 
 describe("the tasks view's filters", () => {
   test("default to open and are written only for that view", () => {
-    expect(parseState("?view=tasks").work).toEqual({ status: "open", priority: "", kind: "", state: "" });
+    expect(parseState("?view=tasks").work).toEqual({ status: "open", priority: "", state: "" });
     expect(serializeState(state({ view: "tasks" }))).toBe("?view=tasks");
-    const filtered = state({ view: "tasks", work: { status: "all", priority: "1", kind: "bug", state: "ready" } });
-    expect(serializeState(filtered)).toBe("?view=tasks&status=all&priority=1&kind=bug&state=ready");
+    const filtered = state({ view: "tasks", work: { status: "all", priority: "1", state: "ready" } });
+    expect(serializeState(filtered)).toBe("?view=tasks&status=all&priority=1&state=ready");
     expect(parseState(serializeState(filtered))).toEqual(filtered);
     expect(serializeState({ ...filtered, view: "stacked" })).toBe("");
     expect(parseState("?view=tasks&status=bogus").work.status).toBe("open");
+    expect(parseState("?view=tasks&kind=bug").work).toEqual({ status: "open", priority: "", state: "" });
   });
 });

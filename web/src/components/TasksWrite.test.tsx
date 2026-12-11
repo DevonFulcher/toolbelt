@@ -64,7 +64,7 @@ describe("creating a task", () => {
 
     fireEvent.change(within(form).getByLabelText("Title"), { target: { value: "Brand new" } });
     fireEvent.change(within(form).getByLabelText("Priority"), { target: { value: "0" } });
-    fireEvent.change(within(form).getByLabelText("Waits on"), { target: { value: "w-2" } });
+    fireEvent.change(within(form).getByLabelText("Depends on"), { target: { value: "w-2" } });
     fireEvent.submit(form);
 
     expect(within(form).getByRole("button", { name: "Creating…" })).toBeDisabled();
@@ -107,7 +107,7 @@ describe("editing a task", () => {
     fireEvent.click(within(card("w-1")).getByRole("button", { name: "Edit" }));
     const form = screen.getByRole("form", { name: "Edit w-1" });
     fireEvent.change(within(form).getByLabelText("Title"), { target: { value: "Renamed" } });
-    fireEvent.change(within(form).getByLabelText("Waits on"), { target: { value: "w-2" } });
+    fireEvent.change(within(form).getByLabelText("Depends on"), { target: { value: "w-2" } });
     fireEvent.submit(form);
 
     expect(within(form).getByRole("button", { name: "Saving…" })).toBeDisabled();

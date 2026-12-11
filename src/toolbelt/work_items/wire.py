@@ -7,7 +7,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict
 
 from toolbelt.task_claims.claim_file import HolderKind, HolderState
-from toolbelt.work_items.model import DependencyKind, WorkKind, WorkStatus
+from toolbelt.work_items.model import DependencyKind, WorkStatus
 
 
 class WireModel(BaseModel):
@@ -48,14 +48,10 @@ class WorkItem(WireModel):
     id: str
     title: str
     description: str
-    notes: str
     status: WorkStatus
     #: 0 (highest) to 4.
     priority: int
-    kind: WorkKind
     parent_id: str | None
-    #: A Jira key or other outside reference (plain text, not synced).
-    external_ref: str | None
     created_at: str
     updated_at: str
     closed_at: str | None

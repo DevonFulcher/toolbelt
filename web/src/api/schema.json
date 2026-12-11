@@ -7290,25 +7290,6 @@
           "default": "",
           "type": "string"
         },
-        "external_ref": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "kind": {
-          "$ref": "#/$defs/WorkKind",
-          "default": "task"
-        },
-        "notes": {
-          "default": "",
-          "type": "string"
-        },
         "parent_id": {
           "anyOf": [
             {
@@ -7338,7 +7319,7 @@
     },
     "WorkDependenciesSet": {
       "additionalProperties": false,
-      "description": "The body of ``PUT /api/work/{id}/dependencies``: the items it waits on\n(``blocks``), replacing the ones it has.",
+      "description": "The body of ``PUT /api/work/{id}/dependencies``: the items it depends on\n(``blocks``), replacing the ones it has.",
       "properties": {
         "depends_on": {
           "items": {
@@ -7481,23 +7462,7 @@
         "description": {
           "type": "string"
         },
-        "external_ref": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
         "id": {
-          "type": "string"
-        },
-        "kind": {
-          "$ref": "#/$defs/WorkKind"
-        },
-        "notes": {
           "type": "string"
         },
         "parent_id": {
@@ -7530,12 +7495,9 @@
         "id",
         "title",
         "description",
-        "notes",
         "status",
         "priority",
-        "kind",
         "parent_id",
-        "external_ref",
         "created_at",
         "updated_at",
         "closed_at",
@@ -7613,23 +7575,7 @@
         "description": {
           "type": "string"
         },
-        "external_ref": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
         "id": {
-          "type": "string"
-        },
-        "kind": {
-          "$ref": "#/$defs/WorkKind"
-        },
-        "notes": {
           "type": "string"
         },
         "parent_id": {
@@ -7662,12 +7608,9 @@
         "id",
         "title",
         "description",
-        "notes",
         "status",
         "priority",
-        "kind",
         "parent_id",
-        "external_ref",
         "created_at",
         "updated_at",
         "closed_at",
@@ -7683,16 +7626,6 @@
       ],
       "title": "WorkItemDetail",
       "type": "object"
-    },
-    "WorkKind": {
-      "enum": [
-        "task",
-        "bug",
-        "feature",
-        "chore",
-        "epic"
-      ],
-      "type": "string"
     },
     "WorkList": {
       "additionalProperties": false,
@@ -7719,7 +7652,7 @@
     },
     "WorkUpdate": {
       "additionalProperties": false,
-      "description": "The body of ``PATCH /api/work/{id}``: a field left out is unchanged;\n``parent_id`` and ``external_ref`` set to ``null`` clear it.",
+      "description": "The body of ``PATCH /api/work/{id}``: a field left out is unchanged;\n``parent_id`` set to ``null`` clears it.",
       "properties": {
         "close_reason": {
           "anyOf": [
@@ -7733,39 +7666,6 @@
           "default": null
         },
         "description": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "external_ref": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "kind": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/WorkKind"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "notes": {
           "anyOf": [
             {
               "type": "string"

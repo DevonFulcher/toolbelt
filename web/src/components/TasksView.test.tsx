@@ -22,7 +22,7 @@ const card = (id: string) => document.querySelector<HTMLElement>(`#tasks article
 afterEach(() => vi.unstubAllGlobals());
 
 const items = [
-  workItem("w-1", { title: "The epic", kind: "epic", priority: 1, description: "Ship it." }),
+  workItem("w-1", { title: "The epic", priority: 1, description: "Ship it." }),
   workItem("w-2", { title: "Child", parent_id: "w-1", priority: 2, blocked: true, ready: false, depends_on: [{ id: "w-3", kind: "blocks" }] }),
   workItem("w-3", {
     title: "Blocker",
@@ -31,7 +31,6 @@ const items = [
     blocks: [{ id: "w-2", kind: "blocks" }],
     claims: [{ holder: "agent-7", kind: "agent", state: "working", link: null }],
     comment_count: 2,
-    external_ref: "ABC-12",
   }),
   workItem("w-4", { title: "Done thing", status: "closed", ready: false, close_reason: "shipped" }),
 ];
@@ -47,14 +46,13 @@ describe("the Tasks tab", () => {
     expect(screen.getByText("3 of 4 tasks")).toBeInTheDocument();
   });
 
-  test("a card shows the priority, kind, status, state, comments, reference and ages", () => {
+  test("a card shows the priority, state, comments and ages", () => {
     show(items);
 
     const blocker = card("w-3");
     expect(within(blocker).getByText("P0")).toHaveClass("tone-red");
     expect(within(blocker).getByText("In progress by agent-7")).toHaveClass("tone-purple");
     expect(within(blocker).getByText("2 comments")).toBeInTheDocument();
-    expect(within(blocker).getByText("ABC-12")).toBeInTheDocument();
     expect(within(blocker).getByText("created 1d ago")).toBeInTheDocument();
     expect(within(blocker).getByText("updated 1h ago")).toBeInTheDocument();
     expect(within(card("w-2")).getByText("Blocked by w-3")).toHaveClass("tone-orange");

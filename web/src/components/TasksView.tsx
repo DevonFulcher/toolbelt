@@ -159,7 +159,7 @@ function goTo(id: string): boolean {
 function showTask(store: AppStore, id: string): void {
   if (goTo(id)) return;
   const view = store.getState().view;
-  store.getState().setView({ ...view, q: "", work: { status: "all", priority: "", kind: "", state: "" } });
+  store.getState().setView({ ...view, q: "", work: { status: "all", priority: "", state: "" } });
   window.setTimeout(() => goTo(id), 0);
 }
 
@@ -179,13 +179,12 @@ function DependencyChips({ label, ids }: { label: string; ids: string[] }) {
   );
 }
 
-function Description({ text, label }: { text: string; label?: string }) {
+function Description({ text }: { text: string }) {
   const long = text.length > LONG_DESCRIPTION || text.split("\n").length > 5;
   const [expanded, setExpanded] = useState(false);
   if (!text) return null;
   return (
     <div className="work-description">
-      {label && <span className="work-label">{label}</span>}
       <p className={long && !expanded ? "clamped" : undefined}>{text}</p>
       {long && (
         <button type="button" className="work-more" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
@@ -343,20 +342,17 @@ function WorkCard({
             <span className="work-id">{item.id}</span>
             <h3 className="work-title">{item.title}</h3>
             <Pill tone={PRIORITY_TONE[item.priority] ?? "gray"} title="Priority (P0 is the highest)">{`P${item.priority}`}</Pill>
-            <span className="work-kind">{item.kind}</span>
             <span className="work-status">{item.status}</span>
             {state && <Pill tone={state.tone}>{state.text}</Pill>}
           </div>
           <Description text={item.description} />
-          <Description text={item.notes} label="Notes" />
         </>
       )}
       <div className="work-meta">
-        <DependencyChips label="Waits on" ids={item.depends_on.filter((d) => d.kind === "blocks").map((d) => d.id)} />
+        <DependencyChips label="Depends on" ids={item.depends_on.filter((d) => d.kind === "blocks").map((d) => d.id)} />
         <DependencyChips label="Blocks" ids={item.blocks.filter((d) => d.kind === "blocks").map((d) => d.id)} />
         {item.parent_id && <span title="Parent">{`under ${item.parent_id}`}</span>}
         {item.comment_count > 0 && <span>{`${item.comment_count} comment${item.comment_count === 1 ? "" : "s"}`}</span>}
-        {item.external_ref && <span className="work-ref">{item.external_ref}</span>}
         <span title={item.created_at}>{`created ${age(item.created_at)} ago`}</span>
         <span title={item.updated_at}>{`updated ${age(item.updated_at)} ago`}</span>
       </div>
@@ -422,10 +418,10 @@ function EditForm({
     const fields = Object.keys(changes.patch).length > 0;
     run(
       "saving",
-      { ...(fields ? { updated_at: item.updated_at } : {}), ...(changes.waitsOn ? { waits_on: changes.waitsOn } : {}) },
+      { ...(fields ? { updated_at: item.updated_at } : {}), ...(changes.dependsOn ? { depends_on: changes.dependsOn } : {}) },
       async () => {
         if (fields) await updateWork(item.id, changes.patch);
-        if (changes.waitsOn) await setWorkDependencies(item.id, changes.waitsOn);
+        if (changes.dependsOn) await setWorkDependencies(item.id, changes.dependsOn);
       },
     );
   };

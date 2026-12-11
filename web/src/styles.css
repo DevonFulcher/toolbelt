@@ -424,7 +424,7 @@ main:has(.focus-bar) { --focus-h: 2.6rem; }
 .work-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; }
 .work-id { font-family: var(--mono, monospace); color: var(--muted); }
 .work-title { margin: 0; font-size: 14px; flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
-.work-kind, .work-status { color: var(--muted); font-size: 12px; }
+.work-status { color: var(--muted); font-size: 12px; }
 .work-description p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
 .work-description p.clamped { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .work-more { font: inherit; font-size: 12px; background: none; border: 0; color: var(--accent); cursor: pointer; padding: 0; }
@@ -449,7 +449,6 @@ main:has(.focus-bar) { --focus-h: 2.6rem; }
 .work-confirm { display: grid; gap: 6px; font-size: 13px; }
 .work-confirm p { margin: 0; overflow-wrap: anywhere; }
 .work-failure { font-size: 12px; overflow-wrap: anywhere; }
-.work-label { display: block; font-size: 10px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
 .work-comments { display: grid; gap: 6px; font-size: 13px; }
 .work-comments ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .work-comments li p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }

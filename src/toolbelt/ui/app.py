@@ -1978,7 +1978,6 @@ def create_app(
             await asyncio.to_thread(
                 lambda: work_writer.check_create(
                     title=body.title,
-                    kind=body.kind,
                     parent_id=body.parent_id,
                     depends_on=body.depends_on,
                 )
@@ -1987,11 +1986,8 @@ def create_app(
                 lambda: work_writer.create(
                     title=body.title,
                     description=body.description,
-                    notes=body.notes,
                     priority=body.priority,
-                    kind=body.kind,
                     parent_id=body.parent_id,
-                    external_ref=body.external_ref,
                     depends_on=body.depends_on,
                 )
             )
@@ -2012,17 +2008,12 @@ def create_app(
         update = ItemUpdate(
             title=body.title,
             description=body.description,
-            notes=body.notes,
             priority=body.priority,
-            kind=body.kind,
             parent_id=Change(
                 None if body.parent_id is None else WorkItemId(body.parent_id)
             )
             if "parent_id" in sent
             else None,
-            external_ref=(
-                Change(body.external_ref) if "external_ref" in sent else None
-            ),
         )
         await work_checked(
             item_id,
@@ -2074,7 +2065,7 @@ def create_app(
     async def set_work_item_dependencies(
         item_id: str, body: api.WorkDependenciesSet
     ) -> api.WorkWriteAccepted:
-        """Replace the items it waits on (its ``blocks`` dependencies)."""
+        """Replace the items it depends on (its ``blocks`` dependencies)."""
         await work_checked(
             item_id, lambda: work_writer.check_dependencies(item_id, body.depends_on)
         )

@@ -106,7 +106,7 @@ export async function updateWork(
   await sendJson<unknown>("PATCH", `${WORK_URL}/${encodeURIComponent(id)}`, body, fetchImpl);
 }
 
-/** Replace the tasks `id` waits on. */
+/** Replace the tasks `id` depends on. */
 export async function setWorkDependencies(id: string, dependsOn: string[], fetchImpl: typeof fetch = fetch): Promise<void> {
   await sendJson<unknown>("PUT", `${WORK_URL}/${encodeURIComponent(id)}/dependencies`, { depends_on: dependsOn }, fetchImpl);
 }

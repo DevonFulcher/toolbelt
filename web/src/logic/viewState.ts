@@ -97,7 +97,7 @@ export interface ViewState {
   base: string;
   head: string;
   file: string;
-  /** Tasks view only: its own filters (`q` is shared); URL params `status`, `priority`, `kind`, `state`. */
+  /** Tasks view only: its own filters (`q` is shared); URL params `status`, `priority`, `state`. */
   work: Omit<WorkFilters, "q">;
 }
 
@@ -122,7 +122,7 @@ export const DEFAULT_STATE: ViewState = {
   base: "",
   head: "",
   file: "",
-  work: { status: "open", priority: "", kind: "", state: "" },
+  work: { status: "open", priority: "", state: "" },
 };
 
 const isOneOf = <T extends string>(list: readonly T[], value: string | null): value is T =>
@@ -170,7 +170,6 @@ export function parseState(search: string): ViewState {
     state.work = {
       status: isOneOf(WORK_STATUSES, status) ? status : "open",
       priority: params.get("priority") ?? "",
-      kind: params.get("kind") ?? "",
       state: params.get("state") ?? "",
     };
   }
@@ -208,7 +207,7 @@ export function serializeState(state: ViewState): string {
   }
   if (state.view === "tasks") {
     if (state.work.status !== "open") params.set("status", state.work.status);
-    for (const key of ["priority", "kind", "state"] as const) {
+    for (const key of ["priority", "state"] as const) {
       if (state.work[key]) params.set(key, state.work[key]);
     }
   }

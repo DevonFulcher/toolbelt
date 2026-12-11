@@ -4,6 +4,7 @@ API with its live ``work`` event. The clock, the directories and the acting
 user are injected; nothing reads the real ones."""
 
 import json
+import sqlite3
 import subprocess
 import sys
 from datetime import timedelta
@@ -49,12 +50,7 @@ def test_items_get_w_prefixed_ids_and_defaults(store):
     item = create(store, "  First  ")
 
     assert item.id == "w-1"
-    assert (item.title, item.status, item.priority, item.kind) == (
-        "First",
-        "open",
-        2,
-        "task",
-    )
+    assert (item.title, item.status, item.priority) == ("First", "open", 2)
     assert item.created_by == "devon" and item.ready and not item.blocked
     assert create(store, "Second").id == "w-2"
 
@@ -118,7 +114,7 @@ def test_a_dependency_is_removed_and_an_unknown_one_is_an_error(store):
 
 
 def test_a_parent_must_exist_and_cannot_loop(store):
-    epic = create(store, "Epic", kind="epic")
+    epic = create(store, "Epic")
     child = create(store, "Child", parent_id=epic.id)
 
     assert child.parent_id == epic.id
@@ -134,14 +130,10 @@ def test_update_changes_only_the_given_fields(store):
 
     changed = store.update(
         item.id,
-        ItemUpdate(title="New", priority=0, external_ref=Change("PLAT-1")),
+        ItemUpdate(title="New", priority=0),
     )
 
-    assert (changed.title, changed.priority, changed.external_ref) == (
-        "New",
-        0,
-        "PLAT-1",
-    )
+    assert (changed.title, changed.priority) == ("New", 0)
     assert changed.description == "keep"
 
 
@@ -163,12 +155,10 @@ def test_ids_and_values_are_validated(store):
         store.get("w-3")
     with pytest.raises(WorkItemError, match="needs a title"):
         create(store, " ")
-    with pytest.raises(WorkItemError, match="kind"):
-        create(store, "x", kind="saga")
 
 
 def test_delete_removes_edges_and_comments_and_orphans_children(store):
-    epic = create(store, "Epic", kind="epic")
+    epic = create(store, "Epic")
     child = create(store, "Child", parent_id=epic.id)
     other = create(store, "Other")
     store.add_dependency(epic.id, other.id, "blocks")
@@ -217,7 +207,7 @@ def test_set_blockers_rejects_self_cycles_and_unknown_ids(store):
 
 
 def test_closing_a_parent_or_blocker_leaves_readiness_derived_from_blocks_only(store):
-    epic = create(store, "Epic", kind="epic")
+    epic = create(store, "Epic")
     child = create(store, "Child", parent_id=epic.id)
 
     store.close_items([epic.id], reason=None)
@@ -236,6 +226,83 @@ def test_the_database_is_migrated_once_and_reopened(tmp_path: Path):
         assert [item.title for item in second.items()] == ["Kept"]
     finally:
         second.close()
+
+
+PREVIOUS_SCHEMA = """
+    CREATE TABLE work_item (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        title TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        notes TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed')),
+        priority INTEGER NOT NULL DEFAULT 2 CHECK (priority BETWEEN 0 AND 4),
+        kind TEXT NOT NULL DEFAULT 'task'
+            CHECK (kind IN ('task', 'bug', 'feature', 'chore', 'epic')),
+        parent_id INTEGER REFERENCES work_item (id),
+        external_ref TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        closed_at TEXT,
+        close_reason TEXT,
+        created_by TEXT NOT NULL
+    );
+    CREATE TABLE work_dependency (
+        item_id INTEGER NOT NULL REFERENCES work_item (id),
+        depends_on_id INTEGER NOT NULL REFERENCES work_item (id),
+        kind TEXT NOT NULL CHECK (kind IN ('blocks', 'discovered_from', 'related')),
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (item_id, depends_on_id),
+        CHECK (item_id <> depends_on_id)
+    );
+    CREATE TABLE work_comment (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        item_id INTEGER NOT NULL REFERENCES work_item (id),
+        author TEXT NOT NULL,
+        body TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    );
+    CREATE INDEX work_comment_item ON work_comment (item_id);
+    CREATE INDEX work_dependency_depends_on ON work_dependency (depends_on_id);
+    PRAGMA user_version = 1;
+"""
+
+
+def test_a_database_with_kind_ref_and_notes_is_migrated_keeping_everything(
+    tmp_path: Path,
+):
+    path = tmp_path / "work.db"
+    old = sqlite3.connect(path)
+    old.executescript(PREVIOUS_SCHEMA)
+    stamp = NOW.isoformat(timespec="seconds")
+    for title, kind in (("Epic", "epic"), ("Child", "bug")):
+        old.execute(
+            "INSERT INTO work_item (title, description, notes, kind, external_ref, "
+            "parent_id, created_at, updated_at, created_by) "
+            "VALUES (?, 'why', 'n', ?, 'PLAT-1', ?, ?, ?, 'devon')",
+            (title, kind, None if kind == "epic" else 1, stamp, stamp),
+        )
+    old.execute("INSERT INTO work_dependency VALUES (2, 1, 'blocks', ?)", (stamp,))
+    old.execute("INSERT INTO work_comment VALUES (1, 2, 'devon', 'hi', ?)", (stamp,))
+    old.commit()
+    old.close()
+
+    migrated = WorkStore(path, now=lambda: NOW)
+    try:
+        items = by_id(migrated)
+        assert [(i.id, i.title, i.description) for i in items.values()] == [
+            ("w-1", "Epic", "why"),
+            ("w-2", "Child", "why"),
+        ]
+        assert items["w-2"].parent_id == "w-1" and items["w-2"].blocked
+        assert [c.body for c in migrated.comments("w-2")] == ["hi"]
+        columns = {
+            row["name"]
+            for row in migrated._conn.execute("PRAGMA table_info(work_item)")
+        }
+        assert not {"kind", "external_ref", "notes"} & columns
+        assert create(migrated, "New").id == "w-3"
+    finally:
+        migrated.close()
 
 
 # ---- claims name items --------------------------------------------------------------
@@ -331,18 +398,14 @@ def test_create_prints_the_id_and_json_has_the_api_field_names(work_cli):
     assert work_cli("create", "First", "--silent").output.strip() == "w-1"
 
     result = work_cli(
-        "create", "Second", "-p", "P0", "-t", "bug", "--parent", "w-1",
-        "--dep", "w-1", "--ref", "PLAT-1", "--json",
+        "create", "Second", "-p", "P0", "--parent", "w-1",
+        "--dep", "w-1", "--json",
     )  # fmt: skip
 
     item = json.loads(result.output)
-    assert (item["id"], item["priority"], item["kind"], item["parent_id"]) == (
-        "w-2",
-        0,
-        "bug",
-        "w-1",
-    )
-    assert item["blocked"] and item["external_ref"] == "PLAT-1"
+    assert (item["id"], item["priority"], item["parent_id"]) == ("w-2", 0, "w-1")
+    assert item["blocked"]
+    assert not {"kind", "external_ref", "notes"} & set(item)
     assert item["depends_on"] == [{"id": "w-1", "kind": "blocks"}]
     assert set(item) >= {"blocks", "comment_count", "ready", "claims", "created_by"}
 
@@ -367,7 +430,7 @@ def test_list_filters_and_sorts_by_priority_then_id(work_cli):
         i["id"]
         for i in json.loads(work_cli("list", "--status", "closed", "--json").output)
     ] == ["w-2"]
-    assert "waits on w-1" in work_cli("list").output
+    assert "depends on w-1" in work_cli("list").output
 
 
 def test_show_includes_dependencies_both_ways_and_comments(work_cli):
@@ -393,16 +456,10 @@ def test_update_close_reopen_and_dep_commands(work_cli):
         "A2",
         "--priority",
         "P1",
-        "--notes",
-        "n",
-        "--ref",
-        "X-1",
     )
     assert work_cli("dep", "add", "w-2", "w-1").exit_code == 0
     updated = json.loads(work_cli("show", "w-1", "--json").output)
-    assert (updated["title"], updated["priority"], updated["notes"]) == ("A2", 1, "n")
-    work_cli("update", "w-1", "--ref", "none")
-    assert json.loads(work_cli("show", "w-1", "--json").output)["external_ref"] is None
+    assert (updated["title"], updated["priority"]) == ("A2", 1)
 
     closed = json.loads(
         work_cli("close", "w-1", "w-2", "--reason", "done", "--json").output
@@ -680,10 +737,7 @@ def test_post_creates_an_item_and_answers_with_its_id_and_a_work_event(writing):
         json={
             "title": " New ",
             "description": "why",
-            "notes": "n",
             "priority": 1,
-            "kind": "bug",
-            "external_ref": "PLAT-1",
         },
     )
 
@@ -691,19 +745,13 @@ def test_post_creates_an_item_and_answers_with_its_id_and_a_work_event(writing):
     event = wait_for_event(queue, "work")
     assert [i["id"] for i in event["items"]] == ["w-1"]
     item = by_id(store)["w-1"]
-    assert (item.title, item.description, item.notes, item.priority, item.kind) == (
-        "New",
-        "why",
-        "n",
-        1,
-        "bug",
-    )
-    assert item.external_ref == "PLAT-1" and item.created_by
+    assert (item.title, item.description, item.priority) == ("New", "why", 1)
+    assert item.created_by
 
 
 def test_post_with_dependencies_and_parent(writing):
     client, _queue, store = writing
-    create(store, "Epic", kind="epic")
+    create(store, "Epic")
     create(store, "Blocker")
 
     response = client.post(
@@ -723,7 +771,6 @@ def test_post_with_dependencies_and_parent(writing):
         {"title": "x", "parent_id": "w-9"},
         {"title": "x", "depends_on": ["w-9"]},
         {"title": "x", "priority": 5},
-        {"title": "x", "kind": "saga"},
         {},
     ],
 )
@@ -737,30 +784,25 @@ def test_post_refuses_bad_bodies_without_creating(writing, body):
 
 def test_patch_changes_fields_closes_and_reopens(writing):
     client, queue, store = writing
-    create(store, "Old", external_ref="X-1")
+    create(store, "Old")
     create(store, "Parent")
 
     response = client.patch(
         "/api/work/w-1",
-        json={"title": "New", "priority": 0, "parent_id": "w-2", "notes": "n"},
+        json={"title": "New", "priority": 0, "parent_id": "w-2"},
     )
     assert response.status_code == 202 and response.json() == {"id": "w-1"}
     event = wait_for_event(queue, "work")
     item = {i["id"]: i for i in event["items"]}["w-1"]
     assert (item["title"], item["priority"], item["parent_id"]) == ("New", 0, "w-2")
-    assert item["external_ref"] == "X-1" and item["notes"] == "n"
 
     client.patch(
         "/api/work/w-1",
-        json={"status": "closed", "close_reason": "done", "external_ref": None},
+        json={"status": "closed", "close_reason": "done"},
     )
     event = wait_for_event(queue, "work")
     item = {i["id"]: i for i in event["items"]}["w-1"]
-    assert (item["status"], item["close_reason"], item["external_ref"]) == (
-        "closed",
-        "done",
-        None,
-    )
+    assert (item["status"], item["close_reason"]) == ("closed", "done")
 
     client.patch("/api/work/w-1", json={"status": "open", "parent_id": None})
     item = {i["id"]: i for i in wait_for_event(queue, "work")["items"]}["w-1"]

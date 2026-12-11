@@ -11,11 +11,9 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from toolbelt.work_items.model import (
-    WORK_KINDS,
     ItemUpdate,
     WorkItemError,
     WorkItemId,
-    WorkKind,
     WorkStatus,
 )
 from toolbelt.work_items.store import WorkStore
@@ -41,14 +39,11 @@ class WorkWriter:
         self,
         *,
         title: str,
-        kind: WorkKind,
         parent_id: str | None,
         depends_on: Sequence[str],
     ) -> None:
         if not title.strip():
             raise WorkItemError("a work item needs a title")
-        if kind not in WORK_KINDS:
-            raise WorkItemError(f"kind {kind!r} is not one of {', '.join(WORK_KINDS)}")
         store = self._open()
         try:
             for item_id in [*depends_on, *([] if parent_id is None else [parent_id])]:
@@ -96,11 +91,8 @@ class WorkWriter:
         *,
         title: str,
         description: str,
-        notes: str,
         priority: int,
-        kind: WorkKind,
         parent_id: str | None,
-        external_ref: str | None,
         depends_on: Sequence[str],
     ) -> WorkItemId:
         store = self._open()
@@ -110,13 +102,9 @@ class WorkWriter:
                 created_by=self._user(),
                 description=description,
                 priority=priority,
-                kind=kind,
                 parent_id=parent_id,
                 blocked_by=depends_on,
-                external_ref=external_ref,
             )
-            if notes:
-                store.update(record.id, ItemUpdate(notes=notes))
             return record.id
         finally:
             store.close()

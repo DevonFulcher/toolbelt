@@ -14,7 +14,7 @@ describe("workLayout", () => {
 
   test("indents children under their parent, ordered the same way", () => {
     const items = [
-      workItem("w-1", { kind: "epic", priority: 1 }),
+      workItem("w-1", { priority: 1 }),
       workItem("w-2", { parent_id: "w-1", priority: 3 }),
       workItem("w-3", { parent_id: "w-1", priority: 0 }),
       workItem("w-4", { parent_id: "w-3" }),
@@ -38,7 +38,7 @@ describe("workLayout", () => {
 
   test("a closed parent stays as a stub above its open children", () => {
     const items = [
-      workItem("w-1", { kind: "epic", status: "closed", ready: false }),
+      workItem("w-1", { status: "closed", ready: false }),
       workItem("w-2", { parent_id: "w-1" }),
       workItem("w-3", { parent_id: "w-1" }),
     ];
@@ -66,18 +66,17 @@ describe("workLayout", () => {
     expect(shape(items).map(([id]) => id)).toEqual(["w-1"]);
   });
 
-  test("filters by kind, state and text", () => {
+  test("filters by state and text", () => {
     const items = [
-      workItem("w-1", { kind: "bug", title: "Crash on login", external_ref: "ABC-9" }),
+      workItem("w-1", { title: "Crash on login" }),
       workItem("w-2", { ready: false, blocked: true, depends_on: [{ id: "w-1", kind: "blocks" }] }),
       workItem("w-3", { claims: [{ holder: "agent-1", kind: "agent", state: "working", link: null }] }),
     ];
     const ids = (f: Partial<WorkFilters>) => shape(items, filters(f)).map(([id]) => id);
-    expect(ids({ kind: "bug" })).toEqual(["w-1"]);
     expect(ids({ state: "blocked" })).toEqual(["w-2"]);
     expect(ids({ state: "in_progress" })).toEqual(["w-3"]);
     expect(ids({ state: "ready" })).toEqual(["w-1"]);
-    expect(ids({ q: "abc-9" })).toEqual(["w-1"]);
+    expect(ids({ q: "crash" })).toEqual(["w-1"]);
     expect(ids({ q: "w-3" })).toEqual(["w-3"]);
   });
 

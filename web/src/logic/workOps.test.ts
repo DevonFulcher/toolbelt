@@ -11,24 +11,21 @@ describe("a draft", () => {
     expect(draftProblem({ ...EMPTY_DRAFT, title: "x" })).toBeNull();
   });
 
-  test("makes the create body with nulls for an empty parent and reference", () => {
-    expect(createBody({ ...EMPTY_DRAFT, title: " Do it ", waits_on: ["w-2"] })).toEqual({
+  test("makes the create body with null for an empty parent", () => {
+    expect(createBody({ ...EMPTY_DRAFT, title: " Do it ", depends_on: ["w-2"] })).toEqual({
       title: "Do it",
       description: "",
-      notes: "",
       priority: 2,
-      kind: "task",
       parent_id: null,
-      external_ref: null,
       depends_on: ["w-2"],
     });
   });
 
   test("changesOf lists only what changed, and the waits-on list only when it did", () => {
-    const item = workItem("w-1", { depends_on: [{ id: "w-2", kind: "blocks" }], external_ref: "A-1" });
+    const item = workItem("w-1", { depends_on: [{ id: "w-2", kind: "blocks" }] });
     expect(hasChanges(changesOf(item, draftOf(item)))).toBe(false);
-    const changed = changesOf(item, { ...draftOf(item), title: "New", parent_id: "w-9", external_ref: "", waits_on: [] });
-    expect(changed).toEqual({ patch: { title: "New", parent_id: "w-9", external_ref: null }, waitsOn: [] });
+    const changed = changesOf(item, { ...draftOf(item), title: "New", parent_id: "w-9", depends_on: [] });
+    expect(changed).toEqual({ patch: { title: "New", parent_id: "w-9" }, dependsOn: [] });
   });
 });
 
@@ -43,7 +40,7 @@ describe("workOpDone", () => {
   test("a save is done when updated_at moved and the waits-on list is as wanted", () => {
     expect(workOpDone(op("saving", { updated_at: "2026-10-21T00:00:00Z" }), "w-1", items).done).toBe(false);
     expect(workOpDone(op("saving", { updated_at: "old" }), "w-1", items).done).toBe(true);
-    expect(workOpDone(op("saving", { waits_on: ["w-3"] }), "w-1", items).done).toBe(false);
+    expect(workOpDone(op("saving", { depends_on: ["w-3"] }), "w-1", items).done).toBe(false);
   });
 
   test("close, reopen, comment and delete", () => {

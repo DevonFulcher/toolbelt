@@ -32,11 +32,10 @@ machine-readable output. Always pass explicit ids.
   the Tasks tab shows it in progress. `tt work release w-12` to hand it back.
 - File new work you find instead of dropping it:
   `tt work create "Title" -d "Why and what" -p 2 --discovered-from w-12`.
-  Priority is 0 (highest) to 4; `-t` is task, bug, feature, chore or epic;
-  `--parent w-3` groups under an epic; `--dep w-5` says it waits on w-5.
-- Record progress with `tt work comment w-12 "what you learned"`; keep
-  `tt work update w-12 --notes "..."` current for the next reader.
-- Dependencies: `tt work dep add w-12 w-5` (w-12 waits on w-5) and
+  Priority is 0 (highest) to 4; `--parent w-3` groups under w-3;
+  `--dep w-5` says it depends on w-5.
+- Record progress with `tt work comment w-12 "what you learned"`.
+- Dependencies: `tt work dep add w-12 w-5` (w-12 depends on w-5) and
   `tt work dep rm w-12 w-5`.
 - Finish: `tt work close w-12 --reason "what was done"`, which unblocks what
   waited on it. `tt work reopen w-12` undoes it.
@@ -88,7 +87,7 @@ def _json(value: Any) -> str:
 
 
 def _summary(item: Any) -> str:
-    """One line of ``list``: id, priority, kind, state, title, and why not."""
+    """One line of ``list``: id, priority, state, title, and why not."""
     if item.status == "closed":
         state = "closed"
     elif item.claims:
@@ -97,10 +96,10 @@ def _summary(item: Any) -> str:
         state = "blocked"
     else:
         state = "ready"
-    line = f"{item.id:<6} P{item.priority}  {item.kind:<7} {state:<8} {item.title}"
+    line = f"{item.id:<6} P{item.priority}  {state:<8} {item.title}"
     waiting = [d.id for d in item.depends_on if d.kind == "blocks"]
     if item.blocked and waiting:
-        line += f"  (waits on {', '.join(waiting)})"
+        line += f"  (depends on {', '.join(waiting)})"
     if item.claims:
         line += f"  [{', '.join(c.holder for c in item.claims)}]"
     return line
@@ -111,15 +110,13 @@ def _detail_text(item: Any) -> str:
         f"{item.id}  {item.title}",
         f"  status: {item.status}"
         + (f" ({item.close_reason})" if item.close_reason else "")
-        + f"   priority: P{item.priority}   kind: {item.kind}"
+        + f"   priority: P{item.priority}"
         + ("   ready" if item.ready else "")
         + ("   blocked" if item.blocked else ""),
         f"  created {item.created_at} by {item.created_by}; updated {item.updated_at}",
     ]
     if item.parent_id:
         lines.append(f"  parent: {item.parent_id}")
-    if item.external_ref:
-        lines.append(f"  ref: {item.external_ref}")
     for claim in item.claims:
         lines.append(f"  claimed by {claim.holder} ({claim.kind}, {claim.state})")
     if item.depends_on:
@@ -132,8 +129,6 @@ def _detail_text(item: Any) -> str:
         )
     if item.description:
         lines += ["", item.description]
-    if item.notes:
-        lines += ["", "Notes:", item.notes]
     return "\n".join(lines)
 
 
@@ -172,23 +167,16 @@ def build_work_typer(environment: Callable[[], WorkEnvironment]) -> typer.Typer:
         priority: Annotated[
             str, typer.Option("--priority", "-p", help="0 (highest) to 4, or P0-P4.")
         ] = "2",
-        kind: Annotated[
-            str,
-            typer.Option("--type", "-t", help="task, bug, feature, chore or epic."),
-        ] = "task",
         parent: Annotated[
-            str | None, typer.Option(help="The epic or item this belongs to.")
+            str | None, typer.Option(help="The item this belongs to.")
         ] = None,
         dep: Annotated[
             list[str] | None,
-            typer.Option("--dep", help="An item this waits on (repeat for several)."),
+            typer.Option("--dep", help="An item this depends on (repeat for several)."),
         ] = None,
         discovered_from: Annotated[
             list[str] | None,
             typer.Option(help="The item whose work turned this up (repeat)."),
-        ] = None,
-        ref: Annotated[
-            str | None, typer.Option(help="An outside reference such as a Jira key.")
         ] = None,
         silent: Annotated[
             bool, typer.Option("--silent", help="Print only the new id.")
@@ -206,11 +194,9 @@ def build_work_typer(environment: Callable[[], WorkEnvironment]) -> typer.Typer:
                     created_by=env.user(),
                     description=description,
                     priority=parse_priority(priority),
-                    kind=kind,  # type: ignore[arg-type]  # the store checks it
                     parent_id=parent,
                     blocked_by=dep or [],
                     discovered_from=discovered_from or [],
-                    external_ref=ref,
                 )
             finally:
                 opened.close()
@@ -333,18 +319,11 @@ def build_work_typer(environment: Callable[[], WorkEnvironment]) -> typer.Typer:
         item_id: Annotated[str, typer.Argument(metavar="ID")],
         title: Annotated[str | None, typer.Option()] = None,
         description: Annotated[str | None, typer.Option()] = None,
-        notes: Annotated[str | None, typer.Option()] = None,
         priority: Annotated[
             str | None, typer.Option(help="0 (highest) to 4, or P0-P4.")
         ] = None,
-        kind: Annotated[
-            str | None, typer.Option("--type", help="task, bug, feature, chore, epic.")
-        ] = None,
         parent: Annotated[
             str | None, typer.Option(help="The parent's id, or `none` to clear.")
-        ] = None,
-        ref: Annotated[
-            str | None, typer.Option(help="The outside reference, or `none` to clear.")
         ] = None,
         as_json: Json = False,
     ):
@@ -354,18 +333,11 @@ def build_work_typer(environment: Callable[[], WorkEnvironment]) -> typer.Typer:
             changes = ItemUpdate(
                 title=title,
                 description=description,
-                notes=notes,
                 priority=None if priority is None else parse_priority(priority),
-                kind=kind,  # type: ignore[arg-type]  # the store checks it
                 parent_id=(
                     None
                     if parent is None
                     else Change(None if parent.casefold() == "none" else parent)  # type: ignore[arg-type]
-                ),
-                external_ref=(
-                    None
-                    if ref is None
-                    else Change(None if ref.casefold() == "none" else ref)
                 ),
             )
             opened = store()

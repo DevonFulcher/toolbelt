@@ -6,10 +6,8 @@ from dataclasses import dataclass
 from typing import Literal, NewType
 
 type WorkStatus = Literal["open", "closed"]
-type WorkKind = Literal["task", "bug", "feature", "chore", "epic"]
 type DependencyKind = Literal["blocks", "discovered_from", "related"]
 
-WORK_KINDS: tuple[WorkKind, ...] = ("task", "bug", "feature", "chore", "epic")
 DEPENDENCY_KINDS: tuple[DependencyKind, ...] = ("blocks", "discovered_from", "related")
 DEFAULT_PRIORITY = 2
 
@@ -65,12 +63,9 @@ class WorkItemRecord:
     id: WorkItemId
     title: str
     description: str
-    notes: str
     status: WorkStatus
     priority: int
-    kind: WorkKind
     parent_id: WorkItemId | None
-    external_ref: str | None
     created_at: str
     updated_at: str
     closed_at: str | None
@@ -99,8 +94,5 @@ class Change[T]:
 class ItemUpdate:
     title: str | None = None
     description: str | None = None
-    notes: str | None = None
     priority: int | None = None
-    kind: WorkKind | None = None
     parent_id: Change[WorkItemId] | None = None
-    external_ref: Change[str] | None = None

@@ -201,7 +201,6 @@ export type UntrackedPrs = UntrackedLoading | UntrackedLoaded | UntrackedFailed;
 export type ProposalTag = "not_relevant" | "too_big" | "already_done" | "wrong_repo" | "low_value" | "unclear";
 export type ProposalStatus = "pending" | "approved" | "rejected";
 export type DependencyKind = "blocks" | "discovered_from" | "related";
-export type WorkKind = "task" | "bug" | "feature" | "chore" | "epic";
 export type WorkStatus = "open" | "closed";
 export type FileApprovalState = "approved" | "changes_requested";
 export type Tone = "green" | "red" | "amber" | "gray" | "purple" | "accent" | "teal" | "orange" | "pink";
@@ -1418,10 +1417,7 @@ export interface WorkItem {
   created_by: string;
   depends_on: WorkDependencyRef[];
   description: string;
-  external_ref: string | null;
   id: string;
-  kind: WorkKind;
-  notes: string;
   parent_id: string | null;
   priority: number;
   ready: boolean;
@@ -1906,15 +1902,12 @@ export interface WorkCommentCreate {
 export interface WorkCreate {
   depends_on?: string[];
   description?: string;
-  external_ref?: string | null;
-  kind?: "task" | "bug" | "feature" | "chore" | "epic";
-  notes?: string;
   parent_id?: string | null;
   priority?: number;
   title: string;
 }
 /**
- * The body of ``PUT /api/work/{id}/dependencies``: the items it waits on
+ * The body of ``PUT /api/work/{id}/dependencies``: the items it depends on
  * (``blocks``), replacing the ones it has.
  */
 export interface WorkDependenciesSet {
@@ -1932,10 +1925,7 @@ export interface WorkItemDetail {
   created_by: string;
   depends_on: WorkDependencyRef[];
   description: string;
-  external_ref: string | null;
   id: string;
-  kind: WorkKind;
-  notes: string;
   parent_id: string | null;
   priority: number;
   ready: boolean;
@@ -1955,14 +1945,11 @@ export interface WorkList {
 }
 /**
  * The body of ``PATCH /api/work/{id}``: a field left out is unchanged;
- * ``parent_id`` and ``external_ref`` set to ``null`` clear it.
+ * ``parent_id`` set to ``null`` clears it.
  */
 export interface WorkUpdate {
   close_reason?: string | null;
   description?: string | null;
-  external_ref?: string | null;
-  kind?: WorkKind | null;
-  notes?: string | null;
   parent_id?: string | null;
   priority?: number | null;
   status?: WorkStatus | null;

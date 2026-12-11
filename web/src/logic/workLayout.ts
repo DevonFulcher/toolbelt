@@ -7,7 +7,6 @@ export const WORK_STATUSES = ["open", "closed", "all"] as const;
 export type WorkStatus = (typeof WORK_STATUSES)[number];
 export const WORK_STATES = ["ready", "blocked", "in_progress"] as const;
 export type WorkState = (typeof WORK_STATES)[number];
-export const WORK_KINDS = ["task", "bug", "feature", "chore", "epic"] as const;
 export const WORK_PRIORITIES = [0, 1, 2, 3, 4] as const;
 
 export interface WorkFilters {
@@ -15,12 +14,11 @@ export interface WorkFilters {
   status: WorkStatus;
   /** "" (any) or "0".."4". */
   priority: string;
-  kind: string;
   state: string;
   q: string;
 }
 
-export const DEFAULT_WORK_FILTERS: WorkFilters = { status: "open", priority: "", kind: "", state: "", q: "" };
+export const DEFAULT_WORK_FILTERS: WorkFilters = { status: "open", priority: "", state: "", q: "" };
 
 export interface WorkEntry {
   id: string;
@@ -41,11 +39,10 @@ export function workStateOf(item: WorkItem): WorkState | "closed" | null {
 function matches(item: WorkItem, filters: WorkFilters): boolean {
   if (filters.status !== "all" && item.status !== filters.status) return false;
   if (filters.priority !== "" && String(item.priority) !== filters.priority) return false;
-  if (filters.kind && item.kind !== filters.kind) return false;
   if (filters.state && workStateOf(item) !== filters.state) return false;
   const q = filters.q.trim().toLowerCase();
   if (q) {
-    const text = [item.id, item.title, item.description, item.external_ref ?? ""].join("\n").toLowerCase();
+    const text = [item.id, item.title, item.description].join("\n").toLowerCase();
     if (!text.includes(q)) return false;
   }
   return true;

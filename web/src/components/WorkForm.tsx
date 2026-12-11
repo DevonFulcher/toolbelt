@@ -1,9 +1,8 @@
 // The fields of a task, shared by the "New task" form and a card's editor:
-// title, priority, kind, description, notes, parent, the tasks it waits on and
-// its external reference. Pickers choose from the tasks that exist, by id and
+// title, priority, description, parent and the tasks it depends on. Pickers choose from the tasks that exist, by id and
 // title. The form around it decides what Enter and Escape do.
-import type { WorkItem, WorkKind } from "../api/generated";
-import { WORK_KINDS, WORK_PRIORITIES } from "../logic/workLayout";
+import type { WorkItem } from "../api/generated";
+import { WORK_PRIORITIES } from "../logic/workLayout";
 import type { WorkDraft } from "../logic/workOps";
 import { StableSelect } from "./StableSelect";
 
@@ -37,9 +36,9 @@ export function WorkFields({
     ...candidates.filter((item) => item.status === "open" || item.id === draft.parent_id).map((item) => ({ value: item.id, label: taskLabel(item) })),
   ];
   const waitOptions = [
-    { value: "", label: "Add a task it waits on…" },
+    { value: "", label: "Add a task it depends on…" },
     ...candidates
-      .filter((item) => item.status === "open" && !draft.waits_on.includes(item.id))
+      .filter((item) => item.status === "open" && !draft.depends_on.includes(item.id))
       .map((item) => ({ value: item.id, label: taskLabel(item) })),
   ];
   return (
@@ -68,28 +67,6 @@ export function WorkFields({
             onChange={(value) => set({ priority: Number(value) })}
           />
         </label>
-        <label className="work-field">
-          Kind
-          <StableSelect
-            name="kind"
-            ariaLabel="Kind"
-            value={draft.kind}
-            disabled={disabled}
-            options={WORK_KINDS.map((value) => ({ value, label: value }))}
-            onChange={(value) => set({ kind: value as WorkKind })}
-          />
-        </label>
-        <label className="work-field">
-          External ref
-          <input
-            type="text"
-            name="external_ref"
-            value={draft.external_ref}
-            placeholder="ticket or PR"
-            disabled={disabled}
-            onChange={(event) => set({ external_ref: event.target.value })}
-          />
-        </label>
       </div>
       <label className="work-field">
         Description
@@ -100,10 +77,6 @@ export function WorkFields({
           disabled={disabled}
           onChange={(event) => set({ description: event.target.value })}
         />
-      </label>
-      <label className="work-field">
-        Notes
-        <textarea name="notes" rows={2} value={draft.notes} disabled={disabled} onChange={(event) => set({ notes: event.target.value })} />
       </label>
       <label className="work-field">
         Parent
@@ -117,29 +90,29 @@ export function WorkFields({
         />
       </label>
       <div className="work-field">
-        <span>Waits on</span>
+        <span>Depends on</span>
         <span className="work-chosen">
-          {draft.waits_on.map((id) => (
+          {draft.depends_on.map((id) => (
             <button
               key={id}
               type="button"
               className="work-dep"
               disabled={disabled}
-              title={`${byId.get(id)?.title ?? id}: stop waiting on it`}
-              aria-label={`Stop waiting on ${id}`}
-              onClick={() => set({ waits_on: draft.waits_on.filter((other) => other !== id) })}
+              title={`${byId.get(id)?.title ?? id}: stop depending on it`}
+              aria-label={`Stop depending on ${id}`}
+              onClick={() => set({ depends_on: draft.depends_on.filter((other) => other !== id) })}
             >
               {`${id} ✕`}
             </button>
           ))}
         </span>
         <StableSelect
-          name="waits_on"
-          ariaLabel="Waits on"
+          name="depends_on"
+          ariaLabel="Depends on"
           value=""
           disabled={disabled}
           options={waitOptions}
-          onChange={(value) => value && set({ waits_on: [...draft.waits_on, value] })}
+          onChange={(value) => value && set({ depends_on: [...draft.depends_on, value] })}
         />
       </div>
     </div>

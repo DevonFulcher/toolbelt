@@ -13,7 +13,7 @@ import {
 } from "../logic/viewState";
 import type { Counts } from "../store/selectors";
 import { useApp, useAppStore } from "../store/StoreContext";
-import { WORK_KINDS, WORK_PRIORITIES, WORK_STATUSES } from "../logic/workLayout";
+import { WORK_PRIORITIES, WORK_STATUSES } from "../logic/workLayout";
 import { StableSelect } from "./StableSelect";
 
 // The order of the tabs. It is not the default view: that is `DEFAULT_STATE.view`.
@@ -42,7 +42,7 @@ const VIEW_LABELS: Record<View, { label: string; title: string }> = {
   },
   tasks: {
     label: "Tasks",
-    title: "Work items (tt work): priority, kind, what blocks them and who holds them. Create, edit, close and delete them here",
+    title: "Work items (tt work): priority, what blocks them and who holds them. Create, edit, close and delete them here",
   },
   review: {
     label: "Review",
@@ -169,7 +169,6 @@ export function FilterBar({ counts, aggregate }: { counts: Counts; aggregate?: R
               [
                 ["status", "Status", WORK_STATUSES.map((value) => ({ value, label: value[0].toUpperCase() + value.slice(1) }))],
                 ["priority", "Priority", [{ value: "", label: "Any" }, ...WORK_PRIORITIES.map((p) => ({ value: String(p), label: `P${p}` }))]],
-                ["kind", "Kind", [{ value: "", label: "Any" }, ...WORK_KINDS.map((value) => ({ value, label: value }))]],
                 [
                   "state",
                   "State",

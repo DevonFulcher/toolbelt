@@ -2,34 +2,28 @@
 // request body a change needs, and how the page knows a request the server
 // accepted (202) has taken effect. Pure: the store keeps the in-progress state
 // and the live `work` event ends it.
-import type { WorkItem, WorkKind } from "../api/generated";
+import type { WorkItem } from "../api/generated";
 
 /** What a form edits: one task. Ids of other tasks are plain strings; "" is none. */
 export interface WorkDraft {
   title: string;
   description: string;
-  notes: string;
   priority: number;
-  kind: WorkKind;
   parent_id: string;
-  external_ref: string;
-  /** Ids of the tasks this one waits on (its `blocks` dependencies). */
-  waits_on: string[];
+  /** Ids of the tasks this one depends on (its `blocks` dependencies). */
+  depends_on: string[];
 }
 
 export const EMPTY_DRAFT: WorkDraft = {
   title: "",
   description: "",
-  notes: "",
   priority: 2,
-  kind: "task",
   parent_id: "",
-  external_ref: "",
-  waits_on: [],
+  depends_on: [],
 };
 
-/** The tasks an item waits on. */
-export function waitsOn(item: WorkItem): string[] {
+/** The tasks an item depends on. */
+export function dependsOn(item: WorkItem): string[] {
   return item.depends_on.filter((dep) => dep.kind === "blocks").map((dep) => dep.id);
 }
 
@@ -37,12 +31,9 @@ export function draftOf(item: WorkItem): WorkDraft {
   return {
     title: item.title,
     description: item.description,
-    notes: item.notes,
     priority: item.priority,
-    kind: item.kind,
     parent_id: item.parent_id ?? "",
-    external_ref: item.external_ref ?? "",
-    waits_on: waitsOn(item),
+    depends_on: dependsOn(item),
   };
 }
 
@@ -57,12 +48,9 @@ export function createBody(draft: WorkDraft) {
   return {
     title: draft.title.trim(),
     description: draft.description,
-    notes: draft.notes,
     priority: draft.priority,
-    kind: draft.kind,
     parent_id: draft.parent_id || null,
-    external_ref: draft.external_ref.trim() || null,
-    depends_on: draft.waits_on,
+    depends_on: draft.depends_on,
   };
 }
 
@@ -71,33 +59,26 @@ export type WorkCreateBody = ReturnType<typeof createBody>;
 export interface WorkPatchBody {
   title?: string;
   description?: string;
-  notes?: string;
   priority?: number;
-  kind?: WorkKind;
   parent_id?: string | null;
-  external_ref?: string | null;
 }
 
 /** What changed from `item` to `draft`: the fields for the update request and,
- * when the tasks it waits on changed, the new list for the dependencies request. */
-export function changesOf(item: WorkItem, draft: WorkDraft): { patch: WorkPatchBody; waitsOn: string[] | null } {
+ * when the tasks it depends on changed, the new list for the dependencies request. */
+export function changesOf(item: WorkItem, draft: WorkDraft): { patch: WorkPatchBody; dependsOn: string[] | null } {
   const patch: WorkPatchBody = {};
   const title = draft.title.trim();
   if (title !== item.title) patch.title = title;
   if (draft.description !== item.description) patch.description = draft.description;
-  if (draft.notes !== item.notes) patch.notes = draft.notes;
   if (draft.priority !== item.priority) patch.priority = draft.priority;
-  if (draft.kind !== item.kind) patch.kind = draft.kind;
   if (draft.parent_id !== (item.parent_id ?? "")) patch.parent_id = draft.parent_id || null;
-  const ref = draft.external_ref.trim();
-  if (ref !== (item.external_ref ?? "")) patch.external_ref = ref || null;
-  const before = waitsOn(item);
-  const same = before.length === draft.waits_on.length && before.every((id) => draft.waits_on.includes(id));
-  return { patch, waitsOn: same ? null : draft.waits_on };
+  const before = dependsOn(item);
+  const same = before.length === draft.depends_on.length && before.every((id) => draft.depends_on.includes(id));
+  return { patch, dependsOn: same ? null : draft.depends_on };
 }
 
 export function hasChanges(changes: ReturnType<typeof changesOf>): boolean {
-  return Object.keys(changes.patch).length > 0 || changes.waitsOn !== null;
+  return Object.keys(changes.patch).length > 0 || changes.dependsOn !== null;
 }
 
 export type WorkAction = "creating" | "saving" | "closing" | "reopening" | "deleting" | "commenting";
@@ -118,8 +99,8 @@ export interface WorkBase {
   ids: string[];
   updated_at?: string;
   comment_count?: number;
-  /** For a save that changes what the task waits on: the list it should end with. */
-  waits_on?: string[];
+  /** For a save that changes what the task depends on: the list it should end with. */
+  depends_on?: string[];
 }
 
 /** The state of the request(s) on one task (key: its id; a create uses `NEW_WORK`). */
@@ -160,8 +141,8 @@ export function workOpDone(
       return { done: item.comment_count > (op.base.comment_count ?? 0) };
     case "saving": {
       const touched = op.base.updated_at === undefined || item.updated_at !== op.base.updated_at;
-      const wanted = op.base.waits_on;
-      const waits = wanted === undefined || sameIds(waitsOn(item), wanted);
+      const wanted = op.base.depends_on;
+      const waits = wanted === undefined || sameIds(dependsOn(item), wanted);
       return { done: touched && waits };
     }
   }
