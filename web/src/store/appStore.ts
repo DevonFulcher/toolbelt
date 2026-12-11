@@ -32,6 +32,7 @@ import type {
   WorkItem,
 } from "../api/generated";
 import type { ConnectionState } from "../live/connection";
+import { NEW_WORK, workOpDone, type WorkAction, type WorkBase, type WorkOp } from "../logic/workOps";
 import { DEFAULT_STATE, type View, type ViewState } from "../logic/viewState";
 import { runningBuild } from "../live/build";
 
@@ -87,6 +88,12 @@ export interface AppState {
   proposalsView: ProposalList | null;
   /** The Tasks view's work items, pushed (``null`` until fetched). */
   work: WorkItem[] | null;
+  /** Writes to tasks that were sent and have not shown up yet, or failed, by task id (`NEW_WORK` for a create). */
+  workOps: Record<string, WorkOp>;
+  /** The Tasks view's "New task" form is open. */
+  workFormOpen: boolean;
+  /** A task to scroll to and focus once it is drawn (the one just created). */
+  workFocus: string | null;
   /** The Spend view's data by window (days), pushed. */
   spendViews: Record<number, Spend>;
   /** The conversation of each run that was opened or is working, by run id. */
@@ -130,6 +137,16 @@ export interface AppState {
   agentsChanged(agents: Agents, v?: number): void;
   proposalsChanged(proposals: ProposalList, v?: number): void;
   workChanged(items: WorkItem[], v?: number): void;
+  /** A write to task `key` is about to be sent: its button reads in progress at once. */
+  workActionStarted(key: string, action: WorkAction, base: Omit<WorkBase, "ids">): void;
+  /** The write failed (the request was refused, or the server said why afterwards). */
+  workActionFailed(key: string, reason: string): void;
+  /** The server reported (as an event) that a write to `itemId` did not happen. */
+  workFailed(itemId: string, reason: string): void;
+  /** Drop the failure (or the in-progress mark) of `key`. */
+  workActionDismissed(key: string): void;
+  setWorkFormOpen(open: boolean): void;
+  clearWorkFocus(): void;
   spendChanged(spend: Spend[], v?: number): void;
   webhooksChanged(webhooks: RepoWebhook[], v?: number): void;
   conversationChanged(conversation: AgentConversation, v?: number): void;
@@ -225,6 +242,9 @@ export function createAppStore(init: StoreInit = {}): AppStore {
     agentsView: null,
     proposalsView: null,
     work: null,
+    workOps: {},
+    workFormOpen: false,
+    workFocus: null,
     spendViews: {},
     conversations: {},
     catalog: null,
@@ -388,7 +408,48 @@ export function createAppStore(init: StoreInit = {}): AppStore {
     workChanged(items, v) {
       const state = get();
       if (v !== undefined && state.version !== null && v <= state.version) return;
-      set({ ...(v === undefined ? {} : { version: v }), work: items });
+      // Every action the new list shows done ends (a failed one stays until dismissed).
+      let workOps = state.workOps;
+      let workFocus = state.workFocus;
+      for (const [key, op] of Object.entries(workOps)) {
+        const { done, created } = workOpDone(op, key, items);
+        if (!done) continue;
+        if (workOps === state.workOps) workOps = { ...workOps };
+        delete workOps[key];
+        if (created) workFocus = created;
+      }
+      set({ ...(v === undefined ? {} : { version: v }), work: items, workOps, workFocus });
+    },
+
+    workActionStarted(key, action, base) {
+      const ids = (get().work ?? []).map((item) => item.id);
+      set({ workOps: { ...get().workOps, [key]: { action, error: null, base: { ...base, ids } } } });
+    },
+
+    workActionFailed(key, reason) {
+      const op = get().workOps[key];
+      set({ workOps: { ...get().workOps, [key]: { action: null, error: reason, base: op?.base ?? { ids: [] } } } });
+    },
+
+    workFailed(itemId, reason) {
+      const ops = get().workOps;
+      // A create has no id on the page yet: its failure lands on the form.
+      const key = itemId in ops ? itemId : NEW_WORK in ops ? NEW_WORK : itemId;
+      get().workActionFailed(key, reason);
+    },
+
+    workActionDismissed(key) {
+      const rest = { ...get().workOps };
+      delete rest[key];
+      set({ workOps: rest });
+    },
+
+    setWorkFormOpen(open) {
+      set({ workFormOpen: open });
+    },
+
+    clearWorkFocus() {
+      set({ workFocus: null });
     },
 
     webhooksChanged(webhooks, v) {

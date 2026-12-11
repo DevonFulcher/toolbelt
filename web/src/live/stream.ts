@@ -48,6 +48,7 @@ const EVENT_TYPES = [
   "agents",
   "proposals",
   "work",
+  "work_failed",
   "spend",
   "conversation",
 ] as const;
@@ -124,6 +125,9 @@ export function startLiveUpdates(deps: LiveDeps): LiveUpdates {
         return undefined;
       case "work":
         state.workChanged(event.items, event.v);
+        return undefined;
+      case "work_failed":
+        state.workFailed(event.item_id, event.reason);
         return undefined;
       case "spend":
         state.spendChanged(event.spend, event.v);

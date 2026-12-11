@@ -42,7 +42,7 @@ const VIEW_LABELS: Record<View, { label: string; title: string }> = {
   },
   tasks: {
     label: "Tasks",
-    title: "Work items (tt work): priority, kind, what blocks them and who holds them. Read-only here",
+    title: "Work items (tt work): priority, kind, what blocks them and who holds them. Create, edit, close and delete them here",
   },
   review: {
     label: "Review",
@@ -108,6 +108,7 @@ function RevisionInput({
  */
 export function FilterBar({ counts, aggregate }: { counts: Counts; aggregate?: ReactNode }) {
   const store = useAppStore();
+  const newTaskOpen = useApp((s) => s.workFormOpen);
   const view = useApp((s) => s.view);
   const repos = useApp((s) => s.repos);
   const filters = useApp((s) => s.filters);
@@ -197,6 +198,14 @@ export function FilterBar({ counts, aggregate }: { counts: Counts; aggregate?: R
               onClick={() => store.getState().setView({ ...DEFAULT_STATE, view: view.view })}
             >
               Clear
+            </button>
+            <button
+              type="button"
+              id="new-task"
+              aria-expanded={newTaskOpen}
+              onClick={() => store.getState().setWorkFormOpen(!newTaskOpen)}
+            >
+              New task
             </button>
           </>
         ) : isReview ? (

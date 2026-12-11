@@ -1708,6 +1708,8 @@ NOT_TIMELINE_STATUS: dict[str, str] = {
     "ValidateResult": "A validate run's verdict: carried in the detail of the run's span on the agent lane.",
     "ProposalStatus": "Whether you decided a proposal: it belongs to no task yet, so it has no timeline.",
     "ProposalTag": "A reason tag on a rejected proposal, not a status.",
+    "WorkKind": "The kind of a work item (a Tasks tab entry): work items are not branches, so they have no timeline.",
+    "WorkStatus": "Whether a work item is open or closed: work items are not branches, so they have no timeline.",
     "Who": "Who a next action waits on: a property of the next lane's kinds, shown beside the Next pill.",
 }
 

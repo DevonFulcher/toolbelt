@@ -88,3 +88,13 @@ class WorkEvent(WireModel):
     type: Literal["work"]
     v: int
     items: list[WorkItem]
+
+
+class WorkFailedEvent(WireModel):
+    """A write to a work item the page asked for did not happen: ``item_id``
+    is the item it concerned and ``reason`` says why."""
+
+    type: Literal["work_failed"]
+    v: int
+    item_id: str
+    reason: str

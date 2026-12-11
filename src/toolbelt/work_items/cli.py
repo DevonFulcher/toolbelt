@@ -415,6 +415,33 @@ def build_work_typer(environment: Callable[[], WorkEnvironment]) -> typer.Typer:
             for record in records:
                 typer.echo(f"reopened {record.id}")
 
+    @work_typer.command(
+        help="Delete items for good, with their comments and dependency edges; "
+        "their children stay, with no parent."
+    )
+    def delete(
+        item_ids: Annotated[list[str], typer.Argument(metavar="ID...")],
+        yes: Annotated[
+            bool, typer.Option("--yes", "-y", help="Do not ask to confirm.")
+        ] = False,
+        as_json: Json = False,
+    ):
+        with _reporting():
+            opened = store()
+            try:
+                for item_id in item_ids:
+                    opened.get(item_id)
+                if not yes and not as_json:
+                    typer.confirm(f"Delete {', '.join(item_ids)} for good?", abort=True)
+                opened.delete_items(item_ids)
+            finally:
+                opened.close()
+        if as_json:
+            typer.echo(json.dumps({"deleted": [i.casefold() for i in item_ids]}))
+        else:
+            for item_id in item_ids:
+                typer.echo(f"deleted {item_id.casefold()}")
+
     @dep_typer.command(
         name="add", help="ITEM depends on DEPENDS_ON (blocks it, by default)."
     )

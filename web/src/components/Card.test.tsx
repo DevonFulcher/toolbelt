@@ -198,6 +198,19 @@ describe("a card's labelled slots", () => {
     vi.unstubAllGlobals();
   });
 
+  test("a branch with a parent has a Review in toolbelt link to the Review tab against its parent; one without has it disabled", () => {
+    showCards([branch(1, "devon/a"), branch(1, "devon/b", { parent: "main" })]);
+    const card = (name: string) => document.querySelector(`article[data-id="1:${name}"]`) as HTMLElement;
+
+    expect(within(card("devon/a")).queryByRole("link", { name: "Review in toolbelt" })).toBeNull();
+    expect(within(card("devon/a")).getByText("Review in toolbelt")).toHaveAttribute("aria-disabled", "true");
+    const link = within(card("devon/b")).getByRole("link", { name: "Review in toolbelt" });
+    const href = new URL(link.getAttribute("href") ?? "", "http://x");
+    expect(href.searchParams.get("view")).toBe("review");
+    expect(href.searchParams.get("base")).toBe("main");
+    expect(href.searchParams.get("head")).toBe("devon/b");
+  });
+
   test("when crit cannot be opened the card says why", async () => {
     vi.stubGlobal(
       "fetch",

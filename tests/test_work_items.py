@@ -167,6 +167,64 @@ def test_ids_and_values_are_validated(store):
         create(store, "x", kind="saga")
 
 
+def test_delete_removes_edges_and_comments_and_orphans_children(store):
+    epic = create(store, "Epic", kind="epic")
+    child = create(store, "Child", parent_id=epic.id)
+    other = create(store, "Other")
+    store.add_dependency(epic.id, other.id, "blocks")
+    store.add_dependency(other.id, epic.id, "related")
+    store.add_comment(epic.id, author="devon", body="hi")
+
+    store.delete_items([epic.id])
+
+    items = by_id(store)
+    assert set(items) == {child.id, other.id}
+    assert items[child.id].parent_id is None
+    assert items[other.id].depends_on == () and items[other.id].blocks == ()
+    with pytest.raises(WorkItemError, match="no work item w-1"):
+        store.comments(epic.id)
+    with pytest.raises(WorkItemError, match="no work item w-1"):
+        store.delete_items([epic.id])
+    # Ids are not reused.
+    assert create(store, "Next").id == "w-4"
+
+
+def test_set_blockers_replaces_blocks_edges_only(store):
+    a, b, c, item = (create(store, name) for name in "abci")
+    store.add_dependency(item.id, a.id, "blocks")
+    store.add_dependency(item.id, c.id, "related")
+
+    changed = store.set_blockers(item.id, [b.id])
+
+    assert [(d.id, d.kind) for d in changed.depends_on] == [
+        (b.id, "blocks"),
+        (c.id, "related"),
+    ]
+    assert store.set_blockers(item.id, []).ready
+
+
+def test_set_blockers_rejects_self_cycles_and_unknown_ids(store):
+    a, b = create(store, "a"), create(store, "b")
+    store.add_dependency(b.id, a.id, "blocks")
+
+    with pytest.raises(WorkItemError, match="itself"):
+        store.set_blockers(a.id, [a.id])
+    with pytest.raises(WorkItemError, match="already depends on it"):
+        store.set_blockers(a.id, [b.id])
+    with pytest.raises(WorkItemError, match="no work item w-9"):
+        store.set_blockers(a.id, ["w-9"])
+    assert [d.id for d in by_id(store)[b.id].depends_on] == [a.id]
+
+
+def test_closing_a_parent_or_blocker_leaves_readiness_derived_from_blocks_only(store):
+    epic = create(store, "Epic", kind="epic")
+    child = create(store, "Child", parent_id=epic.id)
+
+    store.close_items([epic.id], reason=None)
+
+    assert by_id(store)[child.id].ready
+
+
 def test_the_database_is_migrated_once_and_reopened(tmp_path: Path):
     path = tmp_path / "work.db"
     first = WorkStore(path, now=lambda: NOW)
@@ -401,6 +459,29 @@ def test_a_cycle_is_an_error_from_the_command(work_cli):
     assert result.exit_code == 1 and "already depends" in result.output
 
 
+def test_delete_command_needs_confirmation_or_yes(work_cli):
+    work_cli("create", "A")
+    work_cli("create", "B")
+
+    declined = work_cli("delete", "w-1", input="n\n")
+    assert declined.exit_code == 1
+    assert "w-1" in work_cli("list").stdout
+
+    done = work_cli("delete", "w-1", "w-2", "--yes")
+    assert done.exit_code == 0 and "deleted w-1" in done.stdout
+    assert "no work items" in work_cli("list").stdout
+    missing = work_cli("delete", "w-9", "--yes")
+    assert missing.exit_code == 1 and "no work item w-9" in missing.stderr
+
+
+def test_delete_command_json_lists_the_deleted_ids(work_cli):
+    work_cli("create", "A")
+
+    result = work_cli("delete", "w-1", "--json")
+
+    assert json.loads(result.stdout) == {"deleted": ["w-1"]}
+
+
 def test_claim_makes_the_item_claimed_and_release_frees_it(work_cli):
     work_cli("create", "A")
     work_cli("create", "B")
@@ -544,3 +625,235 @@ def test_a_claim_that_expires_clears_the_item(tmp_path: Path, store):
     )
 
     assert board.items()[0].claims == []
+
+
+# ---- the write endpoints -----------------------------------------------------------------------
+
+
+@pytest.fixture
+def writing(tmp_path: Path, store):
+    """A client in a live loop (so the background writes finish), the events
+    it publishes and the app."""
+    app = create_app(
+        tracker=lambda: None,
+        wall_clock=lambda: NOW,
+        claims_dir=lambda: tmp_path / "claims",
+        claim_tasks=list,
+        work_db_path=lambda: tmp_path / "work.db",
+    )
+    hub: EventHub = app.state.hub
+    queue = hub.subscribe()
+    with TestClient(app) as client:
+        # The first poll is the baseline: it publishes nothing.
+        app.state.work_feed.poll()
+        yield client, queue, store
+
+
+def drain(queue) -> list:
+    """The ``work`` and ``work_failed`` events so far (other feeds publish
+    their own)."""
+    events = []
+    while not queue.empty():
+        event = queue.get_nowait()
+        if event[0].startswith("work"):
+            events.append(event)
+    return events
+
+
+def wait_for_event(queue, name: str, timeout: float = 5.0):
+    import time
+
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        for event, data in drain(queue):
+            if event == name:
+                return data
+        time.sleep(0.02)
+    raise AssertionError(f"no {name} event")
+
+
+def test_post_creates_an_item_and_answers_with_its_id_and_a_work_event(writing):
+    client, queue, store = writing
+
+    response = client.post(
+        "/api/work",
+        json={
+            "title": " New ",
+            "description": "why",
+            "notes": "n",
+            "priority": 1,
+            "kind": "bug",
+            "external_ref": "PLAT-1",
+        },
+    )
+
+    assert response.status_code == 202 and response.json() == {"id": "w-1"}
+    event = wait_for_event(queue, "work")
+    assert [i["id"] for i in event["items"]] == ["w-1"]
+    item = by_id(store)["w-1"]
+    assert (item.title, item.description, item.notes, item.priority, item.kind) == (
+        "New",
+        "why",
+        "n",
+        1,
+        "bug",
+    )
+    assert item.external_ref == "PLAT-1" and item.created_by
+
+
+def test_post_with_dependencies_and_parent(writing):
+    client, _queue, store = writing
+    create(store, "Epic", kind="epic")
+    create(store, "Blocker")
+
+    response = client.post(
+        "/api/work",
+        json={"title": "Child", "parent_id": "w-1", "depends_on": ["w-2"]},
+    )
+
+    assert response.json() == {"id": "w-3"}
+    item = by_id(store)["w-3"]
+    assert item.parent_id == "w-1" and item.blocked
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"title": "  "},
+        {"title": "x", "parent_id": "w-9"},
+        {"title": "x", "depends_on": ["w-9"]},
+        {"title": "x", "priority": 5},
+        {"title": "x", "kind": "saga"},
+        {},
+    ],
+)
+def test_post_refuses_bad_bodies_without_creating(writing, body):
+    client, queue, store = writing
+
+    assert client.post("/api/work", json=body).status_code == 422
+    assert store.items() == []
+    assert drain(queue) == []
+
+
+def test_patch_changes_fields_closes_and_reopens(writing):
+    client, queue, store = writing
+    create(store, "Old", external_ref="X-1")
+    create(store, "Parent")
+
+    response = client.patch(
+        "/api/work/w-1",
+        json={"title": "New", "priority": 0, "parent_id": "w-2", "notes": "n"},
+    )
+    assert response.status_code == 202 and response.json() == {"id": "w-1"}
+    event = wait_for_event(queue, "work")
+    item = {i["id"]: i for i in event["items"]}["w-1"]
+    assert (item["title"], item["priority"], item["parent_id"]) == ("New", 0, "w-2")
+    assert item["external_ref"] == "X-1" and item["notes"] == "n"
+
+    client.patch(
+        "/api/work/w-1",
+        json={"status": "closed", "close_reason": "done", "external_ref": None},
+    )
+    event = wait_for_event(queue, "work")
+    item = {i["id"]: i for i in event["items"]}["w-1"]
+    assert (item["status"], item["close_reason"], item["external_ref"]) == (
+        "closed",
+        "done",
+        None,
+    )
+
+    client.patch("/api/work/w-1", json={"status": "open", "parent_id": None})
+    item = {i["id"]: i for i in wait_for_event(queue, "work")["items"]}["w-1"]
+    assert (item["status"], item["parent_id"]) == ("open", None)
+
+
+def test_patch_refuses_unknown_items_parent_loops_and_bad_values(writing):
+    client, queue, store = writing
+    create(store, "Epic")
+    create(store, "Child", parent_id="w-1")
+
+    assert client.patch("/api/work/w-9", json={"title": "x"}).status_code == 404
+    assert client.patch("/api/work/oops", json={"title": "x"}).status_code == 404
+    assert client.patch("/api/work/w-1", json={"parent_id": "w-2"}).status_code == 422
+    assert client.patch("/api/work/w-1", json={"parent_id": "w-1"}).status_code == 422
+    assert client.patch("/api/work/w-1", json={"parent_id": "w-9"}).status_code == 422
+    assert client.patch("/api/work/w-1", json={"title": " "}).status_code == 422
+    assert client.patch("/api/work/w-1", json={"priority": 9}).status_code == 422
+    assert client.patch("/api/work/w-1", json={"status": "done"}).status_code == 422
+    assert drain(queue) == []
+
+
+def test_delete_removes_the_item_and_orphans_its_children(writing):
+    client, queue, store = writing
+    create(store, "Epic")
+    create(store, "Child", parent_id="w-1")
+
+    response = client.delete("/api/work/w-1")
+
+    assert response.status_code == 202 and response.json() == {"id": "w-1"}
+    event = wait_for_event(queue, "work")
+    assert [(i["id"], i["parent_id"]) for i in event["items"]] == [("w-2", None)]
+    assert client.delete("/api/work/w-1").status_code == 404
+
+
+def test_comment_is_added_and_counted(writing):
+    client, queue, store = writing
+    create(store, "A")
+
+    response = client.post("/api/work/w-1/comments", json={"body": "hello"})
+
+    assert response.status_code == 202
+    assert wait_for_event(queue, "work")["items"][0]["comment_count"] == 1
+    assert [c.body for c in store.comments("w-1")] == ["hello"]
+    assert client.post("/api/work/w-1/comments", json={"body": " "}).status_code == 422
+    assert client.post("/api/work/w-9/comments", json={"body": "x"}).status_code == 404
+
+
+def test_put_dependencies_replaces_the_blocks_set(writing):
+    client, queue, store = writing
+    for name in "abc":
+        create(store, name)
+    store.add_dependency("w-3", "w-1", "blocks")
+
+    response = client.put("/api/work/w-3/dependencies", json={"depends_on": ["w-2"]})
+
+    assert response.status_code == 202
+    item = {i["id"]: i for i in wait_for_event(queue, "work")["items"]}["w-3"]
+    assert item["depends_on"] == [{"id": "w-2", "kind": "blocks"}]
+    assert item["blocked"]
+
+
+def test_put_dependencies_refuses_cycles_self_edges_and_unknown_ids(writing):
+    client, queue, store = writing
+    create(store, "a")
+    create(store, "b", blocked_by=["w-1"])
+
+    def put(item: str, depends_on: list[str]) -> int:
+        return client.put(
+            f"/api/work/{item}/dependencies", json={"depends_on": depends_on}
+        ).status_code
+
+    assert put("w-1", ["w-1"]) == 422
+    assert put("w-1", ["w-2"]) == 422
+    assert put("w-1", ["w-9"]) == 422
+    assert put("w-9", []) == 404
+    assert [d.id for d in by_id(store)["w-2"].depends_on] == ["w-1"]
+    assert drain(queue) == []
+
+
+def test_a_write_that_fails_after_the_answer_publishes_work_failed(writing):
+    client, queue, store = writing
+    create(store, "A")
+    drain(queue)
+    # The checks only read, so they pass; the write itself then fails.
+    store._conn.execute(
+        "CREATE TRIGGER refuse BEFORE UPDATE ON work_item "
+        "BEGIN SELECT RAISE(ABORT, 'disk says no'); END"
+    )
+
+    response = client.patch("/api/work/w-1", json={"title": "B"})
+
+    assert response.status_code == 202
+    failure = wait_for_event(queue, "work_failed")
+    assert failure["item_id"] == "w-1" and "disk says no" in failure["reason"]
+    assert by_id(store)["w-1"].title == "A"

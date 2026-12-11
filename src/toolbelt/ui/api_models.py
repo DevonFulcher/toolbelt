@@ -32,11 +32,13 @@ from toolbelt.tasks.tracker import Stage as TaskStage  # noqa: F401  (a status t
 from toolbelt.ui import timeline_lanes
 from toolbelt.ui.next_action import Blocker, NextKind, Who
 from toolbelt.ui.timeline_lanes import Tone
+from toolbelt.work_items.model import WorkKind, WorkStatus
 from toolbelt.work_items.wire import (  # noqa: F401  (the schema names them)
     WorkClaim,
     WorkComment,
     WorkDependencyRef,
     WorkEvent,
+    WorkFailedEvent,
     WorkItem,
     WorkItemDetail,
     WorkList,
@@ -2078,6 +2080,7 @@ type ServerEvent = Annotated[
     | ProposalsEvent
     | SpendEvent
     | WorkEvent
+    | WorkFailedEvent
     | ConversationEvent,
     Field(discriminator="type"),
 ]
@@ -2240,6 +2243,60 @@ class ReviewDefinition(Model):
     target: ReviewDefinitionTarget | None
 
 
+# --- Work item writes -------------------------------------------------------
+
+
+class WorkCreate(Model):
+    """The body of ``POST /api/work``."""
+
+    title: str
+    description: str = ""
+    notes: str = ""
+    #: 0 (highest) to 4.
+    priority: int = Field(default=2, ge=0, le=4)
+    kind: WorkKind = "task"
+    parent_id: str | None = None
+    external_ref: str | None = None
+    #: Items it waits on (``blocks`` dependencies).
+    depends_on: list[str] = []
+
+
+class WorkUpdate(Model):
+    """The body of ``PATCH /api/work/{id}``: a field left out is unchanged;
+    ``parent_id`` and ``external_ref`` set to ``null`` clear it."""
+
+    title: str | None = None
+    description: str | None = None
+    notes: str | None = None
+    priority: int | None = Field(default=None, ge=0, le=4)
+    kind: WorkKind | None = None
+    parent_id: str | None = None
+    external_ref: str | None = None
+    status: WorkStatus | None = None
+    #: Kept with ``status: "closed"``.
+    close_reason: str | None = None
+
+
+class WorkCommentCreate(Model):
+    """The body of ``POST /api/work/{id}/comments``."""
+
+    body: str
+
+
+class WorkDependenciesSet(Model):
+    """The body of ``PUT /api/work/{id}/dependencies``: the items it waits on
+    (``blocks``), replacing the ones it has."""
+
+    depends_on: list[str]
+
+
+class WorkWriteAccepted(Model):
+    """The ``202`` answer to a work item write; the page learns the outcome
+    from the ``work`` event, or ``work_failed``."""
+
+    id: str
+
+
 class Wire(Model):
     """The schema root: lists everything the client reads (never
     instantiated)."""
@@ -2251,6 +2308,11 @@ class Wire(Model):
     spend: Spend
     work_list: WorkList
     work_item_detail: WorkItemDetail
+    work_create: WorkCreate
+    work_update: WorkUpdate
+    work_comment_create: WorkCommentCreate
+    work_dependencies_set: WorkDependenciesSet
+    work_write_accepted: WorkWriteAccepted
     agents: Agents
     agents_enabled: AgentsEnabled
     agents_launching: AgentsLaunching

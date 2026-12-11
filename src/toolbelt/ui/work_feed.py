@@ -8,6 +8,7 @@ that reconnects learns it missed an event from the hub's version). The first
 tick only takes the baseline: a page reads ``GET /api/work`` itself."""
 
 import asyncio
+import threading
 from collections.abc import Awaitable, Callable
 
 from toolbelt.ui.live_status import DEFAULT_TICK_SECONDS, EventHub
@@ -29,18 +30,21 @@ class WorkFeed:
         self._sleep = sleep
         self._tick = tick
         self._last: list[WorkItem] | None = None
+        # The feed's own loop and the endpoints that just wrote both poll.
+        self._lock = threading.Lock()
 
     def poll(self) -> bool:
         """Reads the items; publishes ``work`` when they differ from the last
         read. Returns whether it published."""
-        items = self._board.items()
-        previous, self._last = self._last, items
-        if previous is None or previous == items:
-            return False
-        self._hub.publish(
-            "work", {"items": [item.model_dump(mode="json") for item in items]}
-        )
-        return True
+        with self._lock:
+            items = self._board.items()
+            previous, self._last = self._last, items
+            if previous is None or previous == items:
+                return False
+            self._hub.publish(
+                "work", {"items": [item.model_dump(mode="json") for item in items]}
+            )
+            return True
 
     async def run(self) -> None:
         while True:

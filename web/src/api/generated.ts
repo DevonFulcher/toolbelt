@@ -161,6 +161,7 @@ export type ServerEvent =
   | ProposalsEvent
   | SpendEvent
   | WorkEvent
+  | WorkFailedEvent
   | ConversationEvent;
 export type SiblingConflictState = "conflict" | "inherited" | "unknown";
 export type SlackPostKind = "post" | "bump" | "reassign";
@@ -240,8 +241,13 @@ export interface Wire {
   slack_send_request: SlackSendRequest;
   snapshot: Snapshot;
   spend: Spend;
+  work_comment_create: WorkCommentCreate;
+  work_create: WorkCreate;
+  work_dependencies_set: WorkDependenciesSet;
   work_item_detail: WorkItemDetail;
   work_list: WorkList;
+  work_update: WorkUpdate;
+  work_write_accepted: WorkWriteAccepted;
 }
 /**
  * What a run has said and done so far.
@@ -1441,6 +1447,16 @@ export interface WorkClaim {
   state: HolderState;
 }
 /**
+ * A write to a work item the page asked for did not happen: ``item_id``
+ * is the item it concerned and ``reason`` says why.
+ */
+export interface WorkFailedEvent {
+  item_id: string;
+  reason: string;
+  type: "work_failed";
+  v: number;
+}
+/**
  * A run that is working said or did something: its conversation so far.
  */
 export interface ConversationEvent {
@@ -1878,6 +1894,32 @@ export interface Repo {
   path: string;
   path_missing: boolean;
 }
+/**
+ * The body of ``POST /api/work/{id}/comments``.
+ */
+export interface WorkCommentCreate {
+  body: string;
+}
+/**
+ * The body of ``POST /api/work``.
+ */
+export interface WorkCreate {
+  depends_on?: string[];
+  description?: string;
+  external_ref?: string | null;
+  kind?: "task" | "bug" | "feature" | "chore" | "epic";
+  notes?: string;
+  parent_id?: string | null;
+  priority?: number;
+  title: string;
+}
+/**
+ * The body of ``PUT /api/work/{id}/dependencies``: the items it waits on
+ * (``blocks``), replacing the ones it has.
+ */
+export interface WorkDependenciesSet {
+  depends_on: string[];
+}
 export interface WorkItemDetail {
   blocked: boolean;
   blocks: WorkDependencyRef[];
@@ -1910,4 +1952,26 @@ export interface WorkComment {
 }
 export interface WorkList {
   items: WorkItem[];
+}
+/**
+ * The body of ``PATCH /api/work/{id}``: a field left out is unchanged;
+ * ``parent_id`` and ``external_ref`` set to ``null`` clear it.
+ */
+export interface WorkUpdate {
+  close_reason?: string | null;
+  description?: string | null;
+  external_ref?: string | null;
+  kind?: WorkKind | null;
+  notes?: string | null;
+  parent_id?: string | null;
+  priority?: number | null;
+  status?: WorkStatus | null;
+  title?: string | null;
+}
+/**
+ * The ``202`` answer to a work item write; the page learns the outcome
+ * from the ``work`` event, or ``work_failed``.
+ */
+export interface WorkWriteAccepted {
+  id: string;
 }

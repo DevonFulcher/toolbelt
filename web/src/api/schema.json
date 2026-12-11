@@ -5442,7 +5442,8 @@
           "task": "#/$defs/TaskEvent",
           "untracked": "#/$defs/UntrackedEvent",
           "webhooks": "#/$defs/WebhooksEvent",
-          "work": "#/$defs/WorkEvent"
+          "work": "#/$defs/WorkEvent",
+          "work_failed": "#/$defs/WorkFailedEvent"
         },
         "propertyName": "type"
       },
@@ -5485,6 +5486,9 @@
         },
         {
           "$ref": "#/$defs/WorkEvent"
+        },
+        {
+          "$ref": "#/$defs/WorkFailedEvent"
         },
         {
           "$ref": "#/$defs/ConversationEvent"
@@ -7257,6 +7261,98 @@
       "title": "WorkComment",
       "type": "object"
     },
+    "WorkCommentCreate": {
+      "additionalProperties": false,
+      "description": "The body of ``POST /api/work/{id}/comments``.",
+      "properties": {
+        "body": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "body"
+      ],
+      "title": "WorkCommentCreate",
+      "type": "object"
+    },
+    "WorkCreate": {
+      "additionalProperties": false,
+      "description": "The body of ``POST /api/work``.",
+      "properties": {
+        "depends_on": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "description": {
+          "default": "",
+          "type": "string"
+        },
+        "external_ref": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "kind": {
+          "$ref": "#/$defs/WorkKind",
+          "default": "task"
+        },
+        "notes": {
+          "default": "",
+          "type": "string"
+        },
+        "parent_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "priority": {
+          "default": 2,
+          "maximum": 4,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "title"
+      ],
+      "title": "WorkCreate",
+      "type": "object"
+    },
+    "WorkDependenciesSet": {
+      "additionalProperties": false,
+      "description": "The body of ``PUT /api/work/{id}/dependencies``: the items it waits on\n(``blocks``), replacing the ones it has.",
+      "properties": {
+        "depends_on": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "depends_on"
+      ],
+      "title": "WorkDependenciesSet",
+      "type": "object"
+    },
     "WorkDependencyRef": {
       "additionalProperties": false,
       "description": "The item on the far side of a dependency edge.",
@@ -7299,6 +7395,33 @@
         "items"
       ],
       "title": "WorkEvent",
+      "type": "object"
+    },
+    "WorkFailedEvent": {
+      "additionalProperties": false,
+      "description": "A write to a work item the page asked for did not happen: ``item_id``\nis the item it concerned and ``reason`` says why.",
+      "properties": {
+        "item_id": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "type": {
+          "const": "work_failed",
+          "type": "string"
+        },
+        "v": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "type",
+        "v",
+        "item_id",
+        "reason"
+      ],
+      "title": "WorkFailedEvent",
       "type": "object"
     },
     "WorkItem": {
@@ -7594,6 +7717,129 @@
       ],
       "type": "string"
     },
+    "WorkUpdate": {
+      "additionalProperties": false,
+      "description": "The body of ``PATCH /api/work/{id}``: a field left out is unchanged;\n``parent_id`` and ``external_ref`` set to ``null`` clear it.",
+      "properties": {
+        "close_reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "external_ref": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkKind"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "notes": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "parent_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "priority": {
+          "anyOf": [
+            {
+              "maximum": 4,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "status": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkStatus"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "title": "WorkUpdate",
+      "type": "object"
+    },
+    "WorkWriteAccepted": {
+      "additionalProperties": false,
+      "description": "The ``202`` answer to a work item write; the page learns the outcome\nfrom the ``work`` event, or ``work_failed``.",
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "title": "WorkWriteAccepted",
+      "type": "object"
+    },
     "WouldBeAction": {
       "additionalProperties": false,
       "description": "What a claimed branch's next action would be without the claim.",
@@ -7707,11 +7953,26 @@
     "spend": {
       "$ref": "#/$defs/Spend"
     },
+    "work_comment_create": {
+      "$ref": "#/$defs/WorkCommentCreate"
+    },
+    "work_create": {
+      "$ref": "#/$defs/WorkCreate"
+    },
+    "work_dependencies_set": {
+      "$ref": "#/$defs/WorkDependenciesSet"
+    },
     "work_item_detail": {
       "$ref": "#/$defs/WorkItemDetail"
     },
     "work_list": {
       "$ref": "#/$defs/WorkList"
+    },
+    "work_update": {
+      "$ref": "#/$defs/WorkUpdate"
+    },
+    "work_write_accepted": {
+      "$ref": "#/$defs/WorkWriteAccepted"
     }
   },
   "required": [
@@ -7722,6 +7983,11 @@
     "spend",
     "work_list",
     "work_item_detail",
+    "work_create",
+    "work_update",
+    "work_comment_create",
+    "work_dependencies_set",
+    "work_write_accepted",
     "agents",
     "agents_enabled",
     "agents_launching",

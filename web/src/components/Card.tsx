@@ -311,6 +311,7 @@ export const Card = memo(
             )}{" "}
             <div className="branch-actions">
               <ReviewInCritButton id={id} name={branch.name} />
+              <ReviewInToolbeltLink id={id} />
               {extras?.set_parent && <SetParentControls id={id} name={branch.name} info={extras.set_parent} />}
               {extras?.remove && <RemoveBranchControls id={id} name={branch.name} info={extras.remove} />}
             </div>
@@ -765,6 +766,36 @@ function ReassignButton({ id }: { id: string }) {
       </PillButton>
       {open && <SlackDialog id={id} reassign onClose={() => setOpen(false)} />}
     </>
+  );
+}
+
+/** "Review in toolbelt": opens the Review tab of the branch against its parent
+ * (the in-app counterpart of "Review in crit"). Always shown, like that button;
+ * disabled with the reason when the branch has no parent. */
+function ReviewInToolbeltLink({ id }: { id: string }) {
+  const store = useAppStore();
+  const branch = useApp((s) => s.branchesById[id]);
+  const view = useApp((s) => s.view);
+  if (branch.parent === null) {
+    return (
+      <span className="pill pill-button tone-gray" aria-disabled="true" style={{ opacity: 0.5 }} title="This branch has no parent to compare against">
+        Review in toolbelt
+      </span>
+    );
+  }
+  const target: ViewState = { ...view, view: "review", repo: String(branch.repo_id), base: branch.parent, head: branch.name, file: "" };
+  return (
+    <a
+      className="pill pill-button tone-gray"
+      href={serializeState(target)}
+      title={`Open what ${branch.name} changes against ${branch.parent} in the Review tab`}
+      onClick={(event) => {
+        event.preventDefault();
+        store.getState().setView(target);
+      }}
+    >
+      Review in toolbelt
+    </a>
   );
 }
 

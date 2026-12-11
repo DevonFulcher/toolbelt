@@ -113,11 +113,11 @@ describe("the Tasks tab", () => {
     expect(within(card("w-1")).getByRole("button", { name: "Show less" })).toBeInTheDocument();
   });
 
-  test("with no items it says how to create one, and that the tab is read-only", () => {
+  test("with no items it says how to create one", () => {
     show([]);
 
     expect(screen.getByText(/No tasks yet/)).toHaveTextContent('tt work create "title" -p 1');
-    expect(screen.getByText(/read-only/)).toBeInTheDocument();
+    expect(screen.queryByText(/read-only/)).toBeNull();
   });
 
   test("fetches the items when none were pushed, and a pushed list replaces them", async () => {

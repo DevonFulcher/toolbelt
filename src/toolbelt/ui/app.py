@@ -263,7 +263,9 @@ from toolbelt.ui.untracked_prs import (
 from toolbelt.ui.webhook_forwarders import GithubHooks, WebhookForwarders
 from toolbelt.ui.work_feed import WorkFeed
 from toolbelt.work_items.board import WorkBoard
+from toolbelt.work_items.model import Change, ItemUpdate, WorkItemError, WorkItemId
 from toolbelt.work_items.store import default_work_db_path
+from toolbelt.work_items.writer import WorkWriter
 
 # Sent when no event has gone out for this long, so intermediaries keep the
 # stream open and a dead client is noticed.
@@ -973,6 +975,8 @@ def create_app(
         hub=hub,
         tick=min(tick, CLAIMS_TICK_SECONDS) if claims_tick is None else claims_tick,
     )
+    work_writer = WorkWriter(db_path=work_db_path)
+    work_write_tasks: set[asyncio.Task[None]] = set()
 
     activity = ActivityIngest(
         directory=activity_dir, tasks=claim_tasks, wall_clock=wall_clock
@@ -1935,6 +1939,149 @@ def create_app(
     @app.get("/api/work", response_model=api.WorkList)
     async def work_items() -> api.WorkList:
         return api.WorkList(items=await asyncio.to_thread(work_board.items))
+
+    async def work_checked(item_id: str, *checks: Callable[[], None]) -> None:
+        """Runs the cheap checks of a work item write: 404 when the item does
+        not exist, 422 when a check refuses."""
+        try:
+            await asyncio.to_thread(work_writer.check_exists, item_id)
+        except WorkItemError as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
+        for check in checks:
+            try:
+                await asyncio.to_thread(check)
+            except WorkItemError as error:
+                raise HTTPException(status_code=422, detail=str(error)) from error
+
+    def work_write_in_background(item_id: str, write: Callable[[], None]) -> None:
+        """Does the write after the request has been answered; the ``work``
+        event follows it, or ``work_failed`` says why it did not happen."""
+
+        async def run() -> None:
+            try:
+                await asyncio.to_thread(write)
+            except Exception as error:  # noqa: BLE001 - reported on the item
+                hub.publish("work_failed", {"item_id": item_id, "reason": str(error)})
+                return
+            await asyncio.to_thread(work.poll)
+
+        task = asyncio.create_task(run())
+        work_write_tasks.add(task)
+        task.add_done_callback(work_write_tasks.discard)
+
+    @app.post("/api/work", status_code=202, response_model=api.WorkWriteAccepted)
+    async def create_work_item(body: api.WorkCreate) -> api.WorkWriteAccepted:
+        """Create an item. Answers ``202`` with the new id once the row is in
+        (the id comes from the insert, a local write of milliseconds); the
+        ``work`` event carries the item."""
+        try:
+            await asyncio.to_thread(
+                lambda: work_writer.check_create(
+                    title=body.title,
+                    kind=body.kind,
+                    parent_id=body.parent_id,
+                    depends_on=body.depends_on,
+                )
+            )
+            item_id = await asyncio.to_thread(
+                lambda: work_writer.create(
+                    title=body.title,
+                    description=body.description,
+                    notes=body.notes,
+                    priority=body.priority,
+                    kind=body.kind,
+                    parent_id=body.parent_id,
+                    external_ref=body.external_ref,
+                    depends_on=body.depends_on,
+                )
+            )
+        except WorkItemError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+        await asyncio.to_thread(work.poll)
+        return api.WorkWriteAccepted(id=item_id)
+
+    @app.patch(
+        "/api/work/{item_id}", status_code=202, response_model=api.WorkWriteAccepted
+    )
+    async def update_work_item(
+        item_id: str, body: api.WorkUpdate
+    ) -> api.WorkWriteAccepted:
+        """Change the fields the body names; ``status`` closes (with
+        ``close_reason``) or reopens."""
+        sent = body.model_fields_set
+        update = ItemUpdate(
+            title=body.title,
+            description=body.description,
+            notes=body.notes,
+            priority=body.priority,
+            kind=body.kind,
+            parent_id=Change(
+                None if body.parent_id is None else WorkItemId(body.parent_id)
+            )
+            if "parent_id" in sent
+            else None,
+            external_ref=(
+                Change(body.external_ref) if "external_ref" in sent else None
+            ),
+        )
+        await work_checked(
+            item_id,
+            lambda: work_writer.check_update(
+                item_id, title=body.title, parent_id=body.parent_id
+            ),
+        )
+        work_write_in_background(
+            item_id,
+            lambda: work_writer.update(
+                item_id,
+                update,
+                status=body.status,
+                close_reason=body.close_reason,
+            ),
+        )
+        return api.WorkWriteAccepted(id=item_id)
+
+    @app.delete(
+        "/api/work/{item_id}", status_code=202, response_model=api.WorkWriteAccepted
+    )
+    async def delete_work_item(item_id: str) -> api.WorkWriteAccepted:
+        """Delete the item for good; its children stay, with no parent."""
+        await work_checked(item_id)
+        work_write_in_background(item_id, lambda: work_writer.delete(item_id))
+        return api.WorkWriteAccepted(id=item_id)
+
+    @app.post(
+        "/api/work/{item_id}/comments",
+        status_code=202,
+        response_model=api.WorkWriteAccepted,
+    )
+    async def comment_on_work_item(
+        item_id: str, body: api.WorkCommentCreate
+    ) -> api.WorkWriteAccepted:
+        if not body.body.strip():
+            raise HTTPException(status_code=422, detail="a comment needs text")
+        await work_checked(item_id)
+        work_write_in_background(
+            item_id, lambda: work_writer.comment(item_id, body.body)
+        )
+        return api.WorkWriteAccepted(id=item_id)
+
+    @app.put(
+        "/api/work/{item_id}/dependencies",
+        status_code=202,
+        response_model=api.WorkWriteAccepted,
+    )
+    async def set_work_item_dependencies(
+        item_id: str, body: api.WorkDependenciesSet
+    ) -> api.WorkWriteAccepted:
+        """Replace the items it waits on (its ``blocks`` dependencies)."""
+        await work_checked(
+            item_id, lambda: work_writer.check_dependencies(item_id, body.depends_on)
+        )
+        work_write_in_background(
+            item_id, lambda: work_writer.set_dependencies(item_id, body.depends_on)
+        )
+        return api.WorkWriteAccepted(id=item_id)
 
     @app.get("/api/work/{item_id}", response_model=api.WorkItemDetail)
     async def work_item(item_id: str) -> api.WorkItemDetail:

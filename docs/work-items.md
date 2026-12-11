@@ -2,7 +2,7 @@
 
 A small task system in the spirit of beads (`bd`) on SQLite: tasks with
 priorities and dependencies that agents drive through `tt work` and that
-`tt ui` shows read-only as the **Tasks** tab. In code they are *work items*
+`tt ui` shows and edits as the **Tasks** tab. In code they are *work items*
 (`src/toolbelt/work_items/`), because "task" already means a tracked branch or
 ticket elsewhere in toolbelt (`tt task` is the claims CLI).
 
@@ -48,6 +48,7 @@ tt work show w-12                    # fields, dependencies both ways, comments,
 tt work update w-12 [--title --description --notes --priority --type --parent --ref]   # `none` clears --parent / --ref
 tt work close w-12 w-13 --reason "done"
 tt work reopen w-12
+tt work delete w-12 w-13 [--yes]    # hard delete; asks first without --yes
 tt work dep add w-12 w-5 [--kind blocks|discovered_from|related]   # w-12 depends on w-5
 tt work dep rm w-12 w-5
 tt work comment w-12 "text"          # or -f FILE (`-f -` reads stdin)
@@ -79,4 +80,31 @@ on the item in `tt ui`.
   re-reads both about once a second (`ui/work_feed.py`), browser or not,
   because `tt work` writes them from other processes.
 
-The UI is read-only; agents write through the CLI.
+The write endpoints follow `docs/async-ui.md`: they check what is cheap
+(the item exists, priority 0-4, kind, a parent that exists and is not the item
+or a descendant of it, no self-edge or `blocks` cycle) and answer `202
+{id}`; the write runs after, and the outcome is the next `work` event. A write
+that fails after the answer publishes `{type: "work_failed", v, item_id,
+reason}`. A refused request is `404` (unknown item) or `422` (`{detail}`). The
+actor of a write (`created_by`, a comment's author) is the user running the
+server (`$TOOLBELT_ACTOR`, else the login name).
+
+- `POST /api/work` (`WorkCreate`: `title`, `description`, `notes`, `priority`,
+  `kind`, `parent_id`, `external_ref`, `depends_on`): `202 {id}`. The row is
+  inserted before the answer, because the id comes from the insert; the `work`
+  event follows.
+- `PATCH /api/work/{id}` (`WorkUpdate`: any of `title`, `description`, `notes`,
+  `priority`, `kind`, `parent_id` and `external_ref` (`null` clears them),
+  `status` `open|closed` with `close_reason`).
+- `DELETE /api/work/{id}`: a hard delete, as `tt work delete`.
+- `POST /api/work/{id}/comments` (`WorkCommentCreate`: `body`).
+- `PUT /api/work/{id}/dependencies` (`WorkDependenciesSet`: `depends_on`):
+  replaces the item's `blocks` dependencies; its other kinds are left alone.
+
+Deleting an item removes its comments and its dependency edges in both
+directions; its children keep existing with no parent. A claim file that names
+a deleted item is left alone and ignored, because the id is no longer known
+(ids are not reused). Closing, reopening or deleting an item never rewrites
+other items: whether they are `ready` or `blocked` is derived each read from
+the `blocks` edges and the status of what they depend on, and a closed parent
+changes nothing.

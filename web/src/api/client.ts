@@ -1,3 +1,4 @@
+import type { WorkCreateBody, WorkPatchBody } from "../logic/workOps";
 import type {
   Aggregate,
   AgentConversation,
@@ -8,6 +9,7 @@ import type {
   Agents,
   ProposalInfo,
   ProposalList,
+  WorkItemDetail,
   WorkList,
   ProposalTag,
   MergeQueueInfo,
@@ -76,6 +78,47 @@ export async function fetchWork(fetchImpl: typeof fetch = fetch): Promise<WorkLi
   const response = await fetchImpl(WORK_URL, { headers: { Accept: "application/json" } });
   if (!response.ok) throw new Error(`${WORK_URL}: HTTP ${response.status}`);
   return (await response.json()) as WorkList;
+}
+
+/** One item with its comments. */
+export async function fetchWorkItem(id: string, fetchImpl: typeof fetch = fetch): Promise<WorkItemDetail> {
+  const url = `${WORK_URL}/${encodeURIComponent(id)}`;
+  const response = await fetchImpl(url, { headers: { Accept: "application/json" } });
+  if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
+  return (await response.json()) as WorkItemDetail;
+}
+
+// The writes below run in the background: each resolves once the server has
+// accepted the request (202), the change arrives as the live `work` event, and a
+// request that cannot start rejects with the server's reason.
+
+/** Create a task. */
+export async function createWork(body: WorkCreateBody, fetchImpl: typeof fetch = fetch): Promise<void> {
+  await postJson<unknown>(WORK_URL, body, fetchImpl);
+}
+
+/** Change fields of a task, or close or reopen it (`status`, with `close_reason`). */
+export async function updateWork(
+  id: string,
+  body: WorkPatchBody & { status?: "open" | "closed"; close_reason?: string },
+  fetchImpl: typeof fetch = fetch,
+): Promise<void> {
+  await sendJson<unknown>("PATCH", `${WORK_URL}/${encodeURIComponent(id)}`, body, fetchImpl);
+}
+
+/** Replace the tasks `id` waits on. */
+export async function setWorkDependencies(id: string, dependsOn: string[], fetchImpl: typeof fetch = fetch): Promise<void> {
+  await sendJson<unknown>("PUT", `${WORK_URL}/${encodeURIComponent(id)}/dependencies`, { depends_on: dependsOn }, fetchImpl);
+}
+
+/** Delete a task with its dependency links and comments. */
+export async function deleteWork(id: string, fetchImpl: typeof fetch = fetch): Promise<void> {
+  await sendJson<unknown>("DELETE", `${WORK_URL}/${encodeURIComponent(id)}`, undefined, fetchImpl);
+}
+
+/** Add a comment to a task. */
+export async function addWorkComment(id: string, body: string, fetchImpl: typeof fetch = fetch): Promise<void> {
+  await postJson<unknown>(`${WORK_URL}/${encodeURIComponent(id)}/comments`, { body }, fetchImpl);
 }
 
 export const PROPOSALS_URL = "/api/proposals";
@@ -182,16 +225,31 @@ export async function validateTask(id: string, fetchImpl: typeof fetch = fetch):
  * rejects with the server's reason when the branch is not ready to merge. */
 /** POST ``body`` as JSON to ``path``; an error response throws its ``detail``. */
 async function postJson<T>(path: string, body: unknown, fetchImpl: typeof fetch): Promise<T> {
+  return sendJson<T>("POST", path, body, fetchImpl);
+}
+
+/** The reason in an error body's ``detail``: a string, or a list of validation errors. */
+function detailText(detail: unknown): string | null {
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) {
+    const messages = detail.map((entry) => (entry as { msg?: unknown })?.msg).filter((msg) => typeof msg === "string");
+    return messages.length > 0 ? messages.join("; ") : null;
+  }
+  return null;
+}
+
+/** ``body`` as JSON with ``method`` to ``path``; an error response throws its ``detail``. */
+async function sendJson<T>(method: string, path: string, body: unknown, fetchImpl: typeof fetch): Promise<T> {
   const response = await fetchImpl(path, {
-    method: "POST",
+    method,
     headers: { Accept: "application/json", "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
   if (!response.ok) {
     const detail = ((await response.json().catch(() => ({}))) as { detail?: unknown }).detail;
-    throw new Error(typeof detail === "string" ? detail : `${path}: HTTP ${response.status}`);
+    throw new Error(detailText(detail) ?? `${path}: HTTP ${response.status}`);
   }
-  return (await response.json()) as T;
+  return (await response.json().catch(() => undefined)) as T;
 }
 
 /** The Slack messages toolbelt would post (or bump) for the branch's PR. `selection` is

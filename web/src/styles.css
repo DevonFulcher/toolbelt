@@ -433,3 +433,24 @@ main:has(.focus-bar) { --focus-h: 2.6rem; }
 .work-dep { font: inherit; font-size: 12px; border: 1px solid var(--line); border-radius: 10px; background: transparent;
             color: inherit; padding: 0 8px; cursor: pointer; }
 .work-dep:hover { border-color: var(--accent); }
+
+/* Tasks view: the New task form, a card's editor and the confirmations. */
+.work-form { display: grid; gap: 8px; padding: 10px 14px; margin-bottom: 8px; }
+.work-card .work-form { padding: 0; margin: 0; }
+.work-fields { display: grid; gap: 8px; }
+.work-field { display: grid; gap: 2px; font-size: 12px; color: var(--muted); min-width: 0; }
+.work-field input, .work-field select, .work-field textarea { min-width: 0; max-width: 100%; }
+.work-field textarea, .work-comments textarea { width: 100%; box-sizing: border-box; padding: 6px 8px; font: inherit; font-size: 13px;
+                       color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; resize: vertical; }
+.work-field-row { display: flex; flex-wrap: wrap; gap: 8px 12px; }
+.work-field-row .work-field { flex: 1 1 140px; }
+.work-chosen { display: flex; flex-wrap: wrap; gap: 4px; }
+.work-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.work-confirm { display: grid; gap: 6px; font-size: 13px; }
+.work-confirm p { margin: 0; overflow-wrap: anywhere; }
+.work-failure { font-size: 12px; overflow-wrap: anywhere; }
+.work-label { display: block; font-size: 10px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.work-comments { display: grid; gap: 6px; font-size: 13px; }
+.work-comments ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.work-comments li p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.work-comment-head { color: var(--muted); font-size: 12px; }

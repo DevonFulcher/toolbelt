@@ -345,6 +345,25 @@ class WorkStore:
             )
         return self.get(format_id(row_id))
 
+    def check_parent(self, item_id: str, parent_id: str) -> None:
+        """Raises unless ``parent_id`` exists and is not ``item_id`` or one of
+        its descendants."""
+        self._check_parent(parse_id(item_id), parse_id(parent_id))
+
+    def check_blockers(self, item_id: str, blocker_ids: Sequence[str]) -> None:
+        """Raises unless each of ``blocker_ids`` exists, is not ``item_id``
+        and does not already depend on it (that would be a cycle)."""
+        item = parse_id(item_id)
+        for blocker in (parse_id(text) for text in blocker_ids):
+            if blocker == item:
+                raise WorkItemError(f"{format_id(item)} cannot depend on itself")
+            self._require(blocker)
+            if self._blocks_path(blocker, item):
+                raise WorkItemError(
+                    f"{format_id(item)} cannot depend on {format_id(blocker)}: "
+                    f"{format_id(blocker)} already depends on it, directly or not"
+                )
+
     def _check_parent(self, row_id: int, parent: int) -> None:
         self._require(parent)
         cursor: int | None = parent
@@ -424,6 +443,51 @@ class WorkStore:
                 "UPDATE work_item SET updated_at = ? WHERE id = ?", (now, item)
             )
         return self.get(format_id(item))
+
+    def set_blockers(self, item_id: str, blocker_ids: Sequence[str]) -> WorkItemRecord:
+        """Makes ``blocker_ids`` the item's ``blocks`` dependencies, adding and
+        removing edges as needed. Its other dependency kinds are left alone."""
+        item = parse_id(item_id)
+        wanted = {parse_id(text) for text in blocker_ids}
+        now = self._timestamp()
+        with self._write() as conn:
+            self._require(item)
+            self.check_blockers(item_id, blocker_ids)
+            conn.execute(
+                "DELETE FROM work_dependency WHERE item_id = ? AND kind = 'blocks'",
+                (item,),
+            )
+            for blocker in sorted(wanted):
+                conn.execute(
+                    "INSERT OR REPLACE INTO work_dependency "
+                    "(item_id, depends_on_id, kind, created_at) "
+                    "VALUES (?, ?, 'blocks', ?)",
+                    (item, blocker, now),
+                )
+            conn.execute(
+                "UPDATE work_item SET updated_at = ? WHERE id = ?", (now, item)
+            )
+        return self.get(format_id(item))
+
+    def delete_items(self, item_ids: Sequence[str]) -> None:
+        """Deletes each item for good, with its comments and its dependency
+        edges in both directions. Its children stay, with no parent."""
+        row_ids = [parse_id(text) for text in item_ids]
+        with self._write() as conn:
+            for row_id in row_ids:
+                self._require(row_id)
+            for row_id in row_ids:
+                conn.execute(
+                    "DELETE FROM work_dependency "
+                    "WHERE item_id = ? OR depends_on_id = ?",
+                    (row_id, row_id),
+                )
+                conn.execute("DELETE FROM work_comment WHERE item_id = ?", (row_id,))
+                conn.execute(
+                    "UPDATE work_item SET parent_id = NULL WHERE parent_id = ?",
+                    (row_id,),
+                )
+                conn.execute("DELETE FROM work_item WHERE id = ?", (row_id,))
 
     def _blocks_path(self, start: int, target: int) -> bool:
         """Whether ``start`` depends on ``target`` through ``blocks`` edges."""
