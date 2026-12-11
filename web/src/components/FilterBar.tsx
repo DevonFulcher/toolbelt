@@ -16,8 +16,8 @@ import { useApp, useAppStore } from "../store/StoreContext";
 import { WORK_KINDS, WORK_PRIORITIES, WORK_STATUSES } from "../logic/workLayout";
 import { StableSelect } from "./StableSelect";
 
-// The default view first.
-const ORDER: View[] = ["stacked", "aggregate", "spend", "agents", "proposals", "review", "tasks"];
+// The order of the tabs. It is not the default view: that is `DEFAULT_STATE.view`.
+const ORDER: View[] = ["proposals", "tasks", "stacked", "review", "agents", "aggregate", "spend"];
 
 const VIEW_LABELS: Record<View, { label: string; title: string }> = {
   stacked: {

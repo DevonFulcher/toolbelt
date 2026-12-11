@@ -171,7 +171,7 @@ describe("the saved filters of the stacked view", () => {
     show(rows());
 
     const tabs = within(screen.getByRole("group", { name: "View" })).getAllByRole("button").map((b) => b.textContent);
-    expect(tabs[0]).toBe("Branches");
+    expect(tabs).toEqual(["Proposals", "Tasks", "Branches", "Review", "Agents", "Aggregate", "Spend"]);
     expect(tabs).not.toContain("Grouped");
     expect(tabs.filter((t) => t === "Priorities")).toEqual([]);
   });
