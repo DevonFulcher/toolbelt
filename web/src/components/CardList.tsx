@@ -48,13 +48,14 @@ export function CardList({ rows }: { rows: Row[] }) {
                   {section.entries.map((entry, index) => {
                     const rails = guides[index];
                     const depth = entry.depth;
-                    if (entry.context) {
+                    if (entry.context || entry.folded) {
                       return (
                         <Stub
                           key={`stub:${entry.id}`}
                           id={entry.id}
                           depth={depth}
                           rails={rails}
+                          folded={!entry.context}
                         />
                       );
                     }

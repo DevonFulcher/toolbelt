@@ -163,9 +163,12 @@ a.pill:focus-visible, .pill-button:focus-visible { outline: 2px solid var(--acce
   content: ""; position: absolute; left: -2px; width: calc(var(--step) * .5); border-top: 2px solid var(--rail); }
 .rail-seg[data-kind=corner]::after { top: 100%; margin-top: -2px; }
 .rail-seg[data-kind=tee]::after { top: 50%; margin-top: -1px; }
-.card-stub { display: flex; gap: 8px; align-items: baseline; padding: 3px 12px; font-size: 12px;
+.card-stub { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; padding: 3px 12px; font-size: 12px;
              color: var(--muted); border: 1px dashed var(--line); border-radius: 6px; opacity: .75; }
-.card-stub .branch { font-size: 12px; }
+.card-stub .branch { font-size: 12px; min-width: 0; overflow-wrap: anywhere; }
+.card-stub .rollup { align-items: center; }
+.card-stub .fold-tab { top: 50%; transform: translateY(-50%); }
+.card-stub[data-folded] { opacity: 1; border-style: solid; }
 .s-branch .slot-value, .s-parent .slot-value, .s-next .slot-value, .s-estimate .slot-value { white-space: normal; overflow: visible; }
 .s-parent .branch { word-break: break-all; }
 /* A card is a wrapping row of boxes: Git, PR and Task side by side when there
@@ -363,9 +366,6 @@ main:has(.focus-bar) { --focus-h: 2.6rem; }
             border: 1px solid var(--line); border-radius: 6px; background: var(--card);
             color: var(--fg); cursor: pointer; }
 .fold-tab:hover, .fold-tab:focus-visible { border-color: var(--accent); outline: none; }
-.card-folded { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 6px 12px; }
-.card-folded .slot { display: flex; align-items: center; gap: 6px; }
-.card-folded .slot-label { font-size: 10px; }
 .rollup { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
 .rollup-count { color: var(--muted); font-size: 12px; }
 .claim-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-left: 4px; }

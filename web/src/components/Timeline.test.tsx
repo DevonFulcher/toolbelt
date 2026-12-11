@@ -111,7 +111,7 @@ describe("a card's timeline", () => {
 
     expect(document.querySelector(".tl-faint")).toBeNull();
     expect(screen.queryByRole("button", { name: /commits/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: /Expand|Collapse/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^(Expand|Collapse)$/ })).toBeNull();
     expect(document.querySelector(".tl-list")).toBeNull();
     expect(document.querySelector(".tl-phase")).toBeNull();
   });

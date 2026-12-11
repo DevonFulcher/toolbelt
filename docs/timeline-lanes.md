@@ -121,6 +121,13 @@ Autonomous agent, Waiting on CI, Waiting on teammates, Done, and All to clear)
 just set that filter, which is in the URL (`?blockers=me`). A branch the
 filters leave out stays in its stack as a slim stub.
 
+Every stacked card has a small collapse button at the right. Collapsing a
+branch (a leaf too) turns it into the same slim stub, at its depth with its
+rails, with an expand button; if branches are stacked below it, the stub also
+says how many it stands for and, in chips, what they wait on (the Next lane's
+who and label: needs you, with an agent, CI, ...). The collapsed ids are saved in
+the browser (`tt-ui-folded`).
+
 The aggregate view is an aggregation of the lanes:
 
 - `Aggregate.lanes` has one layer per lane without an `aggregate_skip` reason

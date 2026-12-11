@@ -165,7 +165,8 @@ export function capEntries(entries: Entry[], max: number = MAX_VISIBLE_DEPTH): E
 
 /**
  * Drops the descendants of every entry whose id is in `folded` (the cards the
- * user collapsed) and marks that entry with how many it hides. Entries are in
+ * user collapsed) and marks that entry with how many it hides (0 for a leaf,
+ * which is still shown collapsed, as a stub). Entries are in
  * depth-first order, so an entry's descendants are the run of deeper entries
  * right after it. A context stub is never folded (it is not a card).
  */
@@ -181,7 +182,7 @@ export function foldEntries(entries: Entry[], folded: ReadonlySet<string>): Entr
       branches += 1;
       index += 1;
     }
-    if (branches > 0) out[out.length - 1] = { ...entry, folded: { branches } };
+    out[out.length - 1] = { ...entry, folded: { branches } };
   }
   return out;
 }

@@ -240,16 +240,10 @@ export const Card = memo(
       s.view.view === "stacked" && s.view.root !== id ? serializeState({ ...s.view, root: id }) : null,
     );
     const branch = useApp((s) => s.branchesById[id]);
-    // Stacked view only: this card and what is stacked below it can be rolled
-    // up into one line. `rolled` is the roll-up (as JSON, so the selector
-    // returns a primitive) while it is.
+    // Stacked view only: any card can be collapsed into a stub (with what is
+    // stacked below it).
     const stackedView = useApp((s) => s.view.view === "stacked");
     const descendants = useApp((s) => subtreeIds(s, id).length - 1);
-    const rolled = useApp((s) =>
-      s.view.view === "stacked" && s.folded.includes(id)
-        ? JSON.stringify(rollup(subtreeIds(s, id), (key) => s.statuses[key]))
-        : "",
-    );
     const repo = useApp((s) => (branch ? s.reposById[branch.repo_id] : undefined));
     const status = useApp((s) => s.statuses[id]) ?? LOADING;
     const task = useApp((s) => s.tasks[id]) ?? null;
@@ -277,63 +271,9 @@ export const Card = memo(
     // Why every live slot is empty while there is no status to show.
     const note = status.load === "loaded" ? null : unloadedNote(status, repo.path_missing);
 
-    const isFolded = rolled !== "" && hasChildren;
-    // Next to the card (outside it, in the stacked list's gutter): rolls this
-    // card and everything below it up into one line, and back out.
-    const tab =
-      stackedView && hasChildren ? (
-        <button
-          type="button"
-          className="fold-tab"
-          aria-expanded={!isFolded}
-          aria-label={`${isFolded ? "Expand" : "Collapse"} ${branch.name} and ${descendants} descendant${descendants === 1 ? "" : "s"}`}
-          title={isFolded ? "Show this branch and what is stacked below it" : "Roll this branch and what is stacked below it up into one line"}
-          onClick={() => store.getState().toggleFold(id)}
-        >
-          <span aria-hidden="true">{isFolded ? "▸" : "▾"}</span>
-        </button>
-      ) : null;
-
-    if (isFolded) {
-      const summary = JSON.parse(rolled) as ReturnType<typeof rollup>;
-      return (
-        <article
-          className={[...classes, "card-folded"].join(" ")}
-          data-id={id}
-          data-folded="true"
-          style={{ "--depth": depth } as CSSProperties}
-        >
-          <Rails rails={rails} />
-          {tab}
-          <Slot id="repo" label="Repo">
-            <span className="repo-chip" title={repo.path}>
-              {repo.name}
-            </span>
-            <WebhookProblem repoId={repo.id} />
-          </Slot>
-          <Slot id="branch" label="Branch">
-            <span className="name-copy">
-              <span className={`branch${branch.current ? " current" : ""}`}>{branch.name}</span>
-              <CopyButton text={branch.name} what="branch name" />
-            </span>
-          </Slot>
-          <div className="rollup" role="group" aria-label="This branch and everything stacked below it">
-            <span className="rollup-count">{`${summary.total} branches`}</span>
-            {summary.you.length > 0 && (
-              <Pill tone={WHO_TONE.you} title="What needs you in this branch and below">
-                {`${WHO_TEXT.you}: ${youText(summary.you)}`}
-              </Pill>
-            )}
-            {summary.agent > 0 && <Pill tone={WHO_TONE.agent}>{`${WHO_TEXT.agent}: ${summary.agent}`}</Pill>}
-            {summary.auto > 0 && <Pill tone={WHO_TONE.auto}>{`${WHO_TEXT.auto}: ${summary.auto}`}</Pill>}
-            {summary.ci > 0 && <Pill tone={WHO_TONE.ci}>{`${WHO_TEXT.ci}: ${summary.ci}`}</Pill>}
-            {summary.others > 0 && <Pill tone={WHO_TONE.others}>{`${WHO_TEXT.others}: ${summary.others}`}</Pill>}
-            {summary.done > 0 && <Pill tone={WHO_TONE.none}>{`${WHO_TEXT.none}: ${summary.done}`}</Pill>}
-            {summary.loading > 0 && <Pill tone="gray">{`loading: ${summary.loading}`}</Pill>}
-          </div>
-        </article>
-      );
-    }
+    // Next to the card (outside it, in the stacked list's gutter): collapses
+    // this card and everything below it into a stub (`Stub` has the way back).
+    const tab = stackedView ? <FoldTab id={id} name={branch.name} descendants={descendants} folded={false} /> : null;
 
     return (
       <article
@@ -1190,36 +1130,107 @@ function UnavailableSlots({ note }: { note: ReactNode }) {
   );
 }
 
-/** A slim stand-in, in place in its stack, for a branch that is not a card:
- *  one the filters leave out, or a finished ancestor of a card. */
+/** The gutter button beside a stacked card or stub that collapses it (and what is
+ *  stacked below it) into a stub, or expands the stub again. */
+function FoldTab({
+  id,
+  name,
+  descendants,
+  folded,
+}: {
+  id: string;
+  name: string;
+  descendants: number;
+  folded: boolean;
+}) {
+  const store = useAppStore();
+  const what = descendants > 0 ? `${name} and ${descendants} descendant${descendants === 1 ? "" : "s"}` : name;
+  return (
+    <button
+      type="button"
+      className="fold-tab"
+      aria-expanded={!folded}
+      aria-label={`${folded ? "Expand" : "Collapse"} ${what}`}
+      title={
+        folded
+          ? "Show this branch as a card again"
+          : descendants > 0
+            ? "Collapse this branch and what is stacked below it into one line"
+            : "Collapse this branch into one line"
+      }
+      onClick={() => store.getState().toggleFold(id)}
+    >
+      <span aria-hidden="true">{folded ? "▸" : "▾"}</span>
+    </button>
+  );
+}
+
+/**
+ * The slim, one-row stand-in, in place in its stack (at its depth, with its
+ * rails), for a branch that is not drawn as a card: a finished ancestor or one
+ * the filters leave out, or one the user collapsed (`folded`; it carries the
+ * expand button). A collapsed branch with branches stacked below it also says
+ * how many it stands for and what they wait on.
+ */
 export const Stub = memo(function Stub({
   id,
   depth,
   rails,
+  folded = false,
 }: {
   id: string;
   depth: number;
   rails: RailSegment[];
+  folded?: boolean;
 }) {
   const branch = useApp((s) => s.branchesById[id]);
   const repo = useApp((s) => (branch ? s.reposById[branch.repo_id] : undefined));
   const status = useApp((s) => s.statuses[id]) ?? LOADING;
+  const descendants = useApp((s) => subtreeIds(s, id).length - 1);
+  // The roll-up of the branch and what is below it, as JSON so the selector
+  // returns a primitive.
+  const rolled = useApp((s) =>
+    folded && descendants > 0 ? JSON.stringify(rollup(subtreeIds(s, id), (key) => s.statuses[key])) : "",
+  );
   if (!branch || !repo) return null;
   const text =
     status.load === "loaded" && status.pr !== "none"
       ? `${status.pr_number !== null ? `#${status.pr_number} ` : ""}${status.pr}`
       : "no PR";
+  const summary = rolled ? (JSON.parse(rolled) as ReturnType<typeof rollup>) : null;
   return (
     <div
       className="card-stub"
       data-id={id}
-      title="Not shown as a card: finished, or left out by the filters. Kept so the stack stays whole."
+      data-folded={folded ? "true" : undefined}
+      title={
+        folded
+          ? "Collapsed by you"
+          : "Not shown as a card: finished, or left out by the filters. Kept so the stack stays whole."
+      }
       style={{ "--depth": depth } as CSSProperties}>
       <Rails rails={rails} />
+      {folded && <FoldTab id={id} name={branch.name} descendants={descendants} folded />}
       <span>↳</span>
       <span className="repo-chip">{repo.name}</span>
       <span className="branch">{branch.name}</span>
       <span>{text}</span>
+      {summary && (
+        <div className="rollup" role="group" aria-label="This branch and everything stacked below it">
+          <span className="rollup-count">{`${summary.total} branches`}</span>
+          {summary.you.length > 0 && (
+            <Pill tone={WHO_TONE.you} title="What needs you in this branch and below">
+              {`${WHO_TEXT.you}: ${youText(summary.you)}`}
+            </Pill>
+          )}
+          {summary.agent > 0 && <Pill tone={WHO_TONE.agent}>{`${WHO_TEXT.agent}: ${summary.agent}`}</Pill>}
+          {summary.auto > 0 && <Pill tone={WHO_TONE.auto}>{`${WHO_TEXT.auto}: ${summary.auto}`}</Pill>}
+          {summary.ci > 0 && <Pill tone={WHO_TONE.ci}>{`${WHO_TEXT.ci}: ${summary.ci}`}</Pill>}
+          {summary.others > 0 && <Pill tone={WHO_TONE.others}>{`${WHO_TEXT.others}: ${summary.others}`}</Pill>}
+          {summary.done > 0 && <Pill tone={WHO_TONE.none}>{`${WHO_TEXT.none}: ${summary.done}`}</Pill>}
+          {summary.loading > 0 && <Pill tone="gray">{`loading: ${summary.loading}`}</Pill>}
+        </div>
+      )}
     </div>
   );
 });

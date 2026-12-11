@@ -302,8 +302,8 @@ describe("with filters", () => {
 describe("rolling up a stacked card and what is stacked below it", () => {
   /** The toggle beside a card (outside it): Collapse/Expand "<name> and N descendants". */
   const toggle = (name: string): HTMLElement => {
-    const card = document.querySelector(`.card[data-id="1:${name}"]`) as HTMLElement;
-    return within(card).getByRole("button", { name: new RegExp(`^(Collapse|Expand) ${name} and \\d+ descendants?$`) });
+    const card = document.querySelector(`[data-id="1:${name}"]`) as HTMLElement;
+    return within(card).getByRole("button", { name: new RegExp(`^(Collapse|Expand) ${name}( and \\d+ descendants?)?$`) });
   };
 
   test("a card with descendants has a toggle that rolls it and them up, and back", () => {
@@ -314,9 +314,9 @@ describe("rolling up a stacked card and what is stacked below it", () => {
 
     fireEvent.click(toggle("l1"));
 
-    // The card itself stays, as one line; what is below it is gone.
-    expect(cardNames()).toEqual(["l0", "l1"]);
-    const folded = document.querySelector('.card[data-id="1:l1"]') as HTMLElement;
+    // The branch itself stays, as a stub (one line); what is below it is gone.
+    expect(cardNames()).toEqual(["l0"]);
+    const folded = document.querySelector('.card-stub[data-id="1:l1"]') as HTMLElement;
     expect(folded).toHaveAttribute("data-folded", "true");
     expect(toggle("l1")).toHaveAttribute("aria-expanded", "false");
     expect(toggle("l1")).toHaveAccessibleName("Expand l1 and 2 descendants");
@@ -325,7 +325,8 @@ describe("rolling up a stacked card and what is stacked below it", () => {
     fireEvent.click(toggle("l1"));
 
     expect(cardNames()).toEqual(["l0", "l1", "l2", "l3"]);
-    expect(document.querySelector('.card[data-id="1:l1"]')).not.toHaveAttribute("data-folded");
+    expect(document.querySelector('[data-id="1:l1"]')).not.toHaveAttribute("data-folded");
+    expect(document.querySelector('.card-stub[data-id="1:l1"]')).toBeNull();
     expect(preferences.saved.folded).toEqual([]);
   });
 
@@ -334,7 +335,7 @@ describe("rolling up a stacked card and what is stacked below it", () => {
 
     fireEvent.click(toggle("l1"));
 
-    const line = within(document.querySelector('.card[data-id="1:l1"]') as HTMLElement).getByRole("group", {
+    const line = within(document.querySelector('.card-stub[data-id="1:l1"]') as HTMLElement).getByRole("group", {
       name: "This branch and everything stacked below it",
     });
     // l1 plus l2 and l3: three branches, the card included.
@@ -354,19 +355,40 @@ describe("rolling up a stacked card and what is stacked below it", () => {
     expect(button.className).toBe("fold-tab");
   });
 
-  test("a leaf has no toggle, and neither do the other views", () => {
-    show(linear(3), "");
-    expect(
-      within(document.querySelector('.card[data-id="1:l2"]') as HTMLElement).queryByRole("button", {
-        name: /descendant/,
-      }),
-    ).toBeNull();
+  test("a leaf can be collapsed too: a stub with the branch and its PR status, no count or chips", () => {
+    const { preferences } = show(linear(3), "");
+    expect(toggle("l2")).toHaveAccessibleName("Collapse l2");
+
+    fireEvent.click(toggle("l2"));
+
+    expect(cardNames()).toEqual(["l0", "l1"]);
+    const stub = document.querySelector('.card-stub[data-id="1:l2"]') as HTMLElement;
+    expect(stub).toHaveAttribute("data-folded", "true");
+    expect(stub).toHaveTextContent("l2");
+    expect(within(stub).queryByRole("group")).toBeNull();
+    expect(stub.textContent).not.toMatch(/branches/);
+    expect(toggle("l2")).toHaveAccessibleName("Expand l2");
+    expect(preferences.saved.folded).toEqual(["1:l2"]);
+
+    fireEvent.click(toggle("l2"));
+
+    expect(cardNames()).toEqual(["l0", "l1", "l2"]);
+    expect(preferences.saved.folded).toEqual([]);
+  });
+
+  test("a collapsed stub sits at its depth in the stack, like the other stubs", () => {
+    show(linear(4), "");
+    fireEvent.click(toggle("l1"));
+
+    const stub = document.querySelector('.card-stub[data-id="1:l1"]') as HTMLElement;
+    expect(stub.style.getPropertyValue("--depth")).toBe("1");
+    expect(stub.querySelector(".card-rail")).not.toBeNull();
   });
 
   test("rolled-up cards are remembered", () => {
     renderWith(<App clock={() => NOW} />, snapshot(linear(4)), { search: "", folded: ["1:l1"] });
 
-    expect(cardNames()).toEqual(["l0", "l1"]);
+    expect(cardNames()).toEqual(["l0"]);
     expect(toggle("l1")).toHaveAttribute("aria-expanded", "false");
   });
 });

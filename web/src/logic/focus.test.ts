@@ -226,10 +226,17 @@ describe("folding (collapsing the descendants of a card)", () => {
     expect(folded.find((e) => e.id === "a")!.folded).toBeUndefined();
   });
 
-  test("folding a leaf, an unknown id or nothing changes nothing", () => {
+  test("a folded leaf stays, marked as folded with nothing hidden", () => {
+    const folded = foldEntries(entries(), new Set(["c"]));
+
+    expect(folded.map((e) => e.id)).toEqual(["a", "b", "c", "d"]);
+    expect(folded.find((e) => e.id === "c")!.folded).toEqual({ branches: 0 });
+    expect(folded.filter((e) => e.folded)).toHaveLength(1);
+  });
+
+  test("an unknown id or nothing changes nothing", () => {
     const base = entries();
 
-    expect(foldEntries(base, new Set(["c"]))).toEqual(base);
     expect(foldEntries(base, new Set(["zzz"]))).toEqual(base);
     expect(foldEntries(base, new Set())).toBe(base);
   });

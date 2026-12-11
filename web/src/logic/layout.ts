@@ -21,7 +21,7 @@ export interface Entry {
   hidden?: { levels: number; branches: number };
   /**
    * Set by `foldEntries` on an entry the user collapsed: how many descendants
-   * are not shown under it.
+   * are not shown under it (0 for a leaf). It is drawn as a `Stub`.
    */
   folded?: { branches: number };
 }
