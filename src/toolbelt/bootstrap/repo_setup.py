@@ -1,10 +1,12 @@
 import os
+import shutil
 from datetime import datetime
 from pathlib import Path
 
 from toolbelt import logged_process
 from toolbelt.bootstrap.helm_env import render_helm_yaml
 from toolbelt.env_var import get_git_projects_workdir
+from toolbelt.git.exec import capture
 from toolbelt.git.workflow import update_repo
 
 
@@ -13,6 +15,38 @@ def symlink_files(*, source_path: Path, target_path: Path) -> None:
     for file in source_path.glob("*"):
         if not (target_path / file.name).exists():
             os.symlink(file, target_path / file.name)
+
+
+def init_beads(repo_path: Path) -> None:
+    """Give a repo's main checkout a beads issue database, kept out of the repo.
+
+    ``--stealth`` keeps the beads files out of the repo (they go in its
+    ``.git/info/exclude``), ``--skip-agents`` leaves AGENTS.md alone and
+    ``--skip-hooks`` leaves the repo's git hooks alone. A linked worktree finds
+    the main checkout's database through git, so it gets none of its own
+    (``append`` does not copy ``.beads`` into one either). Does nothing without
+    ``bd`` or when the repo already has a database."""
+    if shutil.which("bd") is None or (repo_path / ".beads").exists():
+        return
+    git_dir = capture(["git", "rev-parse", "--absolute-git-dir"], cwd=repo_path)
+    common_dir = capture(
+        ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
+        cwd=repo_path,
+    )
+    if git_dir != common_dir:
+        return
+    logged_process.run(
+        [
+            "bd",
+            "init",
+            "--stealth",
+            "--skip-agents",
+            "--skip-hooks",
+            "--non-interactive",
+        ],
+        cwd=repo_path,
+        check=True,
+    )
 
 
 def git_setup(
@@ -71,4 +105,5 @@ def git_setup(
             f.write("dotenv\n")
     if (target_path / ".pre-commit-config.yaml").exists():
         logged_process.run(["pre-commit", "install"], check=True)
+    init_beads(target_path)
     update_repo(target_path)
