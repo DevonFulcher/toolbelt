@@ -7,6 +7,7 @@ import { FilterBar } from "./FilterBar";
 import { FocusBar } from "./FocusBar";
 import { LiveIndicator } from "./LiveIndicator";
 import { AgentsPage } from "./AgentsView";
+import { RunChatPage } from "./runChat/RunChatPage";
 import { ProposalsPage } from "./ProposalsView";
 import { SpendPage } from "./SpendView";
 import { TasksPage } from "./TasksView";
@@ -50,6 +51,7 @@ function Content() {
   const error = useApp((s) => s.error);
   const repos = useApp((s) => s.repos);
   const view = useApp((s) => s.view.view);
+  const run = useApp((s) => s.view.run);
   const rows = useRows();
   const counts = useCounts(rows);
 
@@ -69,6 +71,9 @@ function Content() {
   if (view === "spend") {
     // Spend is about this machine's sessions, not the tracked stacks.
     return <SpendPage counts={counts} />;
+  }
+  if (view === "agents" && run) {
+    return <RunChatPage counts={counts} runId={run} />;
   }
   if (view === "agents") {
     return <AgentsPage counts={counts} />;

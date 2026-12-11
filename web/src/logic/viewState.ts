@@ -97,6 +97,8 @@ export interface ViewState {
   base: string;
   head: string;
   file: string;
+  /** Agents view only: the run whose chat page is open ("" shows the agents' overview). */
+  run: string;
   /** Tasks view only: its own filters (`q` is shared); URL params `status`, `priority`, `state`. */
   work: Omit<WorkFilters, "q">;
 }
@@ -122,6 +124,7 @@ export const DEFAULT_STATE: ViewState = {
   base: "",
   head: "",
   file: "",
+  run: "",
   work: { status: "open", priority: "", state: "" },
 };
 
@@ -164,6 +167,7 @@ export function parseState(search: string): ViewState {
   state.base = params.get("base") ?? "";
   state.head = params.get("head") ?? "";
   state.file = params.get("file") ?? "";
+  state.run = state.view === "agents" ? (params.get("run") ?? "") : "";
   // The Tasks view's own filters; other views' links may carry unrelated keys of the same names.
   if (state.view === "tasks") {
     const status = params.get("status");
@@ -205,6 +209,7 @@ export function serializeState(state: ViewState): string {
     if (state.head) params.set("head", state.head);
     if (state.file) params.set("file", state.file);
   }
+  if (state.view === "agents" && state.run) params.set("run", state.run);
   if (state.view === "tasks") {
     if (state.work.status !== "open") params.set("status", state.work.status);
     for (const key of ["priority", "state"] as const) {

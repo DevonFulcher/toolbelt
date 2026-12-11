@@ -8,7 +8,6 @@
 // patch re-renders only that branch's card.
 import { createStore, type StoreApi } from "zustand/vanilla";
 import type {
-  AgentConversation,
   Agents,
   ProposalList,
   BranchExtras,
@@ -35,6 +34,16 @@ import type { ConnectionState } from "../live/connection";
 import { NEW_WORK, workOpDone, type WorkAction, type WorkBase, type WorkOp } from "../logic/workOps";
 import { DEFAULT_STATE, type View, type ViewState } from "../logic/viewState";
 import { runningBuild } from "../live/build";
+import {
+  chatFromPage,
+  chatHasRun,
+  chatWithErrorDismissed,
+  chatWithEvent,
+  chatWithSend,
+  chatWithSendFailed,
+  chatWithSendStatus,
+} from "../logic/runChat/chatState";
+import type { ConversationEvent, ConversationPage, PendingSend, RunChat } from "../logic/runChat/types";
 
 /** A branch without its live parts (those are patched separately). */
 export type StaticBranch = Omit<Branch, "status" | "task_live" | "claim" | "slack" | "merge_queue" | "sibling_conflicts">;
@@ -96,8 +105,8 @@ export interface AppState {
   workFocus: string | null;
   /** The Spend view's data by window (days), pushed. */
   spendViews: Record<number, Spend>;
-  /** The conversation of each run that was opened or is working, by run id. */
-  conversations: Record<string, AgentConversation>;
+  /** The chat page's data for each run that was opened, by run id. */
+  runChats: Record<string, RunChat>;
   catalog: Catalog | null;
   filters: FilterSpec[];
   /** Open PRs of the user's that are not tracked branches (links only). */
@@ -149,7 +158,18 @@ export interface AppState {
   clearWorkFocus(): void;
   spendChanged(spend: Spend[], v?: number): void;
   webhooksChanged(webhooks: RepoWebhook[], v?: number): void;
-  conversationChanged(conversation: AgentConversation, v?: number): void;
+  /** A page of a run's conversation was fetched (``earlier``: the page before the loaded ones). */
+  runChatLoaded(runId: string, page: ConversationPage, earlier?: boolean): void;
+  /** The server pushed new or changed entries of a run's conversation. */
+  runChatEvent(event: ConversationEvent, v?: number): void;
+  /** A message was sent from the chat: it shows at once, marked sending. */
+  runSendStarted(runId: string, send: PendingSend): void;
+  runSendStatus(runId: string, localId: string, status: PendingSend["status"]): void;
+  /** A send was refused or failed (``localId`` null: the server's event names only the run). */
+  runSendFailed(runId: string, localId: string | null, reason: string): void;
+  runSendErrorDismissed(runId: string): void;
+  /** Opens a run's chat page (the URL follows). */
+  openRun(runId: string): void;
   /** ``build``: which build of the page the server serves now. */
   hello(v: number, ageSeconds: number | null, build?: string | null): void;
   setConnection(state: ConnectionState): void;
@@ -246,7 +266,7 @@ export function createAppStore(init: StoreInit = {}): AppStore {
     workFormOpen: false,
     workFocus: null,
     spendViews: {},
-    conversations: {},
+    runChats: {},
     catalog: null,
     filters: [],
     untracked: { state: "loading" },
@@ -300,9 +320,9 @@ export function createAppStore(init: StoreInit = {}): AppStore {
         ...(snapshot.extras ? extrasState(snapshot.extras) : {}),
         agentsView: snapshot.agents ?? prev.agentsView,
         proposalsView: snapshot.proposals ?? prev.proposalsView,
-        // A conversation that was still working may have moved on (or ended)
-        // while events were missed: it is asked for again when it is shown.
-        conversations: Object.fromEntries(Object.entries(prev.conversations).filter(([, c]) => !c.running)),
+        // A chat that was still working may have moved on (or ended) while
+        // events were missed: its tail is asked for again.
+        runChats: Object.fromEntries(Object.entries(prev.runChats).map(([key, chat]) => [key, chat.running ? { ...chat, stale: true } : chat])),
         spendViews: snapshot.spend.length > 0 ? spendByWindow(snapshot.spend) : prev.spendViews,
         catalog: prev.catalog && same(prev.catalog, snapshot.catalog) ? prev.catalog : snapshot.catalog,
         filters: same(prev.filters, snapshot.filters) ? prev.filters : snapshot.filters,
@@ -467,13 +487,48 @@ export function createAppStore(init: StoreInit = {}): AppStore {
       });
     },
 
-    conversationChanged(conversation, v) {
+    runChatLoaded(runId, page, earlier = false) {
+      const chats = get().runChats;
+      set({ runChats: { ...chats, [runId]: chatFromPage(chats[runId], page, earlier) } });
+    },
+
+    runChatEvent(event, v) {
       const state = get();
       if (v !== undefined && state.version !== null && v <= state.version) return;
-      set({
-        ...(v === undefined ? {} : { version: v }),
-        conversations: { ...state.conversations, [conversation.run_id]: conversation },
-      });
+      // Every chat that shows a run of the event's session takes it; others are dropped (opening one loads its page).
+      const runChats = { ...state.runChats };
+      for (const [key, chat] of Object.entries(runChats)) {
+        if (chatHasRun(chat, [event.run_id, ...event.run_ids])) runChats[key] = chatWithEvent(chat, event);
+      }
+      set({ ...(v === undefined ? {} : { version: v }), runChats });
+    },
+
+    runSendStarted(runId, send) {
+      const chat = get().runChats[runId];
+      if (chat) set({ runChats: { ...get().runChats, [runId]: chatWithSend(chat, send) } });
+    },
+
+    runSendStatus(runId, localId, status) {
+      const chat = get().runChats[runId];
+      if (chat) set({ runChats: { ...get().runChats, [runId]: chatWithSendStatus(chat, localId, status) } });
+    },
+
+    runSendFailed(runId, localId, reason) {
+      // The server's failure names the run posted to; that may be a run of another page's key.
+      const runChats = { ...get().runChats };
+      for (const [key, chat] of Object.entries(runChats)) {
+        if (key === runId || chatHasRun(chat, [runId])) runChats[key] = chatWithSendFailed(chat, localId, reason);
+      }
+      set({ runChats });
+    },
+
+    runSendErrorDismissed(runId) {
+      const chat = get().runChats[runId];
+      if (chat) set({ runChats: { ...get().runChats, [runId]: chatWithErrorDismissed(chat) } });
+    },
+
+    openRun(runId) {
+      get().setView({ ...get().view, view: "agents", run: runId });
     },
 
     untrackedChanged(untracked, v) {

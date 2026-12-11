@@ -73,6 +73,7 @@ Defaults are conservative; override any of them in `agents:` of
 | one task | 2 runs of the same job per commit, 3 per 24 hours, $0.50 per 24 hours |
 | all agents | $3 per 24 hours, $30 per month (separate from the account's own limit) |
 | back-off | 10 minutes after a task's run |
+| one chat turn | $0.50, 40 turns, 15 minutes (`chat_turn_usd`, `chat_turn_turns`, `chat_turn_timeout_seconds`) |
 
 A run that reaches its dollar or turn limit ends as *hit its cap*; one that runs
 past the time limit ends as *timed out* (and keeps the cost it had accrued).
@@ -105,13 +106,70 @@ them as its work. It ends with a one-line JSON report.
 * A **Stop** button on a working run ends it as *stopped*.
 * A run that asked the user a question ends as *waiting for you* (`deciding`)
   and is resumed with the answer: see [decisions](decisions.md).
-* A **Conversation** button on a run shows what it was asked, what the agent
-  said, and each tool it ran with the output (long output is cut). It is read
-  from the run's own Claude session transcript, so it fills in live while the
-  run works.
+* A run's **chat** shows its whole Claude session, read from the session
+  transcript (`<projects>/<project>/<session id>.jsonl`) and filling in live
+  while it works. See [Chat](#chat).
 * On the task card, an **Agent** group holds the branch's interactive session
   and the autonomous agents' view of it: what an agent would do or why none is
   on it (with Run an agent now / anyway and Stop buttons), and the latest run
   with its conversation. A **Spend** group shows what the task has cost:
   interactive (estimated from transcripts) and autonomous (each run's own
   cost). The Agents view keeps the log of every run.
+
+## Chat
+
+A run's session is a chat: everything the harness wrote is shown (the prompt,
+the agent's text and thinking, each tool call with its whole input and its
+result, the session's setup such as environment, model, instructions and
+budget, queued messages, the session's cost, subagent rows, compactions), and
+a row toolbelt does not know is kept as an `other` entry with its JSON. The
+server never clips text; the page folds what is long. `GET
+/api/agents/runs/{id}/conversation` returns the session's header facts (job,
+model, state, cost, turns, tokens, duration, worktree, PR, claim, stop reason,
+one header per run of the session) and a window of entries (the last 200, or
+`before=<index>` / `after=<index>`). The transcript is read incrementally (only
+the lines written since the last look), and while a run works the server tails
+it every half second and pushes the new entries as `run_conversation` events.
+
+**Sending a message.** `POST /api/agents/runs/{id}/messages {text}` continues
+the run's Claude session with the text as the next user turn. It is a new run
+record (`resumed_from` links it to the session's latest run; no schema change:
+a session is the runs that share `session_id`), in the same worktree, with the
+job's own tool list and instructions (a validate run stays read-only), holding
+a claim like any run, and its own caps (see Limits). It is a manual action
+like "Run an agent anyway": "Start runs" off, a draft, an inactive branch, the
+per-task limits, the screen and a closed or merged PR do not stop it. What
+does: the session has a run working (409 at once, with the reason), no session
+(a run that never started), a proposer run, and, answered after the 202 by a
+`run_message_failed {run_id, reason}` event, someone else holding the task, a
+missing or mid-merge worktree, signed out, or the daily or monthly dollar
+limit of all agents. A dirty worktree is not refused: the session's own
+earlier turns leave it dirty, and who made a change cannot be told. A chat turn
+does not count as another try at the job (it has `resumed_from`) but its cost
+counts toward the global dollar limits.
+
+### Chat from a work item
+
+`POST /api/work/{id}/chat {repo_id, text}` (see `docs/work-items.md`) starts a
+session for a work item: a `work` run (a job of its own, treated like an
+implement run for the model, tool list, caps and setting sources, but with no
+PR to start from). Decisions:
+
+- The worktree is made by the same machinery as a proposal's: a new branch
+  off the repo's default branch, appended with the item id as its task key, so
+  the task page and the branches page show it like any branch. No plain git.
+- The run record keeps `work_item_id`. The run holds a `ref` claim on the
+  item and a worktree claim, so the item shows as in progress and a branch the
+  agent appends later (with `--task <item id>`) stays linked to the same chat.
+  A continuation (`POST .../messages`) keeps the item.
+- The first prompt is the item's title, description, dependencies (id, kind,
+  title) and comments, then the optional text, else "Work on this task." The
+  agent is told it can use `tt work` for the item (comment, create follow-ups,
+  close).
+- A start is refused up front like a manual run: agents off or a dollar
+  limit, not signed in, or a checkout that cannot be branched from; a closed
+  item or an unknown repo is `422`. The refusal that is known only after the
+  `202` arrives as `work_failed` naming the item. The screen and the "Start
+  runs" switch do not stop it.
+- A chat is a session, so the item lists one chat per session (not per run),
+  and a branch card shows the session's runs next to its own.

@@ -34,6 +34,11 @@ VALIDATE = "validate"
 #: the dispatcher never starts it, ``ui.proposal_worker`` does.
 IMPLEMENT = "implement"
 
+#: The trigger recorded for a chat started from a work item (``tt work``, the
+#: Tasks tab): open-ended work the user steers by messages, in a worktree made
+#: for it. Not one of ``TRIGGERS``: only a person starts it.
+WORK = "work"
+
 
 class AgentLimits(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -54,6 +59,11 @@ class AgentLimits(BaseModel):
     run_usd: float = Field(default=0.25, gt=0)
     run_turns: int = Field(default=40, gt=0)
     run_timeout_seconds: int = Field(default=15 * 60, gt=0)
+    #: One chat turn: a message the user sends to a run's session continues it
+    #: for this many dollars, turns and seconds (each turn has its own).
+    chat_turn_usd: float = Field(default=0.50, gt=0)
+    chat_turn_turns: int = Field(default=40, gt=0)
+    chat_turn_timeout_seconds: int = Field(default=15 * 60, gt=0)
     #: One task: runs on the same head commit, runs in 24 hours, and dollars
     #: in 24 hours.
     task_runs_per_head: int = Field(default=2, gt=0)

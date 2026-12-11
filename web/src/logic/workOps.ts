@@ -81,7 +81,7 @@ export function hasChanges(changes: ReturnType<typeof changesOf>): boolean {
   return Object.keys(changes.patch).length > 0 || changes.dependsOn !== null;
 }
 
-export type WorkAction = "creating" | "saving" | "closing" | "reopening" | "deleting" | "commenting";
+export type WorkAction = "creating" | "saving" | "closing" | "reopening" | "deleting" | "commenting" | "chatting";
 
 /** The word on a button while the action is out. */
 export const WORK_ACTION_TEXT: Record<WorkAction, string> = {
@@ -91,6 +91,7 @@ export const WORK_ACTION_TEXT: Record<WorkAction, string> = {
   reopening: "Reopening…",
   deleting: "Deleting…",
   commenting: "Posting…",
+  chatting: "Starting…",
 };
 
 /** What the page saw when it sent the request, to tell when the server has acted. */
@@ -99,6 +100,8 @@ export interface WorkBase {
   ids: string[];
   updated_at?: string;
   comment_count?: number;
+  /** For starting a chat: how many chats the task had. */
+  chats?: number;
   /** For a save that changes what the task depends on: the list it should end with. */
   depends_on?: string[];
 }
@@ -139,6 +142,8 @@ export function workOpDone(
       return { done: item.status === "open" };
     case "commenting":
       return { done: item.comment_count > (op.base.comment_count ?? 0) };
+    case "chatting":
+      return { done: item.chats.length > (op.base.chats ?? 0) };
     case "saving": {
       const touched = op.base.updated_at === undefined || item.updated_at !== op.base.updated_at;
       const wanted = op.base.depends_on;

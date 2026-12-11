@@ -20,6 +20,7 @@ export function workItem(id: string, overrides: Partial<WorkItem> = {}): WorkIte
     ready: true,
     blocked: false,
     claims: [],
+    chats: [],
     ...overrides,
   };
 }

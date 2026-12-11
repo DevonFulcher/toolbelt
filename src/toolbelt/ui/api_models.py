@@ -34,6 +34,7 @@ from toolbelt.ui.next_action import Blocker, NextKind, Who
 from toolbelt.ui.timeline_lanes import Tone
 from toolbelt.work_items.model import WorkStatus
 from toolbelt.work_items.wire import (  # noqa: F401  (the schema names them)
+    WorkChat,
     WorkClaim,
     WorkComment,
     WorkDependencyRef,
@@ -1103,6 +1104,7 @@ type AgentTrigger = Literal[
     "propose",
     "implement",
     "curate",
+    "work",
 ]
 type ValidateResult = Literal["pass", "fail"]
 
@@ -1168,6 +1170,8 @@ class AgentRunInfo(Model):
     #: or the run ended). Its turns and cost so far are in ``turns`` and
     #: ``cost_usd``.
     activity: str | None
+    #: The work item the run is a chat for (``None``: not one).
+    work_item_id: str | None
     #: A validate run's verdict on the branch (``None``: not a validate run, or
     #: it reported none).
     result: ValidateResult | None
@@ -1908,25 +1912,246 @@ class AgentStart(Model):
     id: str
 
 
-class AgentMessage(Model):
-    """One step of a run's conversation."""
+class RunUsage(Model):
+    """Tokens of one model response, or the total of a run."""
 
-    kind: Literal["prompt", "text", "tool_use", "tool_result"]
-    at: str
+    input: int
+    output: int
+    cache_read: int
+    cache_creation: int
+
+
+class EntryBase(Model):
+    """What every entry of a run's conversation has: one row, or one block of
+    one row, of the run's Claude session transcript."""
+
+    #: Position in the whole conversation: stable, 0-based, and only ever grows
+    #: (a later entry never changes another's index).
+    index: int
+    at: str | None
+    #: The transcript row's ``uuid`` (``None``: the row has none).
+    uuid: str | None
+    #: The row belongs to a subagent's own conversation, not the run's.
+    sidechain: bool
+    #: The source JSON the entry was made from, so nothing the harness wrote is
+    #: hidden (a ``tool`` entry's is ``{"use": ..., "result": ...}``). ``system``
+    #: entries leave it out: their ``data`` is the source.
+    raw: Any
+
+
+class PromptEntry(EntryBase):
+    """A user turn: the task the run was started with, an answer to its
+    question, or a message sent from the chat."""
+
+    kind: Literal["prompt"]
     text: str
-    #: The tool called (``tool_use``).
-    tool: str | None
-    #: The tool reported an error (``tool_result``).
+    #: ``text`` is this many characters: the page folds it, the server never
+    #: clips it.
+    text_length: int
+    origin: Literal["task", "answer", "user", "subagent"]
+    #: Images in the turn (their data is in ``raw``).
+    images: int
+
+
+class AssistantEntryBase(EntryBase):
+    """Entries of the model's own response."""
+
+    #: The response the block belongs to: blocks of one response share it, and
+    #: its ``usage``.
+    message_id: str | None
+    model: str | None
+    usage: RunUsage | None
+    stop_reason: str | None
+
+
+class TextEntry(AssistantEntryBase):
+    kind: Literal["text"]
+    text: str
+    text_length: int
+
+
+class ThinkingEntry(AssistantEntryBase):
+    kind: Literal["thinking"]
+    text: str
+    text_length: int
+    #: The transcript holds a signature and no text: the model's thinking is
+    #: not readable.
+    redacted: bool
+
+
+class BashDetail(Model):
+    tool: Literal["Bash"]
+    command: str
+    description: str | None
+    timeout: int | None
+    run_in_background: bool
+
+
+class ReadDetail(Model):
+    tool: Literal["Read"]
+    file_path: str
+    offset: int | None
+    limit: int | None
+
+
+class EditDetail(Model):
+    """The two strings of an edit, to show as a diff."""
+
+    tool: Literal["Edit"]
+    file_path: str
+    old_string: str
+    new_string: str
+    replace_all: bool
+
+
+class WriteDetail(Model):
+    tool: Literal["Write"]
+    file_path: str
+    content: str
+
+
+class GrepDetail(Model):
+    tool: Literal["Grep"]
+    pattern: str
+    path: str | None
+    glob: str | None
+
+
+class GlobDetail(Model):
+    tool: Literal["Glob"]
+    pattern: str
+    path: str | None
+
+
+type ToolDetail = Annotated[
+    BashDetail | ReadDetail | EditDetail | WriteDetail | GrepDetail | GlobDetail,
+    Field(discriminator="tool"),
+]
+
+
+class ToolEntry(AssistantEntryBase):
+    """A tool call with what came back, joined by ``tool_use_id``. It is
+    re-sent at the same ``index`` when its result arrives."""
+
+    kind: Literal["tool"]
+    tool_use_id: str
+    name: str
+    #: The call's whole input.
+    input: dict[str, Any]
+    #: The call in a line (the command, the file, the pattern).
+    summary: str
+    #: The fields worth showing for the tools toolbelt knows (``None``: another
+    #: tool: ``input`` is all there is).
+    detail: ToolDetail | None
+    #: The text of the result (``None``: none yet, see ``pending``).
+    result: str | None
+    result_length: int
+    #: Image blocks in the result (their data is in ``raw``).
+    result_images: int
+    result_at: str | None
     is_error: bool
+    pending: bool
 
 
-class AgentConversation(Model):
-    """What a run has said and done so far."""
+class SystemEntry(EntryBase):
+    """What the harness added around the conversation: the session's setup
+    (environment, model, instructions, budget), a compaction, a queued message,
+    the session title, its running cost. ``subtype`` says which."""
+
+    kind: Literal["system"]
+    subtype: str
+    data: Any
+
+
+class OtherEntry(EntryBase):
+    """A row this server does not know: kept whole in ``raw``."""
+
+    kind: Literal["other"]
+    #: The row's ``type`` (``None``: it has none, or it could not be parsed).
+    row_type: str | None
+
+
+type ConversationEntry = Annotated[
+    PromptEntry | TextEntry | ThinkingEntry | ToolEntry | SystemEntry | OtherEntry,
+    Field(discriminator="kind"),
+]
+
+
+class RunHeader(Model):
+    """One run, as the chat's header shows it. A chat is a session: its first
+    run did the job, each later one is a turn the user (or an answer to its
+    question) continued it with."""
 
     run_id: str
-    #: The run is still working: more may come.
+    #: The branch's row id; the branch may be gone since.
+    id: str
+    repo: str
+    branch: str
+    #: The job (``trigger``): what the run was started for.
+    job: AgentTrigger
+    #: Which run this one continues (``None``: it is the first).
+    resumed_from: str | None
+    #: The work item the chat was started from (``None``: not from one).
+    work_item_id: str | None
+    model: str
+    state: AgentRunState
+    started_at: str
+    ended_at: str | None
+    duration_seconds: float | None
+    cost_usd: float
+    turns: int
+    tokens: RunUsage
+    session_id: str | None
+    worktree: str | None
+    pr_url: str | None
+    #: The claim the run holds on its task while it works (``None``: it ended).
+    claim: str | None
+    #: Why it ended short of finishing: ``max_turns``, ``max_budget``,
+    #: ``timeout``, ``stopped``, ``error`` (``None``: it finished, or works).
+    stop_reason: str | None
+    summary: str | None
+    error: str | None
+    activity: str | None
+
+
+class Conversation(Model):
+    """A run's chat: every run of its session, in order, and a window of the
+    session transcript's entries."""
+
+    #: The run asked for.
+    run: RunHeader
+    #: Every run of the session, oldest first, ``run`` among them.
+    runs: list[RunHeader]
+    session_id: str | None
+    #: Some run of the session is working: more entries may come.
     running: bool
-    messages: list[AgentMessage]
+    #: A message can be sent now: nothing of the session is working, and it
+    #: has a session of an agent's job to continue. A send is still refused
+    #: after the fact (``run_message_failed``) when the task's worktree is gone
+    #: or held, or a spend limit is reached.
+    can_message: bool
+    #: Why not (``None``: it can).
+    cannot_message: str | None
+    #: Entries of the whole conversation, so the page knows how many it lacks.
+    total: int
+    #: There are entries before the first one returned: ask again with
+    #: ``before=<its index>``.
+    has_earlier: bool
+    entries: list[ConversationEntry]
+
+
+class RunMessage(Model):
+    """The body of ``POST /api/agents/runs/{run_id}/messages``."""
+
+    text: str
+
+
+class RunMessageAccepted(Model):
+    """The message is being sent in the background: its prompt arrives as a
+    ``run_conversation`` entry, a failure as ``run_message_failed``."""
+
+    run_id: str
+    sending: Literal[True]
 
 
 class AgentsLaunching(Model):
@@ -2033,12 +2258,33 @@ class SpendEvent(Model):
     spend: list[Spend]
 
 
-class ConversationEvent(Model):
-    """A run that is working said or did something: its conversation so far."""
+class RunConversationEvent(Model):
+    """A run that is working said or did something, or ended: the entries of
+    its conversation from ``from_index`` on replace the page's own (a ``tool``
+    entry that was pending comes again at the same index with its result)."""
 
-    type: Literal["conversation"]
+    type: Literal["run_conversation"]
     v: int
-    conversation: AgentConversation
+    #: The run that works (or ended).
+    run_id: str
+    #: Every run of the session: a page showing any of them takes the entries.
+    run_ids: list[str]
+    session_id: str
+    from_index: int
+    entries: list[ConversationEntry]
+    #: Entries in the whole conversation now.
+    total: int
+    running: bool
+    run: RunHeader
+
+
+class RunMessageFailedEvent(Model):
+    """A message sent to a run could not be delivered: why."""
+
+    type: Literal["run_message_failed"]
+    v: int
+    run_id: str
+    reason: str
 
 
 class UntrackedEvent(Model):
@@ -2081,7 +2327,8 @@ type ServerEvent = Annotated[
     | SpendEvent
     | WorkEvent
     | WorkFailedEvent
-    | ConversationEvent,
+    | RunConversationEvent
+    | RunMessageFailedEvent,
     Field(discriminator="type"),
 ]
 
@@ -2284,6 +2531,15 @@ class WorkDependenciesSet(Model):
     depends_on: list[str]
 
 
+class WorkChatStart(Model):
+    """The body of ``POST /api/work/{id}/chat``: start an agent chat for the
+    item in a new worktree of the repo ``repo_id``, with ``text`` as the first
+    message (empty: "Work on this task.")."""
+
+    repo_id: int
+    text: str
+
+
 class WorkWriteAccepted(Model):
     """The ``202`` answer to a work item write; the page learns the outcome
     from the ``work`` event, or ``work_failed``."""
@@ -2307,6 +2563,7 @@ class Wire(Model):
     work_comment_create: WorkCommentCreate
     work_dependencies_set: WorkDependenciesSet
     work_write_accepted: WorkWriteAccepted
+    work_chat_start: WorkChatStart
     agents: Agents
     agents_enabled: AgentsEnabled
     agents_launching: AgentsLaunching
@@ -2329,5 +2586,7 @@ class Wire(Model):
     decision_info: DecisionInfo
     decision_answer_request: DecisionAnswerRequest
     decision_delete_request: DecisionDeleteRequest
-    agent_conversation: AgentConversation
+    conversation: Conversation
+    run_message: RunMessage
+    run_message_accepted: RunMessageAccepted
     agent_start: AgentStart

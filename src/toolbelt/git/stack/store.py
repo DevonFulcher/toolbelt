@@ -883,6 +883,13 @@ _MIGRATIONS: list[tuple[str, ...]] = [
         )
         """,
     ),
+    (
+        # The work item (``w-3``, see ``work_items``) a chat session was
+        # started from: its runs, and the branches carrying the item as their
+        # task, belong to one chat.
+        "ALTER TABLE agent_runs ADD COLUMN work_item_id TEXT",
+        "CREATE INDEX agent_runs_by_work_item ON agent_runs (work_item_id)",
+    ),
 ]
 
 
@@ -1230,6 +1237,8 @@ class AgentRun:
     proposal_id: str | None = None
     #: How many proposals a proposer run was asked for.
     slots: int | None = None
+    #: The work item a chat session was started from (``None``: not one).
+    work_item_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -1403,6 +1412,7 @@ def _agent_run(r: sqlite3.Row) -> AgentRun:
         result=r["result"],
         proposal_id=r["proposal_id"],
         slots=r["slots"],
+        work_item_id=r["work_item_id"],
     )
 
 
@@ -2109,6 +2119,7 @@ class StackStore:
         resumed_from: str | None = None,
         proposal_id: str | None = None,
         slots: int | None = None,
+        work_item_id: str | None = None,
     ) -> str:
         """Record that a run has started; returns its id. ``session_id`` is
         the Claude session it will use, when known up front (so the session's
@@ -2118,8 +2129,8 @@ class StackStore:
             conn.execute(
                 "INSERT INTO agent_runs (run_id, task_id, repo_id, branch, "
                 "trigger, head_sha, model, state, started_at, session_id, "
-                "resumed_from, proposal_id, slots) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, ?)",
+                "resumed_from, proposal_id, slots, work_item_id) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, ?, ?)",
                 (
                     run_id,
                     task_id,
@@ -2133,6 +2144,7 @@ class StackStore:
                     resumed_from,
                     proposal_id,
                     slots,
+                    work_item_id,
                 ),
             )
         return run_id
@@ -2242,6 +2254,14 @@ class StackStore:
             "SELECT * FROM agent_runs WHERE started_at >= ? "
             "ORDER BY started_at DESC, run_id",
             (_iso(since or datetime.min.replace(tzinfo=UTC)),),
+        )
+        return [_agent_run(r) for r in rows]
+
+    def work_item_runs(self) -> list[AgentRun]:
+        """Runs that are chats started from a work item, oldest first."""
+        rows = self._conn.execute(
+            "SELECT * FROM agent_runs WHERE work_item_id IS NOT NULL "
+            "ORDER BY started_at, run_id"
         )
         return [_agent_run(r) for r in rows]
 

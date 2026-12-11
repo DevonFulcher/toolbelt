@@ -453,3 +453,5 @@ main:has(.focus-bar) { --focus-h: 2.6rem; }
 .work-comments ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .work-comments li p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .work-comment-head { color: var(--muted); font-size: 12px; }
+.work-chats { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; font-size: 12px; }
+.work-chats li { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }

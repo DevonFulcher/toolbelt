@@ -61,6 +61,7 @@ export function agents(parts: Partial<Agents> = {}): Agents {
         summary: "Replied to two Copilot threads and resolved them.",
         error: null,
         result: null,
+        work_item_id: null,
       },
     ],
     ...parts,

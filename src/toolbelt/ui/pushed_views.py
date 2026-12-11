@@ -17,7 +17,6 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
-from toolbelt.autonomous_agents.conversation import find_transcript, read_conversation
 from toolbelt.autonomous_agents.dispatcher import Dispatcher
 from toolbelt.autonomous_agents.runner import AgentRunner
 from toolbelt.finish_estimate.model import Prior
@@ -26,39 +25,11 @@ from toolbelt.git.stack.store import StackStore
 from toolbelt.ui import api_models as api
 from toolbelt.ui.agents_view import build_agents
 from toolbelt.ui.card_extras import build_card_extras
+from toolbelt.ui.conversation_feed import CONVERSATION_TICK_SECONDS, ConversationFeed
 from toolbelt.ui.estimate_feed import ModelHub
 from toolbelt.ui.live_status import EventHub
 from toolbelt.ui.pr_activity import PrFacts
 from toolbelt.ui.spend_feed import BREAKDOWN_DAYS, SpendFeed
-
-#: How often the transcripts of the runs that are working are looked at.
-CONVERSATION_TICK_SECONDS = 1.0
-
-
-def conversation_of(
-    run_id: str, *, db_path: Path, projects: Path
-) -> api.AgentConversation | None:
-    """What a run said and did, from its session transcript (``None``: no such
-    run). Blocking."""
-    store = StackStore(db_path)
-    try:
-        run = next((r for r in store.agent_runs() if r.run_id == run_id), None)
-    finally:
-        store.close()
-    if run is None:
-        return None
-    transcript = find_transcript(run.session_id, projects) if run.session_id else None
-    entries = read_conversation(transcript) if transcript else []
-    return api.AgentConversation(
-        run_id=run_id,
-        running=run.state == "running",
-        messages=[
-            api.AgentMessage(
-                kind=e.kind, at=e.at, text=e.text, tool=e.tool, is_error=e.is_error
-            )
-            for e in entries
-        ],
-    )
 
 
 class PushedViews:
@@ -115,7 +86,16 @@ class PushedViews:
         self._enabled = enabled
         self._launching = launching
         self._wall_clock = wall_clock
-        self._conversation_tick = conversation_tick
+        #: The chat of every run: fetched by the page, and pushed while a run
+        #: works.
+        self.conversations = ConversationFeed(
+            hub=hub,
+            runner=runner,
+            db_path=db_path,
+            projects=projects,
+            repo_slug=repo_slug,
+            tick=conversation_tick,
+        )
         self.extras: api.CardExtras | None = None
         self.agents: api.Agents | None = None
         self.proposals: api.ProposalList | None = None
@@ -124,7 +104,6 @@ class PushedViews:
         self._running: set[str] = set()
         self._again: set[str] = set()
         self._tasks: set[asyncio.Task[None]] = set()
-        self._conversations: dict[str, str] = {}
 
     # ---- working the views out ----
 
@@ -230,38 +209,6 @@ class PushedViews:
             *(("proposals",) if self._build_proposals else ()),
         )
 
-    # ---- conversations of runs that are working ----
-
-    async def _push_conversation(self, run_id: str) -> None:
-        conversation = await asyncio.to_thread(
-            conversation_of,
-            run_id,
-            db_path=self._db_path(),
-            projects=self._projects(),
-        )
-        if conversation is None:
-            return
-        text = conversation.model_dump_json()
-        if text == self._conversations.get(run_id):
-            return
-        self._conversations[run_id] = text
-        self._hub.publish(
-            "conversation", {"conversation": conversation.model_dump(mode="json")}
-        )
-
-    async def watch_conversations(self) -> None:
-        """While runs are working, publish each one's conversation as its
-        transcript grows, and once more when it ends."""
-        watching: set[str] = set()
-        while True:
-            working = set(self._runner.running)
-            for run_id in sorted(working | watching):
-                await self._push_conversation(run_id)
-            for run_id in watching - working:
-                self._conversations.pop(run_id, None)
-            watching = working
-            await asyncio.sleep(self._conversation_tick)
-
     async def run(self) -> None:
         self.everything_changed()
-        await self.watch_conversations()
+        await self.conversations.watch()

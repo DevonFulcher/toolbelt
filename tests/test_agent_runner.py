@@ -452,3 +452,126 @@ def test_a_report_with_a_summary_is_recorded_as_that_summary(tmp_path: Path):
     rig = Rig(tmp_path, [assistant(), result(result=message)])
 
     assert rig.run().summary == "Fixed the lint error and pushed."
+
+
+# ---- chat: the user's message continues the run's session ---------------------------------
+
+
+def finished_prior(rig: Rig, trigger: str = "fix_ci", state: str = "succeeded"):
+    store = StackStore(rig.db)
+    run_id = store.start_agent_run(
+        task_id="t1",
+        repo_id=1,
+        branch="devon/a",
+        trigger=trigger,
+        head_sha="abc",
+        model="m",
+        at=NOW,
+        session_id="first-session",
+    )
+    store.finish_agent_run(
+        run_id, state=state, ended_at=NOW, session_id="first-session", cost_usd=0.1
+    )
+    prior = store.agent_run(run_id)
+    store.close()
+    return prior
+
+
+def chat(rig: Rig, text: str, prior, d: Decision | None = None) -> str:
+    async def scenario():
+        run_id = await rig.runner.chat(text, d or decision(), prior)
+        await rig.runner.running[run_id]
+        return run_id
+
+    return asyncio.run(scenario())
+
+
+def test_a_chat_message_resumes_the_same_session_as_a_linked_run_with_the_text_as_prompt(
+    tmp_path: Path,
+):
+    rig = Rig(tmp_path, [assistant(), result()])
+    prior = finished_prior(rig)
+
+    run_id = chat(rig, "Why did you skip the lint rule?", prior)
+
+    (call,) = rig.calls
+    assert call["prompt"] == "Why did you skip the lint rule?"
+    assert call["options"].resume == "first-session"
+    assert call["options"].session_id is None
+    assert str(call["options"].cwd) == "/wt/api/a"
+    runs = {r.run_id: r for r in rig.runs_now()}
+    turn = runs[run_id]
+    assert (turn.resumed_from, turn.trigger, turn.state) == (
+        prior.run_id,
+        "fix_ci",
+        "succeeded",
+    )
+    assert turn.session_id == "sdk-session"  # what the SDK reported
+    assert runs[prior.run_id].state == "succeeded"  # the earlier run is left as it is
+
+
+def test_a_chat_turn_has_its_own_caps_and_the_jobs_tools_and_instructions(
+    tmp_path: Path,
+):
+    rig = Rig(tmp_path, [assistant(), result()])
+
+    chat(rig, "hi", finished_prior(rig))
+    chat(rig, "hi", finished_prior(rig, "validate"), decision("validate"))
+
+    fix_ci, validate = (c["options"] for c in rig.calls)
+    assert (fix_ci.max_budget_usd, fix_ci.max_turns) == (0.50, 40)
+    assert "Edit" in fix_ci.allowed_tools
+    assert "Edit" not in validate.allowed_tools  # a validate run stays read-only
+    assert "toolbelt git save" in fix_ci.system_prompt["append"]
+
+
+def test_a_chat_turn_holds_a_claim_while_it_works(
+    tmp_path: Path,
+):
+    rig = Rig(tmp_path, [assistant(), result()])
+
+    chat(rig, "hi", finished_prior(rig))
+
+    assert rig.claim_seen_during is not None
+    assert rig.claim_seen_during["claims"][0]["path"] == "/wt/api/a"
+    after = rig.read_claim()
+    assert after is not None and after["claims"] == []  # released at the end
+
+
+def test_a_chat_turn_that_runs_past_its_time_cap_is_timed_out(tmp_path: Path):
+    rig = Rig(tmp_path, [assistant()], hang=True)
+    rig.runner._limits = AgentLimits(chat_turn_timeout_seconds=1)
+
+    run_id = chat(rig, "hi", finished_prior(rig))
+
+    turn = next(r for r in rig.runs_now() if r.run_id == run_id)
+    assert turn.state == "timed_out"
+
+
+def test_a_work_item_chat_run_records_the_item_and_claims_it_by_ref(tmp_path: Path):
+    rig = Rig(tmp_path, [result()], hang=True)
+
+    async def scenario():
+        run_id = await rig.runner.start(
+            decision("work", brief="Do it.", pr_number=None, pr_url=None),
+            work_item_id="w-4",
+        )
+        claim = rig.read_claim()
+        await asyncio.sleep(0)
+        rig.runner.stop(run_id)
+        await rig.runner.running[run_id]
+        return run_id, claim
+
+    run_id, claim = asyncio.run(scenario())
+
+    assert claim is not None
+    assert [c["kind"] for c in claim["claims"] if c.get("ref") == "w-4"] == ["ref"]
+    (run,) = rig.runs_now()
+    assert run.run_id == run_id and run.work_item_id == "w-4"
+
+
+def test_a_work_run_is_told_the_task_and_that_tt_work_is_available():
+    d = decision("work", brief="Add the CLI.", pr_number=None, pr_url=None)
+
+    assert "tt work" in build_instructions(d, LIMITS)
+    assert "Add the CLI." in build_prompt(d)

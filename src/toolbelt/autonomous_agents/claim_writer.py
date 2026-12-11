@@ -24,7 +24,16 @@ class RunClaim:
     heartbeat while it works, and ended by rewriting it already expired (the
     contract's way of releasing a claim)."""
 
-    def __init__(self, claims_dir: Path, run_id: str, worktree: Path) -> None:
+    def __init__(
+        self,
+        claims_dir: Path,
+        run_id: str,
+        worktree: Path,
+        work_item_id: str | None = None,
+    ) -> None:
+        #: The work item the run is a chat for: a ref claim names it, so the
+        #: item reads as in progress (``work_items``).
+        self._work_item_id = work_item_id
         self._path = claims_dir / f"{holder_name(run_id)}.json"
         self._run_id = run_id
         self._worktree = worktree
@@ -64,7 +73,12 @@ class RunClaim:
                     "kind": "worktree",
                     "path": str(self._worktree),
                     "touched_at": iso(now),
-                }
+                },
+                *(
+                    [{"kind": "ref", "ref": self._work_item_id, "touched_at": iso(now)}]
+                    if self._work_item_id is not None
+                    else []
+                ),
             ],
         )
 

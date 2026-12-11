@@ -1,7 +1,7 @@
+import type { ConversationPage } from "../logic/runChat/types";
 import type { WorkCreateBody, WorkPatchBody } from "../logic/workOps";
 import type {
   Aggregate,
-  AgentConversation,
   EstimateBreakdown,
   DecisionAnswerInfo,
   DecisionInfo,
@@ -121,6 +121,11 @@ export async function addWorkComment(id: string, body: string, fetchImpl: typeof
   await postJson<unknown>(`${WORK_URL}/${encodeURIComponent(id)}/comments`, { body }, fetchImpl);
 }
 
+/** Start an agent chat for a task in a new worktree of repo `repoId`; the chat shows up in the task's `chats`. */
+export async function startWorkChat(id: string, repoId: number, text: string, fetchImpl: typeof fetch = fetch): Promise<void> {
+  await postJson<unknown>(`${WORK_URL}/${encodeURIComponent(id)}/chat`, { repo_id: repoId, text }, fetchImpl);
+}
+
 export const PROPOSALS_URL = "/api/proposals";
 
 /** What the proposer has proposed, and what it is doing. */
@@ -151,6 +156,28 @@ export function writeProposalGuidelines(body: string, fetchImpl: typeof fetch = 
 }
 
 export const AGENTS_URL = "/api/agents";
+
+/** Entries fetched per page of a run's chat. */
+export const CHAT_PAGE_SIZE = 200;
+
+/** A page of a run's conversation: the latest entries, or those before index `before`. */
+export async function fetchRunChat(
+  runId: string,
+  options: { before?: number; limit?: number } = {},
+  fetchImpl: typeof fetch = fetch,
+): Promise<ConversationPage> {
+  const query = new URLSearchParams({ limit: String(options.limit ?? CHAT_PAGE_SIZE) });
+  if (options.before !== undefined) query.set("before", String(options.before));
+  const url = `${AGENTS_URL}/runs/${encodeURIComponent(runId)}/conversation?${query}`;
+  const response = await fetchImpl(url, { headers: { Accept: "application/json" } });
+  if (!response.ok) throw new Error(`${AGENTS_URL}/runs/${runId}/conversation: HTTP ${response.status}`);
+  return (await response.json()) as ConversationPage;
+}
+
+/** Send a message to a run: the next turn of its session. Answers 202; a refusal throws its reason. */
+export async function sendRunMessage(runId: string, text: string, fetchImpl: typeof fetch = fetch): Promise<void> {
+  await postJson<unknown>(`${AGENTS_URL}/runs/${encodeURIComponent(runId)}/messages`, { text }, fetchImpl);
+}
 
 /** What the autonomous agents are doing, may do, and may not do and why. */
 export async function fetchAgents(fetchImpl: typeof fetch = fetch): Promise<Agents> {
@@ -186,14 +213,6 @@ export async function stopAgentRun(runId: string, fetchImpl: typeof fetch = fetc
     headers: { Accept: "application/json" },
   });
   if (!response.ok) throw new Error(`${AGENTS_URL}/runs/${runId}/stop: HTTP ${response.status}`);
-}
-
-/** What a run has said and done so far, read from its Claude session. */
-export async function fetchAgentConversation(runId: string, fetchImpl: typeof fetch = fetch): Promise<AgentConversation> {
-  const url = `${AGENTS_URL}/runs/${encodeURIComponent(runId)}/conversation`;
-  const response = await fetchImpl(url, { headers: { Accept: "application/json" } });
-  if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
-  return (await response.json()) as AgentConversation;
 }
 
 /** Start a run on a task by hand; the error says which rule still stops it. */

@@ -12,6 +12,7 @@ from toolbelt.task_claims.resolution import work_item_named
 from toolbelt.work_items.model import Dependency, WorkItemRecord
 from toolbelt.work_items.store import WorkStore
 from toolbelt.work_items.wire import (
+    WorkChat,
     WorkClaim,
     WorkComment,
     WorkDependencyRef,
@@ -31,7 +32,10 @@ class WorkBoard:
         db_path: Callable[[], Path],
         claims_dir: Callable[[], Path],
         now: Callable[[], datetime],
+        chats: Callable[[], dict[str, list[WorkChat]]] = dict,
     ) -> None:
+        #: The agent chats started from each item, by item id.
+        self._chats = chats
         self._db_path = db_path
         self._claims_dir = claims_dir
         self._now = now
@@ -56,7 +60,10 @@ class WorkBoard:
         return by_item
 
     def _wire(
-        self, record: WorkItemRecord, claims: dict[str, list[WorkClaim]]
+        self,
+        record: WorkItemRecord,
+        claims: dict[str, list[WorkClaim]],
+        chats: dict[str, list[WorkChat]],
     ) -> WorkItem:
         return WorkItem(
             id=record.id,
@@ -77,12 +84,14 @@ class WorkBoard:
             blocked=record.blocked,
             # A closed item's claims are ignored.
             claims=claims.get(record.id, []) if record.status == "open" else [],
+            chats=chats.get(record.id, []),
         )
 
     def wire_items(self, records: list[WorkItemRecord]) -> list[WorkItem]:
         """``records`` (items of this board's store) with their live claims."""
         claims = self._claims({record.id for record in records})
-        return [self._wire(record, claims) for record in records]
+        chats = self._chats()
+        return [self._wire(record, claims, chats) for record in records]
 
     def items(self) -> list[WorkItem]:
         store = WorkStore(self._db_path())
@@ -103,7 +112,7 @@ class WorkBoard:
             store.close()
         if found is None:
             return None
-        item = self._wire(found, self._claims({r.id for r in records}))
+        item = self._wire(found, self._claims({r.id for r in records}), self._chats())
         return WorkItemDetail(
             **item.model_dump(),
             comments=[

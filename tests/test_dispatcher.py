@@ -997,3 +997,151 @@ def test_a_person_can_start_a_run_on_a_task_nothing_holds_back_while_starts_are_
     start_now(r, "a")
 
     assert r.launched == ["a"]
+
+
+# ---- sending a message to a run's session ----------------------------------------------------
+
+
+def prior_run(branch: str = "a", trigger: str = "fix_ci", **changes) -> AgentRun:
+    base = {
+        "run_id": f"prior-{branch}",
+        "task_id": f"id-{branch}",
+        "repo_id": 1,
+        "branch": branch,
+        "trigger": trigger,
+        "head_sha": "abc",
+        "model": "m",
+        "state": "succeeded",
+        "started_at": NOW - timedelta(hours=1),
+        "ended_at": NOW - timedelta(minutes=50),
+        "session_id": "s1",
+        "turns": 3,
+        "cost_usd": 0.01,
+        "tokens": TokenCounts(),
+        "summary": None,
+        "error": None,
+    }
+    return AgentRun(**{**base, **changes})
+
+
+def chatting(r: Rig) -> list[tuple[str, object, AgentRun]]:
+    sent: list[tuple[str, object, AgentRun]] = []
+
+    async def chat(text, decision, prior) -> None:
+        sent.append((text, decision, prior))
+
+    r.dispatcher._chat = chat
+    return sent
+
+
+def chat_now(r: Rig, prior: AgentRun, text: str = "hello") -> None:
+    asyncio.run(r.dispatcher.chat_now(prior, text))
+
+
+def test_a_message_continues_the_session_past_everything_a_person_may_override():
+    # A draft, agents off, start runs off, an old branch, the per-task limits and
+    # a locked screen all hold a new run back; a message to a run is not one.
+    r = rig(a=PrSnapshot(status(pr=PrState.DRAFT), None))
+    r.enabled = False
+    r.launching = False
+    r.screen = ScreenState(True, True)
+    r.state = replace(r.state, last_commit_at=NOW - timedelta(days=30))
+    r.runs = [prior_run(run_id=f"r{i}", state="succeeded") for i in range(5)]
+    sent = chatting(r)
+
+    chat_now(r, prior_run())
+
+    ((text, decision, prior),) = sent
+    assert text == "hello"
+    assert (decision.trigger, decision.branch, str(decision.worktree)) == (
+        "fix_ci",
+        "a",
+        "/wt/a",
+    )
+    assert prior.run_id == "prior-a"
+
+
+def test_a_message_goes_to_a_merged_pr_whose_worktree_is_still_there():
+    r = rig(a=PrSnapshot(status(pr=PrState.MERGED), None))
+    sent = chatting(r)
+
+    chat_now(r, prior_run())
+
+    assert len(sent) == 1
+
+
+def test_a_message_continues_the_job_the_run_had_not_the_one_the_branch_has_now():
+    r = rig(a=PrSnapshot(status(), None))  # its next action is fix_ci
+    sent = chatting(r)
+
+    chat_now(r, prior_run(trigger="validate"))
+
+    assert sent[0][1].trigger == "validate"
+
+
+def test_a_message_is_refused_for_the_reasons_that_make_it_unsafe_or_impossible():
+    def refused(r: Rig, code: str) -> None:
+        sent = chatting(r)
+        try:
+            chat_now(r, prior_run())
+        except OverrideRefused as error:
+            assert error.reason.code == code
+        else:
+            raise AssertionError(f"expected {code}")
+        assert sent == []
+
+    held = rig(a=PrSnapshot(status(), None))
+    held.holders["a"] = (holder("agent", "idle"),)
+    refused(held, "claimed")
+
+    gone = rig(a=PrSnapshot(status(), None))
+    gone.state = replace(gone.state, exists=False)
+    refused(gone, "no_worktree")
+
+    busy = rig(a=PrSnapshot(status(), None))
+    busy.state = replace(busy.state, busy=True)
+    refused(busy, "worktree_busy")
+
+    signed_out = rig(a=PrSnapshot(status(), None))
+    signed_out.signed_in = False
+    refused(signed_out, "auth")
+
+    working = rig(a=PrSnapshot(status(), None))
+    working.runs = [prior_run(run_id="other", state="running", ended_at=None)]
+    refused(working, "working")
+
+    spent = rig(a=PrSnapshot(status(), None))
+    spent.runs = [prior_run(run_id="big", cost_usd=AgentLimits().global_usd_per_day)]
+    refused(spent, "global_usd_per_day")
+
+    untracked = rig(a=PrSnapshot(status(), None))
+    untracked.tasks = []
+    refused(untracked, "no_worktree")
+
+
+def test_a_message_does_not_need_the_pr_lookup_to_work():
+    r = rig(a=PrSnapshot(status(), None))
+    r.failing["a"] = RuntimeError("GitHub is down")
+    sent = chatting(r)
+
+    chat_now(r, prior_run())
+
+    assert sent[0][1].pr_number is None
+
+
+def test_a_message_requested_in_the_background_reports_a_refusal_naming_the_run():
+    r = rig(a=PrSnapshot(status(), None))
+    r.holders["a"] = (holder("agent", "idle"),)
+    chatting(r)
+    failures: list[tuple[str, str]] = []
+    r.dispatcher.on_message_failed = lambda run_id, reason: failures.append(
+        (run_id, reason)
+    )
+
+    async def scenario() -> None:
+        r.dispatcher.request_chat(prior_run(), "hello")
+        await r.dispatcher.idle()
+
+    asyncio.run(scenario())
+
+    assert failures == [("prior-a", "A person or an agent session holds this task.")]

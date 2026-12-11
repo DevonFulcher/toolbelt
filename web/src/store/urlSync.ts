@@ -13,8 +13,8 @@ export interface UrlTarget {
 }
 
 /**
- * Keeps the address bar in step with the view state. Changing the focus root
- * adds a history entry (so back and forward step through where you travelled
+ * Keeps the address bar in step with the view state. Changing the focus root, or opening or closing
+ * a run's chat (`run`), adds a history entry (so back and forward step through where you travelled
  * a stack); every other change replaces the current one. A stale or
  * hand-edited URL (e.g. the retired `view=timeline`, or a `root` that is not
  * a branch) is rewritten at once to the state it was understood as, without
@@ -35,7 +35,7 @@ export function syncUrl(store: AppStore, target: UrlTarget): () => void {
     if (state.view === previous.view) return;
     // Dropping a root that is not a branch (anymore) is a correction.
     const wasKnown = previous.view.root === "" || previous.view.root in state.branchesById;
-    write(state.view.root !== previous.view.root && wasKnown);
+    write((state.view.root !== previous.view.root && wasKnown) || state.view.run !== previous.view.run);
   });
   const onPopState = (): void => {
     const next = parseState(target.location.search);

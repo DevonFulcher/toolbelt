@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import type { AgentConversation, Agents } from "../api/generated";
+import type { Agents } from "../api/generated";
 import { agents } from "../testing/agentsFixtures";
 import { branch, noPr, NOW, snapshot } from "../testing/fixtures";
 import { renderWith } from "../testing/render";
@@ -10,7 +10,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function serve(initial: Agents | Error, extra: { conversation?: AgentConversation; refuseStart?: string } = {}) {
+function serve(initial: Agents | Error, extra: { refuseStart?: string } = {}) {
   let current = initial;
   const posts: unknown[] = [];
   const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
@@ -18,7 +18,6 @@ function serve(initial: Agents | Error, extra: { conversation?: AgentConversatio
       posts.push({ url: _url, ...JSON.parse(String(init.body)) });
       return { ok: false, status: 409, json: async () => ({ detail: extra.refuseStart }) };
     }
-    if (_url.endsWith("/conversation")) return { ok: true, status: 200, json: async () => extra.conversation };
     if (init?.method === "POST") {
       const body = init.body ? (JSON.parse(String(init.body)) as { enabled?: boolean; launching?: boolean }) : {};
       posts.push({ url: _url, ...body });
@@ -220,65 +219,12 @@ describe("the agents view", () => {
     expect(await screen.findByText("That did not work: A person or an agent session holds this task.")).toBeInTheDocument();
   });
 
-  test("a run's conversation opens in a dialog and shows what the agent said and ran", async () => {
-    const conversation: AgentConversation = {
-      run_id: "r1",
-      running: false,
-      messages: [
-        { kind: "prompt", at: "t", text: "Please fix CI.", tool: null, is_error: false },
-        { kind: "text", at: "t", text: "Looking at the failing check.", tool: null, is_error: false },
-        { kind: "tool_use", at: "t", text: "gh pr checks 1", tool: "Bash", is_error: false },
-        { kind: "tool_result", at: "t", text: "lint failed", tool: null, is_error: true },
-      ],
-    };
-    const { fetchMock } = serve(agents(), { conversation });
+  test("a run has a Chat link to its own page", async () => {
+    serve(agents());
     show();
 
     const table = await screen.findByRole("region", { name: "Recent runs" });
-    fireEvent.click(within(table).getByRole("button", { name: "Conversation" }));
-
-    const dialog = await screen.findByRole("dialog", { name: "Conversation: Resolve comments on devon/c" });
-    const log = await within(dialog).findByRole("list", { name: "Conversation" });
-    expect(within(log).getByText("Looking at the failing check.")).toBeInTheDocument();
-    expect(within(log).getByText("gh pr checks 1")).toBeInTheDocument();
-    expect(within(log).getByText("Bash")).toBeInTheDocument();
-    expect(within(log).getByText("lint failed")).toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledWith("/api/agents/runs/r1/conversation", expect.anything());
-
-    expect(within(table).queryByRole("list", { name: "Conversation" })).not.toBeInTheDocument();
-
-    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  });
-
-  test("the conversation dialog also closes with Escape and a click on the page behind it", async () => {
-    serve(agents(), { conversation: { run_id: "r1", running: false, messages: [] } });
-    show();
-    const open = async () => {
-      const table = await screen.findByRole("region", { name: "Recent runs" });
-      fireEvent.click(within(table).getByRole("button", { name: "Conversation" }));
-      return screen.findByRole("dialog");
-    };
-
-    const first = await open();
-    fireEvent.mouseDown(first); // a click inside the dialog keeps it open
-    expect(screen.getByRole("dialog")).toBeInTheDocument();
-    fireEvent.keyDown(document, { key: "Escape" });
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-
-    const second = await open();
-    fireEvent.mouseDown(second.parentElement as HTMLElement); // the dimmed page behind
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  });
-
-  test("a conversation with nothing yet says so", async () => {
-    serve(agents(), { conversation: { run_id: "r1", running: false, messages: [] } });
-    show();
-
-    const table = await screen.findByRole("region", { name: "Recent runs" });
-    fireEvent.click(within(table).getByRole("button", { name: "Conversation" }));
-
-    expect(await within(await screen.findByRole("dialog")).findByText("Nothing has been said yet.")).toBeInTheDocument();
+    expect(within(table).getByRole("link", { name: "Chat" })).toHaveAttribute("href", "?view=agents&run=r1");
   });
 
   test("with Start runs on, a task nothing holds back is taken by an agent without a button", async () => {
@@ -357,39 +303,6 @@ describe("the agents view", () => {
       });
 
       expect(fetchMock).toHaveBeenCalledTimes(1);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  test("a working run's conversation is asked for when opened, then grows with what is pushed", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    try {
-      const running = agents().runs[0];
-      const conversation = (texts: string[]) => ({
-        run_id: "r1",
-        running: true,
-        messages: texts.map((text) => ({ kind: "text" as const, at: "t", text, tool: null, is_error: false })),
-      });
-      const { fetchMock } = serve(agents({ runs: [{ ...running, state: "running", ended_at: null, summary: null }] }), {
-        conversation: conversation(["first"]),
-      });
-      const { store } = show();
-      const table = await screen.findByRole("region", { name: "Recent runs" });
-
-      fireEvent.click(within(table).getByRole("button", { name: "Conversation" }));
-      const dialog = await screen.findByRole("dialog");
-      expect(await within(dialog).findByText("first")).toBeInTheDocument();
-      const asked = () => fetchMock.mock.calls.filter(([url]) => String(url).endsWith("/conversation")).length;
-      const askedAfterOpening = asked();
-      act(() => store.getState().conversationChanged(conversation(["first", "second"])));
-      expect(within(dialog).getByText("second")).toBeInTheDocument();
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(60_000);
-      });
-
-      expect(asked()).toBe(askedAfterOpening);
-      expect(askedAfterOpening).toBe(1); // one dialog, one request
     } finally {
       vi.useRealTimers();
     }

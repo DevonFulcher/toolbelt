@@ -4,6 +4,7 @@ import { describe, expect, test } from "vitest";
 import type { LiveStatus, ServerEvent, Snapshot } from "../api/generated";
 import { createAppStore } from "../store/appStore";
 import { branch, noPr, pr, snapshot } from "../testing/fixtures";
+import { event, page, prompt, said } from "../testing/runChatFixtures";
 import { GRACE_MS, RECONNECT_DELAY_MS } from "./connection";
 import { startLiveUpdates, type EventSourceLike } from "./stream";
 
@@ -302,7 +303,7 @@ test("a claims event applies each listed branch's claim and status", async () =>
   expect(store.getState().claims["1:a"].holders[0].state).toBe("idle");
 });
 
-test("the pushed views reach the store: extras, agents, spend, webhooks and a conversation", async () => {
+test("the pushed views reach the store: extras, agents, spend, webhooks and a run chat", async () => {
   const { store, current } = setup();
   await settle();
   current().emit({ type: "hello", v: 0, age: null, build: null });
@@ -319,11 +320,10 @@ test("the pushed views reach the store: extras, agents, spend, webhooks and a co
     v: 4,
     webhooks: [{ repo_id: 1, state: "blocked", problem: "The webhook is taken." }],
   });
-  current().emit({
-    type: "conversation",
-    v: 5,
-    conversation: { run_id: "r1", running: true, messages: [] },
-  });
+  store.getState().runChatLoaded("r1", page([prompt(0, "go")], { running: true }));
+  current().emit(event([said(1, "hello")], { running: true, v: 5 }));
+  current().emit({ type: "run_message_failed", v: 6, run_id: "r1", reason: "The worktree is gone." });
+  await settle();
   await settle();
 
   const state = store.getState();
@@ -331,6 +331,7 @@ test("the pushed views reach the store: extras, agents, spend, webhooks and a co
   expect(state.agentsView?.enabled).toBe(false);
   expect(Object.keys(state.spendViews)).toEqual(["7"]);
   expect(state.webhooks[1]?.state).toBe("blocked");
-  expect(state.conversations["r1"].running).toBe(true);
+  expect(state.runChats["r1"].entries.map((e) => e.index)).toEqual([0, 1]);
+  expect(state.runChats["r1"].sendError?.reason).toBe("The worktree is gone.");
   expect(state.version).toBe(5);
 });

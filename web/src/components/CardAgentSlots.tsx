@@ -5,7 +5,7 @@ import { useCallback, useState } from "react";
 import { startAgentRun, stopAgentRun, validateTask } from "../api/client";
 import type { AgentRunInfo, BranchExtras, CardValidation } from "../api/generated";
 import { formatUsd } from "../logic/spendFormat";
-import { TRIGGER_LABEL, reasonText, runCost, when } from "./AgentsView";
+import { ChatLink, RUN_TEXT, RUN_TONE, TRIGGER_LABEL, reasonText, runCost, when } from "./AgentsView";
 import { RunsDialog } from "./RunsDialog";
 import { Age, Pill, PillButton } from "./presentation";
 
@@ -136,7 +136,12 @@ export function AgentSlots({
             )}{" "}
             <PillButton aria-haspopup="dialog" onClick={() => setRunsOpen(true)}>
               Runs
-            </PillButton>
+            </PillButton>{" "}
+            <span className={`pill tone-${RUN_TONE[run.state]}`} title="The state of the latest run of this branch's chat">
+              {run.state === "running" ? "working" : run.state === "succeeded" ? "idle" : RUN_TEXT[run.state]}
+            </span>{" "}
+            <ChatLink runId={run.run_id}>Open chat</ChatLink>
+            {run.work_item_id && <span className="muted">{` on task ${run.work_item_id}`}</span>}
             {runsOpen && agent && <RunsDialog branch={run.branch} runs={agent.recent_runs} onClose={closeRuns} />}
           </>
         ) : (

@@ -362,3 +362,29 @@ def test_a_branch_says_what_it_hangs_off_the_trunk_of_its_stack_and_a_parent_cha
     assert second.set_parent == api.SetParentInfo(
         parent="a", trunk="main", setting="main", notice=None
     )
+
+
+def test_a_chat_from_a_work_item_shows_on_every_branch_of_its_task():
+    r = rig(a=PrSnapshot(status(), None), b=PrSnapshot(status(), None))
+    r.tick()
+    store, repo_id, task_id = tracked_store()
+    # A branch the chat's agent made later, with the same task.
+    store.set_parent(repo_id, "a", "main", task="w-3", task_tracker="work")
+    store.set_parent(repo_id, "b", "a", task="w-3", task_tracker="work")
+    task_id = store.tracked_branch_facts()[0].task_id
+    run_id = store.start_agent_run(
+        task_id=task_id,
+        repo_id=repo_id,
+        branch="a",
+        trigger="work",
+        head_sha="abc",
+        model="claude-haiku-5-5",
+        at=NOW - timedelta(hours=1),
+        work_item_id="w-3",
+    )
+
+    branches = {b.id: b for b in build_card_extras(r.dispatcher, store, NOW).branches}
+
+    shown = [b.agent.latest_run for b in branches.values()]
+    assert [run.run_id for run in shown if run is not None] == [run_id, run_id]
+    assert {b.agent.latest_run.work_item_id for b in branches.values()} == {"w-3"}

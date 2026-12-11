@@ -99,6 +99,16 @@ server (`$TOOLBELT_ACTOR`, else the login name).
 - `POST /api/work/{id}/comments` (`WorkCommentCreate`: `body`).
 - `PUT /api/work/{id}/dependencies` (`WorkDependenciesSet`: `depends_on`):
   replaces the item's `blocks` dependencies; its other kinds are left alone.
+- `POST /api/work/{id}/chat` (`WorkChatStart`: `repo_id`, `text`): starts an
+  agent chat for an open item in a new worktree of that repo, off its default
+  branch (`202 {id}`; the worktree and first run happen after the answer).
+  `404` unknown item, `422` closed item or unknown repo; any later refusal or
+  failure is `work_failed`. The chat holds a `ref` claim on the item, so the
+  item shows as claimed by the agent, and it appears in the item's `chats`
+  (`WorkChat`: `run_id` of the session's latest run, `state`, `started_at`,
+  `repo`, `branch`, `messages`; newest first). `tt work --json` leaves `chats`
+  empty: only the server knows the runs. See "Chat from a work item" in
+  `docs/autonomous-agents.md`.
 
 Deleting an item removes its comments and its dependency edges in both
 directions; its children keep existing with no parent. A claim file that names

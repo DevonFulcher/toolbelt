@@ -211,7 +211,7 @@ def test_the_conversation_of_a_working_run_is_pushed_as_it_grows_and_once_more_w
     async def scenario():
         queue = hub.subscribe()
         runner.running[run_id] = None  # type: ignore[assignment]
-        watcher = asyncio.create_task(views.watch_conversations())
+        watcher = asyncio.create_task(views.conversations.watch())
         say("Looking at CI.")
         await asyncio.sleep(0.05)
         say("Found it.")
@@ -233,14 +233,17 @@ def test_the_conversation_of_a_working_run_is_pushed_as_it_grows_and_once_more_w
 
     events = asyncio.run(scenario())
 
-    conversations = [
-        api.AgentConversation.model_validate(e["conversation"])
-        for name, e in events
-        if name == "conversation"
+    events_for_the_run = [e for name, e in events if name == "run_conversation"]
+    assert [
+        (e["from_index"], len(e["entries"]), e["running"]) for e in events_for_the_run
+    ] == [
+        (0, 1, True),
+        (1, 1, True),
+        (2, 0, False),
     ]
-    assert [len(c.messages) for c in conversations] == [1, 2, 2]
-    assert [c.running for c in conversations] == [True, True, False]
-    assert conversations[-1].messages[-1].text == "Found it."
+    assert events_for_the_run[1]["entries"][0]["text"] == "Found it."
+    assert events_for_the_run[-1]["run_ids"] == [run_id]
+    assert events_for_the_run[-1]["run"]["state"] == "succeeded"
 
 
 def api_tokens():

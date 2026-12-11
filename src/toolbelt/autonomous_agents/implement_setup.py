@@ -44,10 +44,6 @@ def branch_name_for(proposal: Proposal) -> str:
     return words[:40].strip("-") or "proposal"
 
 
-def agent_link_for(proposal: Proposal) -> str:
-    return f"claude://toolbelt/proposals/{proposal.id}"
-
-
 def brief_of(proposal: Proposal) -> str:
     """The approved proposal as the text a worker is given."""
     c = proposal.content
@@ -94,21 +90,13 @@ def checkout_problem(path: Path) -> str | None:
     return None
 
 
-def append_branch(path: Path, proposal: Proposal, task_key: str) -> tuple[Path, str]:
-    """Makes the proposal's stacked branch and worktree with ``toolbelt git
-    append``; returns the worktree and the branch name."""
+def append_named_branch(path: Path, name: str, task_key: str) -> tuple[Path, str]:
+    """Makes a stacked branch called ``name`` (``toolbelt git append`` adds the
+    prefix) for ``task_key`` and its worktree, from the repo's checkout at
+    ``path``; returns the worktree and the branch name."""
     toolbelt = Path(sys.executable).with_name("toolbelt")
     done = logged_process.run(
-        [
-            str(toolbelt),
-            "git",
-            "append",
-            branch_name_for(proposal),
-            "--task",
-            task_key,
-            "--agent-link",
-            agent_link_for(proposal),
-        ],
+        [str(toolbelt), "git", "append", name, "--task", task_key],
         cwd=path,
         capture_output=True,
         text=True,
@@ -122,6 +110,11 @@ def append_branch(path: Path, proposal: Proposal, task_key: str) -> tuple[Path, 
         raise SetupFailed("toolbelt git append did not say where the worktree is")
     worktree = Path(found.group(1).strip())
     return worktree, _git(worktree, "rev-parse", "--abbrev-ref", "HEAD")
+
+
+def append_branch(path: Path, proposal: Proposal, task_key: str) -> tuple[Path, str]:
+    """Makes the proposal's stacked branch and worktree."""
+    return append_named_branch(path, branch_name_for(proposal), task_key)
 
 
 def head_sha(worktree: Path) -> str:

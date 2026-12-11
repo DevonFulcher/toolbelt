@@ -15,7 +15,13 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Literal
 
-from toolbelt.autonomous_agents.limits import IMPLEMENT, TRIGGERS, VALIDATE, AgentLimits
+from toolbelt.autonomous_agents.limits import (
+    IMPLEMENT,
+    TRIGGERS,
+    VALIDATE,
+    WORK,
+    AgentLimits,
+)
 from toolbelt.autonomous_agents.screen import ScreenState
 from toolbelt.git.stack.status import BranchStatus
 from toolbelt.git.stack.store import AgentRun
@@ -318,9 +324,10 @@ def _reasons(task: TaskFacts, world: World) -> Iterator[Reason]:
             )
 
 
-#: What a person starting a validate run by hand is not held back by: the
-#: screen (a run is allowed while you are away) and the agents' own switch.
-_VALIDATE_IGNORES = frozenset({"disabled", "screen_asleep", "screen_locked"})
+#: What a person starting a run by hand that is not one of the agents' own
+#: jobs (a validate run, a message, a chat) is not held back by: the screen (a
+#: run is allowed while you are away) and the agents' own switch.
+MANUAL_IGNORES = frozenset({"disabled", "screen_asleep", "screen_locked"})
 
 
 def validate_blocker(task: TaskFacts, world: World) -> Reason | None:
@@ -356,7 +363,7 @@ def validate_blocker(task: TaskFacts, world: World) -> Reason | None:
     if limited is not None:
         return limited
     return next(
-        (b for b in global_blockers(world) if b.code not in _VALIDATE_IGNORES), None
+        (b for b in global_blockers(world) if b.code not in MANUAL_IGNORES), None
     )
 
 
@@ -369,7 +376,7 @@ def resume_blocker(task: TaskFacts, world: World) -> Reason | None:
     if not world.enabled:
         return Reason("disabled", "Autonomous agents are switched off.")
     # Validate and implement runs are resumed on a branch that has no PR.
-    if task.action_kind not in (VALIDATE, IMPLEMENT) and not task.pr_open:
+    if task.action_kind not in (VALIDATE, IMPLEMENT, WORK) and not task.pr_open:
         return Reason("pr_not_open", "The PR is not open.")
     if any(r.task_id == task.task_id and r.state == "running" for r in world.runs):
         return Reason("working", "An agent is working on this now.")
@@ -382,6 +389,29 @@ def resume_blocker(task: TaskFacts, world: World) -> Reason | None:
             "worktree_busy", "The worktree is in the middle of a merge or rebase."
         )
     return next((b for b in global_blockers(world) if b.code != "disabled"), None)
+
+
+def chat_blocker(task: TaskFacts, world: World) -> Reason | None:
+    """Why the user may not continue a run's session with a message now
+    (``None``: they may). Sending a message is a manual action like starting a
+    run anyway: the agents' switches, a closed or merged PR, a draft, how old
+    the branch is, the per-task limits and the screen do not count. What stays
+    is what makes it unsafe or impossible: another run or holder on the task, a
+    missing or mid-merge worktree, signed out, and the dollar limits of all
+    agents."""
+    if any(r.task_id == task.task_id and r.state == "running" for r in world.runs):
+        return Reason("working", "An agent is working on this now: stop it first.")
+    if task.claimed_by_other:
+        return Reason("claimed", "A person or an agent session holds this task.")
+    if not task.has_worktree:
+        return Reason("no_worktree", "The branch has no worktree to work in.")
+    if task.worktree_busy:
+        return Reason(
+            "worktree_busy", "The worktree is in the middle of a merge or rebase."
+        )
+    return next(
+        (b for b in global_blockers(world) if b.code not in MANUAL_IGNORES), None
+    )
 
 
 def decide(task: TaskFacts, world: World, *, override: bool = False) -> Reason | None:

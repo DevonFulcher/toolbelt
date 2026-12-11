@@ -3,13 +3,12 @@
 // their recent runs. The server pushes it whenever it changes; the page asks for
 // it once only when it has not been pushed yet, and again after its own actions.
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { fetchAgentConversation, fetchAgents, setAgentsEnabled, setAgentsLaunching, startAgentRun, stopAgentRun } from "../api/client";
-import type { Tone, AgentDecision, AgentMessage, AgentReason, AgentRunInfo, AgentTrigger, Agents } from "../api/generated";
+import { fetchAgents, setAgentsEnabled, setAgentsLaunching, startAgentRun, stopAgentRun } from "../api/client";
+import type { Tone, AgentDecision, AgentReason, AgentRunInfo, AgentTrigger, Agents } from "../api/generated";
 import { formatAbsolute } from "../logic/format";
 import { formatUsd } from "../logic/spendFormat";
 import type { Counts } from "../store/selectors";
 import { useApp, useAppStore } from "../store/StoreContext";
-import { Dialog } from "./Dialog";
 import { FilterBar } from "./FilterBar";
 import "./agents.css";
 
@@ -23,6 +22,7 @@ export const TRIGGER_LABEL: Record<AgentTrigger, string> = {
   propose: "Propose",
   implement: "Implement",
   curate: "Curate guidelines",
+  work: "Chat on a task",
 };
 
 export const RUN_TONE: Record<AgentRunInfo["state"], Tone> = {
@@ -111,70 +111,21 @@ function Group({ id, title, children }: { id: string; title: string; children: R
   );
 }
 
-const MESSAGE_LABEL: Record<AgentMessage["kind"], string> = {
-  prompt: "Task",
-  text: "Agent",
-  tool_use: "Ran",
-  tool_result: "Result",
-};
-
-function Message({ message }: { message: AgentMessage }) {
-  const label = message.kind === "tool_use" && message.tool ? message.tool : MESSAGE_LABEL[message.kind];
-  const tone = message.is_error ? " agent-message-error" : "";
-  return (
-    <li className={`agent-message agent-message-${message.kind}${tone}`}>
-      <span className="agent-message-label">{message.is_error ? "Error" : label}</span>
-      {message.kind === "text" || message.kind === "prompt" ? (
-        <p className="agent-message-text">{message.text}</p>
-      ) : (
-        <pre className="agent-message-text">{message.text}</pre>
-      )}
-    </li>
-  );
-}
-
-/** A run's conversation: what it was asked, what it said, each tool it ran and
- * the output. Asked again every few seconds while the run is working. */
-export function Conversation({ runId, fetchImpl = fetch }: { runId: string; fetchImpl?: typeof fetch }) {
+/** Opens a run's chat page: a link to it (`?view=agents&run=<id>`), followed in place. */
+export function ChatLink({ runId, children = "Chat" }: { runId: string; children?: ReactNode }) {
   const store = useAppStore();
-  const pushed = useApp((s) => s.conversations[runId]);
-  const [error, setError] = useState<string | null>(null);
-  const missing = pushed === undefined;
-  // What the server has pushed (a working run's, as it grows) is shown; asked
-  // for once when there is none (a run that has ended, or the page opened).
-  useEffect(() => {
-    if (!missing) return;
-    fetchAgentConversation(runId, fetchImpl)
-      .then((data) => store.getState().conversationChanged(data))
-      .catch((failure: unknown) => setError(failure instanceof Error ? failure.message : String(failure)));
-  }, [runId, fetchImpl, missing, store]);
-  if (pushed === undefined) {
-    return error === null ? (
-      <p className="agents-empty">Loading the conversation…</p>
-    ) : (
-      <p className="agents-empty error">{`Could not load the conversation: ${error}`}</p>
-    );
-  }
-  if (pushed.messages.length === 0) return <p className="agents-empty">Nothing has been said yet.</p>;
   return (
-    <ol className="agent-conversation" aria-label="Conversation">
-      {pushed.messages.map((message, index) => (
-        <Message key={index} message={message} />
-      ))}
-    </ol>
-  );
-}
-
-/** The title of a run's conversation dialog. */
-export function conversationTitle(run: AgentRunInfo | undefined): string {
-  return run ? `Conversation: ${TRIGGER_LABEL[run.trigger]} on ${run.branch}` : "Conversation";
-}
-
-function ConversationButton({ runId, onOpen }: { runId: string; onOpen: (runId: string) => void }) {
-  return (
-    <button type="button" className="agents-toggle" aria-haspopup="dialog" onClick={() => onOpen(runId)}>
-      Conversation
-    </button>
+    <a
+      className="agents-toggle chat-open"
+      href={`?view=agents&run=${encodeURIComponent(runId)}`}
+      onClick={(event) => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+        event.preventDefault();
+        store.getState().openRun(runId);
+      }}
+    >
+      {children}
+    </a>
   );
 }
 
@@ -184,14 +135,12 @@ function AgentCard({
   onStop,
   onStart,
   launching,
-  onOpenConversation,
 }: {
   decision: AgentDecision;
   runs: AgentRunInfo[];
   onStop: (runId: string) => void;
   onStart: (id: string) => void;
   launching: boolean;
-  onOpenConversation: (runId: string) => void;
 }) {
   return (
     <div className="card agent-card" data-branch={decision.branch}>
@@ -260,7 +209,7 @@ function AgentCard({
                     Stop
                   </button>
                 )}
-                <ConversationButton runId={run.run_id} onOpen={onOpenConversation} />
+                <ChatLink runId={run.run_id} />
               </li>
             ))}
           </ul>
@@ -295,8 +244,6 @@ function AgentsBody({ data, reload }: { data: Agents; reload: () => void }) {
   const toggleLaunching = (): void => act(() => setAgentsLaunching(!data.launching));
   const stop = (runId: string): void => act(() => stopAgentRun(runId));
   const start = (id: string): void => act(() => startAgentRun(id));
-  const [openRun, setOpenRun] = useState<string | null>(null);
-  const closeConversation = useCallback(() => setOpenRun(null), []);
   const { limits, spend } = data;
   const working = data.decisions.filter((d) => d.reason?.code === "working");
   const ready = data.decisions.filter((d) => d.reason === null);
@@ -387,7 +334,7 @@ function AgentsBody({ data, reload }: { data: Agents; reload: () => void }) {
                     onStop={stop}
                     onStart={start}
                     launching={data.launching}
-                    onOpenConversation={setOpenRun}
+                   
                   />
                 ))}
               </div>
@@ -400,7 +347,7 @@ function AgentsBody({ data, reload }: { data: Agents; reload: () => void }) {
             ) : (
               <div className="agents-cards">
                 {ready.map((decision) => (
-                  <AgentCard key={decision.id} decision={decision} runs={runsFor(decision.id)} onStop={stop} onStart={start} launching={data.launching} onOpenConversation={setOpenRun} />
+                  <AgentCard key={decision.id} decision={decision} runs={runsFor(decision.id)} onStop={stop} onStart={start} launching={data.launching} />
                 ))}
               </div>
             )}
@@ -412,7 +359,7 @@ function AgentsBody({ data, reload }: { data: Agents; reload: () => void }) {
             ) : (
               <div className="agents-cards">
                 {held.map((decision) => (
-                  <AgentCard key={decision.id} decision={decision} runs={runsFor(decision.id)} onStop={stop} onStart={start} launching={data.launching} onOpenConversation={setOpenRun} />
+                  <AgentCard key={decision.id} decision={decision} runs={runsFor(decision.id)} onStop={stop} onStart={start} launching={data.launching} />
                 ))}
               </div>
             )}
@@ -454,7 +401,7 @@ function AgentsBody({ data, reload }: { data: Agents; reload: () => void }) {
                         Stop
                       </button>
                     )}
-                    <ConversationButton runId={run.run_id} onOpen={setOpenRun} />
+                    <ChatLink runId={run.run_id} />
                   </td>
                 </tr>
               ))}
@@ -462,11 +409,6 @@ function AgentsBody({ data, reload }: { data: Agents; reload: () => void }) {
           </table>
         )}
       </section>
-      {openRun !== null && (
-        <Dialog title={conversationTitle(data.runs.find((run) => run.run_id === openRun))} onClose={closeConversation}>
-          <Conversation runId={openRun} />
-        </Dialog>
-      )}
     </section>
   );
 }

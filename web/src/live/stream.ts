@@ -10,8 +10,9 @@
 //              re-derived status: "With an agent" decides the next action)
 //   structure  the stack DB changed: re-fetch the snapshot
 //   refreshed  a polling pass finished (which branches it looked up, and when)
-//   extras / agents / spend / conversation  what the cards, the Agents and
-//              Spend views and a working run's conversation show changed
+//   extras / agents / spend  what the cards, the Agents and Spend views show changed
+//   run_conversation / run_message_failed  a run chat's new entries, and a
+//              message sent to a run that could not be delivered
 //   untracked  the open PRs toolbelt does not track changed
 //
 // The stream is only open while the page is being looked at (see
@@ -50,7 +51,8 @@ const EVENT_TYPES = [
   "work",
   "work_failed",
   "spend",
-  "conversation",
+  "run_conversation",
+  "run_message_failed",
 ] as const;
 const CLOSED = 2; // EventSource.CLOSED
 
@@ -132,8 +134,11 @@ export function startLiveUpdates(deps: LiveDeps): LiveUpdates {
       case "spend":
         state.spendChanged(event.spend, event.v);
         return undefined;
-      case "conversation":
-        state.conversationChanged(event.conversation, event.v);
+      case "run_conversation":
+        state.runChatEvent(event, event.v);
+        return undefined;
+      case "run_message_failed":
+        state.runSendFailed(event.run_id, null, event.reason);
         return undefined;
       case "structure":
         return loadSnapshot();

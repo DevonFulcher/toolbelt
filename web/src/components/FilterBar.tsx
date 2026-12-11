@@ -132,7 +132,7 @@ export function FilterBar({ counts, aggregate }: { counts: Counts; aggregate?: R
               data-view={name}
               aria-pressed={view.view === name}
               title={VIEW_LABELS[name].title}
-              onClick={() => set({ view: name })}
+              onClick={() => set({ view: name, run: "" })}
             >
               {VIEW_LABELS[name].label}
               {name === "proposals" && pendingProposals > 0 ? ` (${pendingProposals})` : ""}

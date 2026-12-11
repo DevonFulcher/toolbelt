@@ -103,31 +103,6 @@
       "title": "Age",
       "type": "object"
     },
-    "AgentConversation": {
-      "additionalProperties": false,
-      "description": "What a run has said and done so far.",
-      "properties": {
-        "messages": {
-          "items": {
-            "$ref": "#/$defs/AgentMessage"
-          },
-          "type": "array"
-        },
-        "run_id": {
-          "type": "string"
-        },
-        "running": {
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "run_id",
-        "running",
-        "messages"
-      ],
-      "title": "AgentConversation",
-      "type": "object"
-    },
     "AgentDecision": {
       "additionalProperties": false,
       "description": "What the dispatcher concluded about one task whose next action is\nsomething an agent does. A reason of ``working`` means an agent is on it.",
@@ -235,49 +210,6 @@
         "active_working_days"
       ],
       "title": "AgentLimitsInfo",
-      "type": "object"
-    },
-    "AgentMessage": {
-      "additionalProperties": false,
-      "description": "One step of a run's conversation.",
-      "properties": {
-        "at": {
-          "type": "string"
-        },
-        "is_error": {
-          "type": "boolean"
-        },
-        "kind": {
-          "enum": [
-            "prompt",
-            "text",
-            "tool_use",
-            "tool_result"
-          ],
-          "type": "string"
-        },
-        "text": {
-          "type": "string"
-        },
-        "tool": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "required": [
-        "kind",
-        "at",
-        "text",
-        "tool",
-        "is_error"
-      ],
-      "title": "AgentMessage",
       "type": "object"
     },
     "AgentReason": {
@@ -417,6 +349,16 @@
         },
         "turns": {
           "type": "integer"
+        },
+        "work_item_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -434,6 +376,7 @@
         "summary",
         "error",
         "activity",
+        "work_item_id",
         "result"
       ],
       "title": "AgentRunInfo",
@@ -509,7 +452,8 @@
         "validate",
         "propose",
         "implement",
-        "curate"
+        "curate",
+        "work"
       ],
       "type": "string"
     },
@@ -1075,6 +1019,50 @@
         "tokens"
       ],
       "title": "AutonomousWindow",
+      "type": "object"
+    },
+    "BashDetail": {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "type": "string"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "run_in_background": {
+          "type": "boolean"
+        },
+        "timeout": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tool": {
+          "const": "Bash",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tool",
+        "command",
+        "description",
+        "timeout",
+        "run_in_background"
+      ],
+      "title": "BashDetail",
       "type": "object"
     },
     "Blocker": {
@@ -1903,28 +1891,104 @@
       "title": "ConflictInfo",
       "type": "object"
     },
-    "ConversationEvent": {
+    "Conversation": {
       "additionalProperties": false,
-      "description": "A run that is working said or did something: its conversation so far.",
+      "description": "A run's chat: every run of its session, in order, and a window of the\nsession transcript's entries.",
       "properties": {
-        "conversation": {
-          "$ref": "#/$defs/AgentConversation"
+        "can_message": {
+          "type": "boolean"
         },
-        "type": {
-          "const": "conversation",
-          "type": "string"
+        "cannot_message": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
-        "v": {
+        "entries": {
+          "items": {
+            "$ref": "#/$defs/ConversationEntry"
+          },
+          "type": "array"
+        },
+        "has_earlier": {
+          "type": "boolean"
+        },
+        "run": {
+          "$ref": "#/$defs/RunHeader"
+        },
+        "running": {
+          "type": "boolean"
+        },
+        "runs": {
+          "items": {
+            "$ref": "#/$defs/RunHeader"
+          },
+          "type": "array"
+        },
+        "session_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "total": {
           "type": "integer"
         }
       },
       "required": [
-        "type",
-        "v",
-        "conversation"
+        "run",
+        "runs",
+        "session_id",
+        "running",
+        "can_message",
+        "cannot_message",
+        "total",
+        "has_earlier",
+        "entries"
       ],
-      "title": "ConversationEvent",
+      "title": "Conversation",
       "type": "object"
+    },
+    "ConversationEntry": {
+      "discriminator": {
+        "mapping": {
+          "other": "#/$defs/OtherEntry",
+          "prompt": "#/$defs/PromptEntry",
+          "system": "#/$defs/SystemEntry",
+          "text": "#/$defs/TextEntry",
+          "thinking": "#/$defs/ThinkingEntry",
+          "tool": "#/$defs/ToolEntry"
+        },
+        "propertyName": "kind"
+      },
+      "oneOf": [
+        {
+          "$ref": "#/$defs/PromptEntry"
+        },
+        {
+          "$ref": "#/$defs/TextEntry"
+        },
+        {
+          "$ref": "#/$defs/ThinkingEntry"
+        },
+        {
+          "$ref": "#/$defs/ToolEntry"
+        },
+        {
+          "$ref": "#/$defs/SystemEntry"
+        },
+        {
+          "$ref": "#/$defs/OtherEntry"
+        }
+      ]
     },
     "DecisionAnswerInfo": {
       "additionalProperties": false,
@@ -2347,6 +2411,37 @@
         "end"
       ],
       "title": "DifftasticSpan",
+      "type": "object"
+    },
+    "EditDetail": {
+      "additionalProperties": false,
+      "description": "The two strings of an edit, to show as a diff.",
+      "properties": {
+        "file_path": {
+          "type": "string"
+        },
+        "new_string": {
+          "type": "string"
+        },
+        "old_string": {
+          "type": "string"
+        },
+        "replace_all": {
+          "type": "boolean"
+        },
+        "tool": {
+          "const": "Edit",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tool",
+        "file_path",
+        "old_string",
+        "new_string",
+        "replace_all"
+      ],
+      "title": "EditDetail",
       "type": "object"
     },
     "EstimateAblation": {
@@ -3017,6 +3112,75 @@
         "options"
       ],
       "title": "FilterSpec",
+      "type": "object"
+    },
+    "GlobDetail": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "pattern": {
+          "type": "string"
+        },
+        "tool": {
+          "const": "Glob",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tool",
+        "pattern",
+        "path"
+      ],
+      "title": "GlobDetail",
+      "type": "object"
+    },
+    "GrepDetail": {
+      "additionalProperties": false,
+      "properties": {
+        "glob": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "pattern": {
+          "type": "string"
+        },
+        "tool": {
+          "const": "Grep",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tool",
+        "pattern",
+        "path",
+        "glob"
+      ],
+      "title": "GrepDetail",
       "type": "object"
     },
     "HelloEvent": {
@@ -4366,6 +4530,64 @@
       "title": "NotRepresented",
       "type": "object"
     },
+    "OtherEntry": {
+      "additionalProperties": false,
+      "description": "A row this server does not know: kept whole in ``raw``.",
+      "properties": {
+        "at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "index": {
+          "type": "integer"
+        },
+        "kind": {
+          "const": "other",
+          "type": "string"
+        },
+        "raw": {},
+        "row_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sidechain": {
+          "type": "boolean"
+        },
+        "uuid": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "index",
+        "at",
+        "uuid",
+        "sidechain",
+        "raw",
+        "kind",
+        "row_type"
+      ],
+      "title": "OtherEntry",
+      "type": "object"
+    },
     "ParentWait": {
       "additionalProperties": false,
       "description": "The wait for the parent a stacked task is blocked on: the parent's own\nfinish, and the combined finish (the later of the two, plus what usually\nfollows a parent landing).",
@@ -4721,6 +4943,75 @@
       "title": "PrState",
       "type": "string"
     },
+    "PromptEntry": {
+      "additionalProperties": false,
+      "description": "A user turn: the task the run was started with, an answer to its\nquestion, or a message sent from the chat.",
+      "properties": {
+        "at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "images": {
+          "type": "integer"
+        },
+        "index": {
+          "type": "integer"
+        },
+        "kind": {
+          "const": "prompt",
+          "type": "string"
+        },
+        "origin": {
+          "enum": [
+            "task",
+            "answer",
+            "user",
+            "subagent"
+          ],
+          "type": "string"
+        },
+        "raw": {},
+        "sidechain": {
+          "type": "boolean"
+        },
+        "text": {
+          "type": "string"
+        },
+        "text_length": {
+          "type": "integer"
+        },
+        "uuid": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "index",
+        "at",
+        "uuid",
+        "sidechain",
+        "raw",
+        "kind",
+        "text",
+        "text_length",
+        "origin",
+        "images"
+      ],
+      "title": "PromptEntry",
+      "type": "object"
+    },
     "ProposalContentInfo": {
       "additionalProperties": false,
       "description": "What the proposer wrote: enough to decide on without opening the source.",
@@ -5036,6 +5327,46 @@
         "proposals"
       ],
       "title": "ProposalsEvent",
+      "type": "object"
+    },
+    "ReadDetail": {
+      "additionalProperties": false,
+      "properties": {
+        "file_path": {
+          "type": "string"
+        },
+        "limit": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "offset": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tool": {
+          "const": "Read",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tool",
+        "file_path",
+        "offset",
+        "limit"
+      ],
+      "title": "ReadDetail",
       "type": "object"
     },
     "RefreshedEvent": {
@@ -5426,16 +5757,346 @@
       "title": "ReviewSubmission",
       "type": "object"
     },
+    "RunConversationEvent": {
+      "additionalProperties": false,
+      "description": "A run that is working said or did something, or ended: the entries of\nits conversation from ``from_index`` on replace the page's own (a ``tool``\nentry that was pending comes again at the same index with its result).",
+      "properties": {
+        "entries": {
+          "items": {
+            "$ref": "#/$defs/ConversationEntry"
+          },
+          "type": "array"
+        },
+        "from_index": {
+          "type": "integer"
+        },
+        "run": {
+          "$ref": "#/$defs/RunHeader"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "run_ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "running": {
+          "type": "boolean"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "total": {
+          "type": "integer"
+        },
+        "type": {
+          "const": "run_conversation",
+          "type": "string"
+        },
+        "v": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "type",
+        "v",
+        "run_id",
+        "run_ids",
+        "session_id",
+        "from_index",
+        "entries",
+        "total",
+        "running",
+        "run"
+      ],
+      "title": "RunConversationEvent",
+      "type": "object"
+    },
+    "RunHeader": {
+      "additionalProperties": false,
+      "description": "One run, as the chat's header shows it. A chat is a session: its first\nrun did the job, each later one is a turn the user (or an answer to its\nquestion) continued it with.",
+      "properties": {
+        "activity": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "branch": {
+          "type": "string"
+        },
+        "claim": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cost_usd": {
+          "type": "number"
+        },
+        "duration_seconds": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ended_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "error": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "job": {
+          "$ref": "#/$defs/AgentTrigger"
+        },
+        "model": {
+          "type": "string"
+        },
+        "pr_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "repo": {
+          "type": "string"
+        },
+        "resumed_from": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "session_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "started_at": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/AgentRunState"
+        },
+        "stop_reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "summary": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tokens": {
+          "$ref": "#/$defs/RunUsage"
+        },
+        "turns": {
+          "type": "integer"
+        },
+        "work_item_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "worktree": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "run_id",
+        "id",
+        "repo",
+        "branch",
+        "job",
+        "resumed_from",
+        "work_item_id",
+        "model",
+        "state",
+        "started_at",
+        "ended_at",
+        "duration_seconds",
+        "cost_usd",
+        "turns",
+        "tokens",
+        "session_id",
+        "worktree",
+        "pr_url",
+        "claim",
+        "stop_reason",
+        "summary",
+        "error",
+        "activity"
+      ],
+      "title": "RunHeader",
+      "type": "object"
+    },
+    "RunMessage": {
+      "additionalProperties": false,
+      "description": "The body of ``POST /api/agents/runs/{run_id}/messages``.",
+      "properties": {
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "title": "RunMessage",
+      "type": "object"
+    },
+    "RunMessageAccepted": {
+      "additionalProperties": false,
+      "description": "The message is being sent in the background: its prompt arrives as a\n``run_conversation`` entry, a failure as ``run_message_failed``.",
+      "properties": {
+        "run_id": {
+          "type": "string"
+        },
+        "sending": {
+          "const": true,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "run_id",
+        "sending"
+      ],
+      "title": "RunMessageAccepted",
+      "type": "object"
+    },
+    "RunMessageFailedEvent": {
+      "additionalProperties": false,
+      "description": "A message sent to a run could not be delivered: why.",
+      "properties": {
+        "reason": {
+          "type": "string"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "type": {
+          "const": "run_message_failed",
+          "type": "string"
+        },
+        "v": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "type",
+        "v",
+        "run_id",
+        "reason"
+      ],
+      "title": "RunMessageFailedEvent",
+      "type": "object"
+    },
+    "RunUsage": {
+      "additionalProperties": false,
+      "description": "Tokens of one model response, or the total of a run.",
+      "properties": {
+        "cache_creation": {
+          "type": "integer"
+        },
+        "cache_read": {
+          "type": "integer"
+        },
+        "input": {
+          "type": "integer"
+        },
+        "output": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "input",
+        "output",
+        "cache_read",
+        "cache_creation"
+      ],
+      "title": "RunUsage",
+      "type": "object"
+    },
     "ServerEvent": {
       "discriminator": {
         "mapping": {
           "agents": "#/$defs/AgentsEvent",
           "claims": "#/$defs/ClaimsEvent",
-          "conversation": "#/$defs/ConversationEvent",
           "extras": "#/$defs/ExtrasEvent",
           "hello": "#/$defs/HelloEvent",
           "proposals": "#/$defs/ProposalsEvent",
           "refreshed": "#/$defs/RefreshedEvent",
+          "run_conversation": "#/$defs/RunConversationEvent",
+          "run_message_failed": "#/$defs/RunMessageFailedEvent",
           "spend": "#/$defs/SpendEvent",
           "status": "#/$defs/StatusEvent",
           "structure": "#/$defs/StructureEvent",
@@ -5491,7 +6152,10 @@
           "$ref": "#/$defs/WorkFailedEvent"
         },
         {
-          "$ref": "#/$defs/ConversationEvent"
+          "$ref": "#/$defs/RunConversationEvent"
+        },
+        {
+          "$ref": "#/$defs/RunMessageFailedEvent"
         }
       ]
     },
@@ -6811,6 +7475,59 @@
       "title": "StructureEvent",
       "type": "object"
     },
+    "SystemEntry": {
+      "additionalProperties": false,
+      "description": "What the harness added around the conversation: the session's setup\n(environment, model, instructions, budget), a compaction, a queued message,\nthe session title, its running cost. ``subtype`` says which.",
+      "properties": {
+        "at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "data": {},
+        "index": {
+          "type": "integer"
+        },
+        "kind": {
+          "const": "system",
+          "type": "string"
+        },
+        "raw": {},
+        "sidechain": {
+          "type": "boolean"
+        },
+        "subtype": {
+          "type": "string"
+        },
+        "uuid": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "index",
+        "at",
+        "uuid",
+        "sidechain",
+        "raw",
+        "kind",
+        "subtype",
+        "data"
+      ],
+      "title": "SystemEntry",
+      "type": "object"
+    },
     "TaskDetails": {
       "additionalProperties": false,
       "properties": {
@@ -6912,6 +7629,206 @@
       "title": "TaskUnavailable",
       "type": "object"
     },
+    "TextEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "index": {
+          "type": "integer"
+        },
+        "kind": {
+          "const": "text",
+          "type": "string"
+        },
+        "message_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "raw": {},
+        "sidechain": {
+          "type": "boolean"
+        },
+        "stop_reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "text": {
+          "type": "string"
+        },
+        "text_length": {
+          "type": "integer"
+        },
+        "usage": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunUsage"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "uuid": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "index",
+        "at",
+        "uuid",
+        "sidechain",
+        "raw",
+        "message_id",
+        "model",
+        "usage",
+        "stop_reason",
+        "kind",
+        "text",
+        "text_length"
+      ],
+      "title": "TextEntry",
+      "type": "object"
+    },
+    "ThinkingEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "index": {
+          "type": "integer"
+        },
+        "kind": {
+          "const": "thinking",
+          "type": "string"
+        },
+        "message_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "raw": {},
+        "redacted": {
+          "type": "boolean"
+        },
+        "sidechain": {
+          "type": "boolean"
+        },
+        "stop_reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "text": {
+          "type": "string"
+        },
+        "text_length": {
+          "type": "integer"
+        },
+        "usage": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunUsage"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "uuid": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "index",
+        "at",
+        "uuid",
+        "sidechain",
+        "raw",
+        "message_id",
+        "model",
+        "usage",
+        "stop_reason",
+        "kind",
+        "text",
+        "text_length",
+        "redacted"
+      ],
+      "title": "ThinkingEntry",
+      "type": "object"
+    },
     "TimelineLane": {
       "additionalProperties": false,
       "description": "One lane of a card's timeline (see ``timeline_lanes.py``): what that\nsource recorded, or GitHub's timeline of the PR gave, for the branch.",
@@ -6953,6 +7870,196 @@
         "pink"
       ],
       "type": "string"
+    },
+    "ToolDetail": {
+      "discriminator": {
+        "mapping": {
+          "Bash": "#/$defs/BashDetail",
+          "Edit": "#/$defs/EditDetail",
+          "Glob": "#/$defs/GlobDetail",
+          "Grep": "#/$defs/GrepDetail",
+          "Read": "#/$defs/ReadDetail",
+          "Write": "#/$defs/WriteDetail"
+        },
+        "propertyName": "tool"
+      },
+      "oneOf": [
+        {
+          "$ref": "#/$defs/BashDetail"
+        },
+        {
+          "$ref": "#/$defs/ReadDetail"
+        },
+        {
+          "$ref": "#/$defs/EditDetail"
+        },
+        {
+          "$ref": "#/$defs/WriteDetail"
+        },
+        {
+          "$ref": "#/$defs/GrepDetail"
+        },
+        {
+          "$ref": "#/$defs/GlobDetail"
+        }
+      ]
+    },
+    "ToolEntry": {
+      "additionalProperties": false,
+      "description": "A tool call with what came back, joined by ``tool_use_id``. It is\nre-sent at the same ``index`` when its result arrives.",
+      "properties": {
+        "at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "detail": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ToolDetail"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "index": {
+          "type": "integer"
+        },
+        "input": {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        "is_error": {
+          "type": "boolean"
+        },
+        "kind": {
+          "const": "tool",
+          "type": "string"
+        },
+        "message_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "pending": {
+          "type": "boolean"
+        },
+        "raw": {},
+        "result": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "result_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "result_images": {
+          "type": "integer"
+        },
+        "result_length": {
+          "type": "integer"
+        },
+        "sidechain": {
+          "type": "boolean"
+        },
+        "stop_reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "summary": {
+          "type": "string"
+        },
+        "tool_use_id": {
+          "type": "string"
+        },
+        "usage": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunUsage"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "uuid": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "index",
+        "at",
+        "uuid",
+        "sidechain",
+        "raw",
+        "message_id",
+        "model",
+        "usage",
+        "stop_reason",
+        "kind",
+        "tool_use_id",
+        "name",
+        "input",
+        "summary",
+        "detail",
+        "result",
+        "result_length",
+        "result_images",
+        "result_at",
+        "is_error",
+        "pending"
+      ],
+      "title": "ToolEntry",
+      "type": "object"
     },
     "UnpricedModel": {
       "additionalProperties": false,
@@ -7199,6 +8306,65 @@
       ],
       "type": "string"
     },
+    "WorkChat": {
+      "additionalProperties": false,
+      "description": "An agent chat started from the item (a Claude session in a worktree of\none of the repos), as the Tasks card lists it. A chat is a session: its\nfirst run did the first message, each later message is another run.",
+      "properties": {
+        "branch": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "messages": {
+          "type": "integer"
+        },
+        "repo": {
+          "type": "string"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "started_at": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id",
+        "state",
+        "started_at",
+        "repo",
+        "branch",
+        "messages"
+      ],
+      "title": "WorkChat",
+      "type": "object"
+    },
+    "WorkChatStart": {
+      "additionalProperties": false,
+      "description": "The body of ``POST /api/work/{id}/chat``: start an agent chat for the\nitem in a new worktree of the repo ``repo_id``, with ``text`` as the first\nmessage (empty: \"Work on this task.\").",
+      "properties": {
+        "repo_id": {
+          "type": "integer"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "repo_id",
+        "text"
+      ],
+      "title": "WorkChatStart",
+      "type": "object"
+    },
     "WorkClaim": {
       "additionalProperties": false,
       "description": "A live holder whose claim names the item. Only holders of open items\nare sent.",
@@ -7418,6 +8584,12 @@
           },
           "type": "array"
         },
+        "chats": {
+          "items": {
+            "$ref": "#/$defs/WorkChat"
+          },
+          "type": "array"
+        },
         "claims": {
           "items": {
             "$ref": "#/$defs/WorkClaim"
@@ -7508,7 +8680,8 @@
         "comment_count",
         "ready",
         "blocked",
-        "claims"
+        "claims",
+        "chats"
       ],
       "title": "WorkItem",
       "type": "object"
@@ -7522,6 +8695,12 @@
         "blocks": {
           "items": {
             "$ref": "#/$defs/WorkDependencyRef"
+          },
+          "type": "array"
+        },
+        "chats": {
+          "items": {
+            "$ref": "#/$defs/WorkChat"
           },
           "type": "array"
         },
@@ -7622,6 +8801,7 @@
         "ready",
         "blocked",
         "claims",
+        "chats",
         "comments"
       ],
       "title": "WorkItemDetail",
@@ -7761,14 +8941,33 @@
       ],
       "title": "WouldBeAction",
       "type": "object"
+    },
+    "WriteDetail": {
+      "additionalProperties": false,
+      "properties": {
+        "content": {
+          "type": "string"
+        },
+        "file_path": {
+          "type": "string"
+        },
+        "tool": {
+          "const": "Write",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tool",
+        "file_path",
+        "content"
+      ],
+      "title": "WriteDetail",
+      "type": "object"
     }
   },
   "additionalProperties": false,
   "description": "The schema root: lists everything the client reads (never\ninstantiated).",
   "properties": {
-    "agent_conversation": {
-      "$ref": "#/$defs/AgentConversation"
-    },
     "agent_start": {
       "$ref": "#/$defs/AgentStart"
     },
@@ -7786,6 +8985,9 @@
     },
     "approve_all_request": {
       "$ref": "#/$defs/ApproveAllRequest"
+    },
+    "conversation": {
+      "$ref": "#/$defs/Conversation"
     },
     "decision_answer_request": {
       "$ref": "#/$defs/DecisionAnswerRequest"
@@ -7832,6 +9034,12 @@
     "review_hover": {
       "$ref": "#/$defs/ReviewHover"
     },
+    "run_message": {
+      "$ref": "#/$defs/RunMessage"
+    },
+    "run_message_accepted": {
+      "$ref": "#/$defs/RunMessageAccepted"
+    },
     "slack_accepted": {
       "$ref": "#/$defs/SlackAccepted"
     },
@@ -7852,6 +9060,9 @@
     },
     "spend": {
       "$ref": "#/$defs/Spend"
+    },
+    "work_chat_start": {
+      "$ref": "#/$defs/WorkChatStart"
     },
     "work_comment_create": {
       "$ref": "#/$defs/WorkCommentCreate"
@@ -7888,6 +9099,7 @@
     "work_comment_create",
     "work_dependencies_set",
     "work_write_accepted",
+    "work_chat_start",
     "agents",
     "agents_enabled",
     "agents_launching",
@@ -7910,7 +9122,9 @@
     "decision_info",
     "decision_answer_request",
     "decision_delete_request",
-    "agent_conversation",
+    "conversation",
+    "run_message",
+    "run_message_accepted",
     "agent_start"
   ],
   "title": "Wire",

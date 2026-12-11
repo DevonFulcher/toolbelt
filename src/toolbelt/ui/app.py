@@ -68,6 +68,7 @@ from toolbelt.autonomous_agents.dispatcher import (
     Dispatcher,
     DispatchTask,
 )
+from toolbelt.autonomous_agents.eligibility import MANUAL_IGNORES
 from toolbelt.autonomous_agents.limits import (
     AGENTS_ENABLED_SETTING,
     AGENTS_LAUNCH_SETTING,
@@ -79,6 +80,11 @@ from toolbelt.autonomous_agents.proposer import ProposerRunner
 from toolbelt.autonomous_agents.questions import RunQuestions
 from toolbelt.autonomous_agents.runner import AgentRunner
 from toolbelt.autonomous_agents.screen import read_screen_state
+from toolbelt.autonomous_agents.work_chat import (
+    ChatRepo,
+    WorkChatRefused,
+    WorkChatStarter,
+)
 from toolbelt.decisions.book import AlreadyAnswered, DecisionBook, NoSuchDecision
 from toolbelt.decisions.model import Decision, InvalidDecision
 from toolbelt.diff_review.language_servers import PYTHON_SERVER, LanguageServer
@@ -132,6 +138,7 @@ from toolbelt.ui.claims_feed import (
 )
 from toolbelt.ui.client_build import CLIENT_DIST, served_build
 from toolbelt.ui.conflict_commit import conflict_for
+from toolbelt.ui.conversation_feed import DEFAULT_LIMIT
 from toolbelt.ui.crit_review import CritUnavailable, open_in_crit
 from toolbelt.ui.estimate_feed import EstimateJob, ModelHub
 from toolbelt.ui.estimate_feed import accuracy as estimate_track_record
@@ -204,7 +211,7 @@ from toolbelt.ui.proposal_feed import ProposalFeed
 from toolbelt.ui.proposal_worker import ProposalWorker, RepoRef
 from toolbelt.ui.proposals_view import build_proposals, proposal_info
 from toolbelt.ui.publish_pr import PublishRunner, publish_pr
-from toolbelt.ui.pushed_views import PushedViews, conversation_of
+from toolbelt.ui.pushed_views import PushedViews
 from toolbelt.ui.remove_branch import (
     RemoveOutcome,
     RemoveRequest,
@@ -265,6 +272,7 @@ from toolbelt.ui.work_feed import WorkFeed
 from toolbelt.work_items.board import WorkBoard
 from toolbelt.work_items.model import Change, ItemUpdate, WorkItemError, WorkItemId
 from toolbelt.work_items.store import default_work_db_path
+from toolbelt.work_items.wire import WorkChat
 from toolbelt.work_items.writer import WorkWriter
 
 # Sent when no event has gone out for this long, so intermediaries keep the
@@ -476,6 +484,50 @@ def _registered_repos() -> list[tuple[int, Path, str | None]]:
         store.close()
 
 
+def _chat_repos() -> list[ChatRepo]:
+    """The repos a chat can be started in."""
+    store = StackStore(default_db_path())
+    try:
+        return [
+            ChatRepo(id=repo.id, name=repo.name, path=repo.path)
+            for repo in visible_repos(store.repos())
+        ]
+    finally:
+        store.close()
+
+
+def _work_chats() -> dict[str, list[WorkChat]]:
+    """The chats started from each work item, newest first. A chat is a
+    session: the runs that share its ``session_id``."""
+    store = StackStore(default_db_path())
+    try:
+        runs = store.work_item_runs()
+        names = {repo.id: repo.name for repo in store.repos()}
+    finally:
+        store.close()
+    sessions: dict[str, list[AgentRun]] = {}
+    for run in runs:
+        sessions.setdefault(run.session_id or run.run_id, []).append(run)
+    by_item: dict[str, list[WorkChat]] = {}
+    for turns in sessions.values():
+        first, latest = turns[0], turns[-1]
+        assert first.work_item_id is not None
+        by_item.setdefault(first.work_item_id, []).append(
+            WorkChat(
+                run_id=latest.run_id,
+                state=latest.state,
+                started_at=first.started_at.isoformat(),
+                repo=names.get(first.repo_id, "?"),
+                branch=first.branch,
+                messages=len(turns),
+            )
+        )
+    return {
+        item: sorted(chats, key=lambda c: c.started_at, reverse=True)
+        for item, chats in by_item.items()
+    }
+
+
 def _tracked_repos() -> list[TrackedRepo]:
     """Every registered repo with its tracked branches (what the callout of
     untracked PRs excludes)."""
@@ -615,6 +667,10 @@ async def _start_run(runner: AgentRunner, decision) -> None:
 
 async def _resume_run(runner: AgentRunner, answered, decision, prior) -> None:
     await runner.resume(answered, decision, prior)
+
+
+async def _chat_run(runner: AgentRunner, text: str, decision, prior) -> None:
+    await runner.chat(text, decision, prior)
 
 
 def _abandon_agent_runs(now: datetime) -> None:
@@ -969,7 +1025,12 @@ def create_app(
         validated=lambda repo_id, branch: (repo_id, branch) in validated_keys,
     )
 
-    work_board = WorkBoard(db_path=work_db_path, claims_dir=claims_dir, now=wall_clock)
+    work_board = WorkBoard(
+        db_path=work_db_path,
+        claims_dir=claims_dir,
+        now=wall_clock,
+        chats=_work_chats,
+    )
     work = WorkFeed(
         board=work_board,
         hub=hub,
@@ -1077,6 +1138,7 @@ def create_app(
             launch=lambda decision: _start_run(runner, decision),
             launching=_agents_launching,
             questions=RunQuestions(lambda: StackStore(default_db_path())),
+            chat=lambda text, decision, prior: _chat_run(runner, text, decision, prior),
             resume=lambda answered, decision, prior: _resume_run(
                 runner, answered, decision, prior
             ),
@@ -1213,7 +1275,24 @@ def create_app(
         wall_clock=wall_clock,
         changed=lambda: views.notify("agents", "proposals"),
     )
+    work_chats = WorkChatStarter(
+        work_db_path=work_db_path,
+        db_path=default_db_path,
+        repos=_chat_repos,
+        blockers=lambda: [
+            b for b in dispatcher.blockers if b.code not in MANUAL_IGNORES
+        ],
+        signed_in=claude_signed_in,
+        checkout_problem=implement_setup.checkout_problem,
+        append_branch=implement_setup.append_named_branch,
+        head_sha=implement_setup.head_sha,
+        start=lambda decision, item_id: runner.start(decision, work_item_id=item_id),
+        wall_clock=wall_clock,
+    )
     dispatcher.on_tick = lambda: views.notify("agents", "extras")
+    dispatcher.on_message_failed = lambda run_id, reason: hub.publish(
+        "run_message_failed", {"run_id": run_id, "reason": reason}
+    )
     runner.on_change = lambda: views.notify("agents", "extras", "proposals")
     spend.on_ingest = lambda: views.notify("spend", "extras")
 
@@ -2057,6 +2136,39 @@ def create_app(
         )
         return api.WorkWriteAccepted(id=item_id)
 
+    @app.post(
+        "/api/work/{item_id}/chat",
+        status_code=202,
+        response_model=api.WorkWriteAccepted,
+    )
+    async def chat_about_work_item(
+        item_id: str, body: api.WorkChatStart
+    ) -> api.WorkWriteAccepted:
+        """Start an agent chat for the item in a new worktree of the repo. The
+        worktree and the agent's first run are made in the background (seconds:
+        branching, installing, starting); the item's ``chats`` and ``claims``
+        show it, and ``work_failed`` says why it did not start."""
+        try:
+            item, _ = await asyncio.to_thread(work_chats.check, item_id, body.repo_id)
+        except WorkItemError as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
+        except WorkChatRefused as refused:
+            raise HTTPException(status_code=422, detail=str(refused)) from refused
+
+        async def start() -> None:
+            try:
+                await work_chats.start(str(item.id), body.repo_id, body.text)
+            except Exception as error:  # noqa: BLE001 - reported on the item
+                hub.publish(
+                    "work_failed", {"item_id": str(item.id), "reason": str(error)}
+                )
+            await asyncio.to_thread(work.poll)
+
+        task = asyncio.create_task(start())
+        work_write_tasks.add(task)
+        task.add_done_callback(work_write_tasks.discard)
+        return api.WorkWriteAccepted(id=str(item.id))
+
     @app.put(
         "/api/work/{item_id}/dependencies",
         status_code=202,
@@ -2688,19 +2800,52 @@ def create_app(
             raise HTTPException(status_code=404, detail="no such run is working")
         return {"stopping": True}
 
-    @app.get(
-        "/api/agents/runs/{run_id}/conversation", response_model=api.AgentConversation
-    )
-    async def agent_conversation(run_id: str) -> api.AgentConversation:
+    @app.get("/api/agents/runs/{run_id}/conversation", response_model=api.Conversation)
+    async def agent_conversation(
+        run_id: str,
+        before: int | None = None,
+        after: int | None = None,
+        limit: int = DEFAULT_LIMIT,
+    ) -> api.Conversation:
+        """The chat of the run's session: the last ``limit`` entries, or the
+        ``limit`` before entry ``before`` (earlier ones), or those after entry
+        ``after`` (a page catching up)."""
         conversation = await asyncio.to_thread(
-            conversation_of,
+            views.conversations.conversation,
             run_id,
-            db_path=default_db_path(),
-            projects=transcripts_dir(),
+            before=before,
+            after=after,
+            limit=limit,
         )
         if conversation is None:
             raise HTTPException(status_code=404, detail="no such run")
         return conversation
+
+    @app.post(
+        "/api/agents/runs/{run_id}/messages",
+        status_code=202,
+        response_model=api.RunMessageAccepted,
+    )
+    async def send_run_message(
+        run_id: str, body: api.RunMessage
+    ) -> api.RunMessageAccepted:
+        """Continue the run's session with the user's message as its next turn.
+        What is cheap to check is checked here; the checks that need git and
+        GitHub, and the run itself, happen in the background and a failure is
+        a ``run_message_failed`` event naming the run."""
+        text = body.text.strip()
+        if not text:
+            raise HTTPException(status_code=422, detail="the message is empty")
+        found = await asyncio.to_thread(
+            views.conversations.latest_run_of_session, run_id
+        )
+        if found is None:
+            raise HTTPException(status_code=404, detail="no such run")
+        latest, reason = found
+        if reason is not None:
+            raise HTTPException(status_code=409, detail=reason)
+        dispatcher.request_chat(latest, text)
+        return api.RunMessageAccepted(run_id=run_id, sending=True)
 
     @app.post("/api/agents/start", status_code=202)
     async def start_agent_run(body: api.AgentStart) -> dict[str, bool]:

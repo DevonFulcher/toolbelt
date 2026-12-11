@@ -35,12 +35,13 @@ from toolbelt.autonomous_agents.eligibility import (
     TaskFacts,
     World,
     agent_trigger,
+    chat_blocker,
     decide,
     global_blockers,
     resume_blocker,
     validate_blocker,
 )
-from toolbelt.autonomous_agents.limits import IMPLEMENT, VALIDATE, AgentLimits
+from toolbelt.autonomous_agents.limits import IMPLEMENT, VALIDATE, WORK, AgentLimits
 from toolbelt.autonomous_agents.questions import RunQuestions
 from toolbelt.autonomous_agents.screen import ScreenState
 from toolbelt.decisions.model import Decision as AskedDecision
@@ -108,8 +109,11 @@ class Decision:
     worktree: Path | None = None
     #: A person starting a run by hand would get past ``reason``.
     can_override: bool = False
-    #: What an implement run is asked to do (the approved proposal, as text).
+    #: What an implement run is asked to do (the approved proposal, as text), or
+    #: the first message of a chat started from a work item.
     brief: str | None = None
+    #: The work item a chat is for (``WORK`` runs).
+    work_item_id: str | None = None
 
     @property
     def may_start(self) -> bool:
@@ -175,6 +179,7 @@ class Dispatcher:
         launching: Callable[[], bool] = lambda: True,
         explain_ci: CiExplainer | None = None,
         questions: RunQuestions | None = None,
+        chat: Callable[[str, Decision, AgentRun], Awaitable[None]] | None = None,
         resume: Callable[[AskedDecision, Decision, AgentRun], Awaitable[None]]
         | None = None,
         parent_of: Callable[[int, str], str | None] = lambda repo_id, branch: None,
@@ -188,6 +193,10 @@ class Dispatcher:
         #: against it).
         self._parent_of = parent_of
         self._questions = questions
+        self._chat = chat
+        #: Called with the run and why when a message sent to it could not be
+        #: delivered.
+        self.on_message_failed: Callable[[str, str], None] | None = None
         self._resume = resume
         #: The tasks an agent's question holds (see ``RunQuestions.holding``),
         #: as of the last pass.
@@ -379,7 +388,7 @@ class Dispatcher:
             if item is None or snapshot is None:
                 continue
             # Validate and implement runs work on a branch with no PR.
-            on_branch = prior.trigger in (VALIDATE, IMPLEMENT)
+            on_branch = prior.trigger in (VALIDATE, IMPLEMENT, WORK)
             trigger = (
                 prior.trigger
                 if on_branch
@@ -581,6 +590,92 @@ class Dispatcher:
             raise OverrideRefused(reason)
         await self._launch(self._validate_decision(item, snapshot, state, world))
 
+    def request_chat(self, prior: AgentRun, text: str) -> None:
+        """Continues ``prior``'s session with the user's ``text``, in the
+        background (the checks it needs take seconds): the new run appears when
+        it is recorded, and a refusal or failure goes to ``on_message_failed``
+        with the run's id."""
+        task = asyncio.create_task(self._chat_requested(prior, text))
+        self._starts.add(task)
+        task.add_done_callback(self._starts.discard)
+
+    async def _chat_requested(self, prior: AgentRun, text: str) -> None:
+        try:
+            await self.chat_now(prior, text)
+        except OverrideRefused as refused:
+            self._message_failed(prior, refused.reason.text)
+        except Exception as error:  # noqa: BLE001 - shown in the chat
+            logger.exception("sending a message to %s failed", prior.run_id)
+            self._message_failed(prior, f"Could not send the message: {error}")
+
+    def _message_failed(self, prior: AgentRun, reason: str) -> None:
+        if self.on_message_failed is not None:
+            self.on_message_failed(prior.run_id, reason)
+
+    async def chat_now(self, prior: AgentRun, text: str) -> None:
+        """Continue ``prior``'s session with ``text`` as the next user turn,
+        past everything but what makes it unsafe or impossible (see
+        ``eligibility.chat_blocker``). ``prior`` is the session's latest run.
+        Raises ``OverrideRefused`` when a reason that stays is true."""
+        if self._chat is None:
+            raise OverrideRefused(Reason("disabled", "Nothing can start runs here."))
+        key = (prior.repo_id, prior.branch)
+        tasks = await asyncio.to_thread(self._tasks)
+        item = next((t for t in tasks if t.task.key == key), None)
+        if item is None:
+            raise OverrideRefused(
+                Reason("no_worktree", "This branch is no longer tracked: no worktree.")
+            )
+        state = await asyncio.to_thread(self._inspect, item)
+        if not state.exists:
+            raise OverrideRefused(
+                Reason(
+                    "no_worktree", "There is no local branch of this name to work on."
+                )
+            )
+        # The PR (it may be merged or closed by now) only tells the agent what
+        # it is about: a lookup that fails does not stop the chat.
+        try:
+            snapshot: PrSnapshot | None = await self._fetch(
+                item.task.branch, item.repo_path
+            )
+        except Exception:  # noqa: BLE001 - optional here
+            logger.warning("looking up %s's PR for a chat failed", item.task.branch)
+            snapshot = None
+        world = await asyncio.to_thread(self._world, self._wall_clock())
+        world = dataclasses.replace(world, auth_ok=self._auth_ok())
+        facts = self._facts(item, snapshot, prior.trigger, state)
+        reason = chat_blocker(facts, world)
+        if reason is not None:
+            raise OverrideRefused(reason)
+        task = item.task
+        await self._chat(
+            text,
+            Decision(
+                task_id=task.task_id,
+                repo_id=task.repo_id,
+                repo=task.repo_name,
+                branch=task.branch,
+                trigger=prior.trigger,
+                reason=None,
+                head_sha=state.head_sha,
+                decided_at=world.now,
+                work_item_id=prior.work_item_id,
+                pr_number=snapshot.facts.number
+                if snapshot and snapshot.facts
+                else None,
+                pr_url=snapshot.status.url if snapshot else None,
+                base_ref=(
+                    snapshot.facts.base_ref if snapshot and snapshot.facts else None
+                )
+                or self._parent_of(task.repo_id, task.branch),
+                approved=snapshot is not None
+                and snapshot.status.review is ReviewState.APPROVED,
+                worktree=task.worktree,
+            ),
+            prior,
+        )
+
     def _ci_history_of(self, key: tuple[int, str], snapshot: PrSnapshot) -> str | None:
         """Why CI keeps failing, if it was looked into at the PR's current head."""
         held = self._ci_history.get(key)
@@ -591,28 +686,32 @@ class Dispatcher:
     def _facts(
         self,
         item: DispatchTask,
-        snapshot: PrSnapshot,
+        snapshot: PrSnapshot | None,
         action_kind: str,
         state: BranchState,
     ) -> TaskFacts:
         task = item.task
         holders = self._holders(task.repo_id, task.branch)
+        # No snapshot (a lookup that failed): nothing is known of the PR.
+        facts = snapshot.facts if snapshot is not None else None
         return TaskFacts(
             task_id=task.task_id,
             action_kind=action_kind,
-            pr_open=pr_is_open(snapshot.status),
-            pr_draft=snapshot.status.pr is PrState.DRAFT,
+            pr_open=snapshot is not None and pr_is_open(snapshot.status),
+            pr_draft=snapshot is not None and snapshot.status.pr is PrState.DRAFT,
             head_sha=state.head_sha,
             last_commit_at=state.last_commit_at,
             has_worktree=task.worktree is not None,
             worktree_clean=state.clean,
             worktree_busy=state.busy,
             claimed_by_other=any(h.kind != "autonomous" for h in holders),
-            bot_reviews=bot_reviews(snapshot.facts),
-            failed_ci_commits=failed_ci_commits(snapshot.facts),
-            ci_history=self._ci_history_of(item.task.key, snapshot),
+            bot_reviews=bot_reviews(facts),
+            failed_ci_commits=failed_ci_commits(facts),
+            ci_history=self._ci_history_of(item.task.key, snapshot)
+            if snapshot is not None
+            else None,
             deciding=task.task_id in self._holding,
-            has_pr=snapshot.status.pr is not PrState.NONE,
+            has_pr=snapshot is not None and snapshot.status.pr is not PrState.NONE,
         )
 
     def _decide(

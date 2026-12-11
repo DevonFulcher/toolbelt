@@ -39,7 +39,7 @@ from toolbelt.autonomous_agents.instructions import (
     report_summary,
     report_verdict,
 )
-from toolbelt.autonomous_agents.limits import IMPLEMENT, VALIDATE, AgentLimits
+from toolbelt.autonomous_agents.limits import IMPLEMENT, VALIDATE, WORK, AgentLimits
 from toolbelt.decisions.book import DecisionBook
 from toolbelt.decisions.model import (
     Decision as AskedDecision,
@@ -124,6 +124,15 @@ class _Spend:
         )
 
 
+@dataclass(frozen=True)
+class RunCaps:
+    """What one run may spend: dollars (the SDK stops it), turns, seconds."""
+
+    usd: float
+    turns: int
+    timeout_seconds: int
+
+
 def _first_line(text: str) -> str:
     return text.strip().split("\n", 1)[0].strip()
 
@@ -190,15 +199,29 @@ class AgentRunner:
 
     def _model_for(self, trigger: str) -> str:
         return (
-            self._limits.implement_model if trigger == IMPLEMENT else self._limits.model
+            self._limits.implement_model
+            if trigger in (IMPLEMENT, WORK)
+            else self._limits.model
         )
 
-    def _timeout_for(self, trigger: str) -> int:
-        return (
-            self._limits.implement_timeout_seconds
-            if trigger == IMPLEMENT
-            else self._limits.run_timeout_seconds
-        )
+    def _caps(self, trigger: str, *, chat: bool = False) -> RunCaps:
+        """The caps of a run for ``trigger``; a chat turn has its own."""
+        limits = self._limits
+        if chat and trigger != WORK:
+            return RunCaps(
+                limits.chat_turn_usd,
+                limits.chat_turn_turns,
+                limits.chat_turn_timeout_seconds,
+            )
+        # A chat started from a work item is implementation work: each of its
+        # turns has the caps of an implement run.
+        if trigger in (IMPLEMENT, WORK):
+            return RunCaps(
+                limits.implement_run_usd,
+                limits.implement_run_turns,
+                limits.implement_timeout_seconds,
+            )
+        return RunCaps(limits.run_usd, limits.run_turns, limits.run_timeout_seconds)
 
     def _decisions_server(
         self, decision: Decision, run_id: str, session_id: str
@@ -278,17 +301,15 @@ class AgentRunner:
         run_id: str = "",
         *,
         resuming: bool = False,
+        chat: bool = False,
     ) -> Any:
-        implementing = decision.trigger == IMPLEMENT
+        implementing = decision.trigger in (IMPLEMENT, WORK)
+        caps = self._caps(decision.trigger, chat=chat)
         return ClaudeAgentOptions(
             model=self._model_for(decision.trigger),
             cwd=str(decision.worktree),
-            max_turns=implementing
-            and self._limits.implement_run_turns
-            or self._limits.run_turns,
-            max_budget_usd=implementing
-            and self._limits.implement_run_usd
-            or self._limits.run_usd,
+            max_turns=caps.turns,
+            max_budget_usd=caps.usd,
             allowed_tools=VALIDATE_TOOLS
             if decision.trigger == VALIDATE
             else IMPLEMENT_TOOLS
@@ -314,9 +335,15 @@ class AgentRunner:
             session_id=None if resuming else session_id,
         )
 
-    async def start(self, decision: Decision, proposal_id: str | None = None) -> str:
+    async def start(
+        self,
+        decision: Decision,
+        proposal_id: str | None = None,
+        work_item_id: str | None = None,
+    ) -> str:
         """Record a run for ``decision`` and start it in the background
-        (``proposal_id``: the proposal an implement run works on). Returns its
+        (``proposal_id``: the proposal an implement run works on;
+        ``work_item_id``: the work item a chat is for). Returns its
         id."""
         if decision.worktree is None:
             raise ValueError("a run needs the branch's worktree")
@@ -336,6 +363,7 @@ class AgentRunner:
                     at=now,
                     session_id=session_id,
                     proposal_id=proposal_id,
+                    work_item_id=work_item_id,
                 )
             finally:
                 store.close()
@@ -343,7 +371,7 @@ class AgentRunner:
         run_id = await asyncio.to_thread(create)
         # The task is held from the moment its run is recorded, not once the
         # run's own task gets going.
-        claim = RunClaim(self._claims_dir(), run_id, decision.worktree)
+        claim = RunClaim(self._claims_dir(), run_id, decision.worktree, work_item_id)
         claim.start(now)
         return self._launch(run_id, decision, session_id, claim, build_prompt(decision))
 
@@ -356,9 +384,10 @@ class AgentRunner:
         prompt: str,
         *,
         resuming: bool = False,
+        chat: bool = False,
     ) -> str:
         task = asyncio.create_task(
-            self._run(run_id, decision, session_id, claim, prompt, resuming)
+            self._run(run_id, decision, session_id, claim, prompt, resuming, chat)
         )
         self.running[run_id] = task
         task.add_done_callback(lambda _t: self.running.pop(run_id, None))
@@ -379,7 +408,9 @@ class AgentRunner:
         session_id = prior.session_id
         # The agent continues the job it asked about, not the one the branch
         # would get now.
-        decision = replace(decision, trigger=prior.trigger)
+        decision = replace(
+            decision, trigger=prior.trigger, work_item_id=prior.work_item_id
+        )
 
         def create() -> str:
             store = self._store()
@@ -395,6 +426,7 @@ class AgentRunner:
                     session_id=session_id,
                     resumed_from=prior.run_id,
                     proposal_id=prior.proposal_id,
+                    work_item_id=prior.work_item_id,
                 )
                 store.settle_deciding_run(prior.run_id, state="succeeded")
                 store.mark_decision_delivered(answered.id, now)
@@ -403,7 +435,7 @@ class AgentRunner:
                 store.close()
 
         run_id = await asyncio.to_thread(create)
-        claim = RunClaim(self._claims_dir(), run_id, worktree)
+        claim = RunClaim(self._claims_dir(), run_id, worktree, prior.work_item_id)
         claim.start(now)
         return self._launch(
             run_id,
@@ -412,6 +444,49 @@ class AgentRunner:
             claim,
             build_resume_prompt(describe_answers(answered)),
             resuming=True,
+        )
+
+    async def chat(self, text: str, decision: Decision, prior: AgentRun) -> str:
+        """Continue ``prior``'s session with the user's ``text`` as the next
+        turn: a new run record (``resumed_from`` links it to ``prior``; it is a
+        turn of the same chat, not another try at the job) in the same
+        worktree, with the job's tools and instructions and the caps of a chat
+        turn. Returns its id."""
+        worktree = decision.worktree
+        if worktree is None or prior.session_id is None:
+            raise ValueError("a chat continues a run in its worktree and session")
+        now = self._wall_clock()
+        session_id = prior.session_id
+        # The agent continues the job it was given, not the one the branch
+        # would get now.
+        decision = replace(
+            decision, trigger=prior.trigger, work_item_id=prior.work_item_id
+        )
+
+        def create() -> str:
+            store = self._store()
+            try:
+                return store.start_agent_run(
+                    task_id=decision.task_id,
+                    repo_id=decision.repo_id,
+                    branch=decision.branch,
+                    trigger=prior.trigger,
+                    head_sha=decision.head_sha,
+                    model=self._model_for(prior.trigger),
+                    at=now,
+                    session_id=session_id,
+                    resumed_from=prior.run_id,
+                    proposal_id=prior.proposal_id,
+                    work_item_id=prior.work_item_id,
+                )
+            finally:
+                store.close()
+
+        run_id = await asyncio.to_thread(create)
+        claim = RunClaim(self._claims_dir(), run_id, worktree, prior.work_item_id)
+        claim.start(now)
+        return self._launch(
+            run_id, decision, session_id, claim, text, resuming=True, chat=True
         )
 
     def stop(self, run_id: str) -> bool:
@@ -435,8 +510,10 @@ class AgentRunner:
         claim: RunClaim,
         prompt: str,
         resuming: bool,
+        chat: bool,
     ) -> None:
         assert decision.worktree is not None
+        timeout_seconds = self._caps(decision.trigger, chat=chat).timeout_seconds
         heartbeat = asyncio.create_task(self._heartbeat(claim))
         spend = _Spend()
         activity: str | None = None
@@ -446,11 +523,11 @@ class AgentRunner:
         error: str | None = "the run ended without a result"
         try:
             query = self._query or sdk_query
-            async with asyncio.timeout(self._timeout_for(decision.trigger)):
+            async with asyncio.timeout(timeout_seconds):
                 async for message in query(
                     prompt=prompt,
                     options=self._options(
-                        decision, session_id, run_id, resuming=resuming
+                        decision, session_id, run_id, resuming=resuming, chat=chat
                     ),
                 ):
                     if isinstance(message, AssistantMessage):
@@ -471,9 +548,7 @@ class AgentRunner:
                 state = "deciding"
         except TimeoutError:
             state = "timed_out"
-            error = (
-                f"ran longer than {self._timeout_for(decision.trigger) // 60} minutes"
-            )
+            error = f"ran longer than {timeout_seconds // 60} minutes"
         except asyncio.CancelledError:
             state, error = "stopped", "stopped by request"
         except Exception as failure:  # noqa: BLE001 - recorded on the run

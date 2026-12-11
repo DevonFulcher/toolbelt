@@ -3,7 +3,7 @@
 // right. Opened by the Runs button of a card.
 import { useState } from "react";
 import type { AgentRunInfo } from "../api/generated";
-import { Conversation, RUN_TEXT, RUN_TONE, TRIGGER_LABEL, runCost, when } from "./AgentsView";
+import { ChatLink, RUN_TEXT, RUN_TONE, TRIGGER_LABEL, runCost, when } from "./AgentsView";
 import { Dialog } from "./Dialog";
 import { Pill } from "./presentation";
 
@@ -51,8 +51,7 @@ export function RunsDialog({ branch, runs, onClose }: { branch: string; runs: Ag
           ) : run.summary ? (
             <p className="agent-run-summary">{run.summary}</p>
           ) : null}
-          <h3>Conversation</h3>
-          <Conversation key={run.run_id} runId={run.run_id} />
+          <ChatLink runId={run.run_id} />
         </section>
       </div>
     </Dialog>

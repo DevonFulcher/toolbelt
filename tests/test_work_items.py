@@ -899,3 +899,75 @@ def test_a_write_that_fails_after_the_answer_publishes_work_failed(writing):
     failure = wait_for_event(queue, "work_failed")
     assert failure["item_id"] == "w-1" and "disk says no" in failure["reason"]
     assert by_id(store)["w-1"].title == "A"
+
+
+# ---- chats started from an item ---------------------------------------------------------------
+
+
+def test_an_items_chats_come_from_the_chats_provider(tmp_path: Path, store):
+    from toolbelt.work_items.wire import WorkChat
+
+    create(store, "A")
+    create(store, "B")
+    chat = WorkChat(
+        run_id="r1",
+        state="running",
+        started_at="2026-10-13T17:00:00+00:00",
+        repo="toolbelt",
+        branch="devon/a",
+        messages=2,
+    )
+    board = WorkBoard(
+        db_path=lambda: tmp_path / "work.db",
+        claims_dir=lambda: tmp_path / "claims",
+        now=lambda: NOW,
+        chats=lambda: {"w-1": [chat]},
+    )
+
+    first, second = board.items()
+
+    assert first.chats == [chat] and second.chats == []
+
+
+def test_chat_on_an_unknown_item_is_404_and_on_a_closed_item_or_unknown_repo_422(
+    writing,
+):
+    client, _queue, store = writing
+    create(store, "Open")
+    create(store, "Closed")
+    store.close_items(["w-2"], reason=None)
+
+    unknown = client.post("/api/work/w-9/chat", json={"repo_id": 1, "text": ""})
+    closed = client.post("/api/work/w-2/chat", json={"repo_id": 1, "text": ""})
+    no_repo = client.post("/api/work/w-1/chat", json={"repo_id": 99, "text": ""})
+
+    assert unknown.status_code == 404
+    assert closed.status_code == 422 and "closed" in closed.json()["detail"]
+    assert no_repo.status_code == 422
+    assert "99" in no_repo.json()["detail"]
+
+
+def test_a_chat_that_cannot_start_publishes_work_failed_naming_the_item(
+    writing, tmp_path: Path
+):
+    from toolbelt.git.stack.store import RepoIdentity, StackStore, default_db_path
+
+    client, queue, store = writing
+    create(store, "Open")
+    checkout = tmp_path / "repo"
+    checkout.mkdir()
+    stacks = StackStore(default_db_path())
+    repo_id = stacks.ensure_repo(
+        RepoIdentity(
+            git_common_dir=checkout / ".git",
+            path=checkout,
+            remote_url="git@github.com:o/repo.git",
+        )
+    )
+    stacks.close()
+
+    response = client.post("/api/work/w-1/chat", json={"repo_id": repo_id, "text": ""})
+
+    assert response.status_code == 202 and response.json() == {"id": "w-1"}
+    failure = wait_for_event(queue, "work_failed")
+    assert failure["item_id"] == "w-1" and failure["reason"]

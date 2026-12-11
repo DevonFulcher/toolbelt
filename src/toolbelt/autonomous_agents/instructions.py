@@ -4,7 +4,7 @@ adapted for a run that nobody supervises."""
 import json
 
 from toolbelt.autonomous_agents.dispatcher import Decision
-from toolbelt.autonomous_agents.limits import IMPLEMENT, VALIDATE, AgentLimits
+from toolbelt.autonomous_agents.limits import IMPLEMENT, VALIDATE, WORK, AgentLimits
 
 TRAILER = "Co-Authored-By: AI Assistant <noreply@ai>"
 
@@ -342,8 +342,39 @@ def _build_implement(decision: Decision, limits: AgentLimits) -> str:
     )
 
 
+_WORK = """\
+You are an agent working with Devon Fulcher on ONE task of his, in a chat: he \
+reads what you do and answers by message. You work in the checkout of branch \
+`{branch}` of the repo `{repo}`: {worktree}. Work only there. Follow the \
+repository's and the user's own guidance (the CLAUDE.md files and skills you \
+have) exactly as an interactive session would.
+
+The task is the work item `{item}`. Read and update it with `tt work`: \
+`tt work show {item}`, `tt work comment {item} "<text>"` to report progress or \
+findings, `tt work close {item} --reason "<why>"` when it is done, and \
+`tt work create "<title>" --discovered-from {item}` for follow-up work you find. \
+The branch above was made for it. Commit with `toolbelt git save -m "<message>"`; \
+make another stacked branch for the same task with `toolbelt git append <name> \
+--task {item}` (never plain git for branches). Where the guidance says to ask \
+the user, or `toolbelt` cannot do what you need and plain `git` would be the \
+fallback, say so in your message (name the exact command) and stop: he answers \
+in the chat. You may also call `propose_decisions` for choices he must make.
+
+Do not use more than {turns} turns or about {minutes} minutes in one turn.
+"""
+
+
 def build_instructions(decision: Decision, limits: AgentLimits) -> str:
     """The text appended to Claude Code's own system prompt for this run."""
+    if decision.trigger == WORK:
+        return _WORK.format(
+            item=decision.work_item_id,
+            worktree=decision.worktree,
+            branch=decision.branch,
+            repo=decision.repo,
+            turns=limits.implement_run_turns,
+            minutes=limits.implement_timeout_seconds // 60,
+        )
     if decision.trigger == VALIDATE:
         return _build_validate(decision, limits)
     if decision.trigger == IMPLEMENT:
@@ -373,6 +404,8 @@ _PROMPTS = {
 
 
 def build_prompt(decision: Decision) -> str:
+    if decision.trigger == WORK:
+        return decision.brief or "Work on this task."
     if decision.trigger == IMPLEMENT:
         return (
             f"Please implement the approved proposal on branch `{decision.branch}`. "

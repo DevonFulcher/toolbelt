@@ -25,7 +25,7 @@ export type AgentReasonCode =
   | "screen_locked"
   | "backoff";
 export type AgentTrigger =
-  "resolve_conflicts" | "resolve_comments" | "fix_ci" | "validate" | "propose" | "implement" | "curate";
+  "resolve_conflicts" | "resolve_comments" | "fix_ci" | "validate" | "propose" | "implement" | "curate" | "work";
 export type ValidateResult = "pass" | "fail";
 export type AgentRunState =
   "running" | "succeeded" | "failed" | "timed_out" | "cap_reached" | "stopped" | "abandoned" | "deciding";
@@ -146,6 +146,8 @@ export type LanePhaseKind =
   | "siblings_inherited"
   | "siblings_unknown";
 export type WaitingOnKey = "you" | "agent" | "auto" | "ci" | "others";
+export type ConversationEntry = PromptEntry | TextEntry | ThinkingEntry | ToolEntry | SystemEntry | OtherEntry;
+export type ToolDetail = BashDetail | ReadDetail | EditDetail | WriteDetail | GrepDetail | GlobDetail;
 export type DecisionStatus = "pending" | "answered";
 export type ServerEvent =
   | HelloEvent
@@ -162,7 +164,8 @@ export type ServerEvent =
   | SpendEvent
   | WorkEvent
   | WorkFailedEvent
-  | ConversationEvent;
+  | RunConversationEvent
+  | RunMessageFailedEvent;
 export type SiblingConflictState = "conflict" | "inherited" | "unknown";
 export type SlackPostKind = "post" | "bump" | "reassign";
 export type LiveStatus = LoadingStatus | FailedStatus | LoadedStatus;
@@ -211,13 +214,13 @@ export type FilterKey = "next" | "pr" | "ci" | "review" | "comments" | "merge";
  * instantiated).
  */
 export interface Wire {
-  agent_conversation: AgentConversation;
   agent_start: AgentStart;
   agents: Agents;
   agents_enabled: AgentsEnabled;
   agents_launching: AgentsLaunching;
   aggregate: Aggregate;
   approve_all_request: ApproveAllRequest;
+  conversation: Conversation;
   decision_answer_request: DecisionAnswerRequest;
   decision_delete_request: DecisionDeleteRequest;
   decision_info: DecisionInfo;
@@ -233,6 +236,8 @@ export interface Wire {
   review_file: ReviewFile;
   review_files: ReviewFiles;
   review_hover: ReviewHover;
+  run_message: RunMessage;
+  run_message_accepted: RunMessageAccepted;
   slack_accepted: SlackAccepted;
   slack_draft: SlackDraft;
   slack_draft_request: SlackDraftRequest;
@@ -240,6 +245,7 @@ export interface Wire {
   slack_send_request: SlackSendRequest;
   snapshot: Snapshot;
   spend: Spend;
+  work_chat_start: WorkChatStart;
   work_comment_create: WorkCommentCreate;
   work_create: WorkCreate;
   work_dependencies_set: WorkDependenciesSet;
@@ -247,24 +253,6 @@ export interface Wire {
   work_list: WorkList;
   work_update: WorkUpdate;
   work_write_accepted: WorkWriteAccepted;
-}
-/**
- * What a run has said and done so far.
- */
-export interface AgentConversation {
-  messages: AgentMessage[];
-  run_id: string;
-  running: boolean;
-}
-/**
- * One step of a run's conversation.
- */
-export interface AgentMessage {
-  at: string;
-  is_error: boolean;
-  kind: "prompt" | "text" | "tool_use" | "tool_result";
-  text: string;
-  tool: string | null;
 }
 /**
  * The body of ``POST /api/agents/start``: start a run by hand.
@@ -337,6 +325,7 @@ export interface AgentRunInfo {
   summary: string | null;
   trigger: AgentTrigger;
   turns: number;
+  work_item_id: string | null;
 }
 export interface AgentScreen {
   awake: boolean;
@@ -604,6 +593,200 @@ export interface ApproveAllRequest {
   id: string;
   note: string;
   post_in_slack?: boolean;
+}
+/**
+ * A run's chat: every run of its session, in order, and a window of the
+ * session transcript's entries.
+ */
+export interface Conversation {
+  can_message: boolean;
+  cannot_message: string | null;
+  entries: ConversationEntry[];
+  has_earlier: boolean;
+  run: RunHeader;
+  running: boolean;
+  runs: RunHeader[];
+  session_id: string | null;
+  total: number;
+}
+/**
+ * A user turn: the task the run was started with, an answer to its
+ * question, or a message sent from the chat.
+ */
+export interface PromptEntry {
+  at: string | null;
+  images: number;
+  index: number;
+  kind: "prompt";
+  origin: "task" | "answer" | "user" | "subagent";
+  raw: unknown;
+  sidechain: boolean;
+  text: string;
+  text_length: number;
+  uuid: string | null;
+}
+export interface TextEntry {
+  at: string | null;
+  index: number;
+  kind: "text";
+  message_id: string | null;
+  model: string | null;
+  raw: unknown;
+  sidechain: boolean;
+  stop_reason: string | null;
+  text: string;
+  text_length: number;
+  usage: RunUsage | null;
+  uuid: string | null;
+}
+/**
+ * Tokens of one model response, or the total of a run.
+ */
+export interface RunUsage {
+  cache_creation: number;
+  cache_read: number;
+  input: number;
+  output: number;
+}
+export interface ThinkingEntry {
+  at: string | null;
+  index: number;
+  kind: "thinking";
+  message_id: string | null;
+  model: string | null;
+  raw: unknown;
+  redacted: boolean;
+  sidechain: boolean;
+  stop_reason: string | null;
+  text: string;
+  text_length: number;
+  usage: RunUsage | null;
+  uuid: string | null;
+}
+/**
+ * A tool call with what came back, joined by ``tool_use_id``. It is
+ * re-sent at the same ``index`` when its result arrives.
+ */
+export interface ToolEntry {
+  at: string | null;
+  detail: ToolDetail | null;
+  index: number;
+  input: {
+    [k: string]: unknown;
+  };
+  is_error: boolean;
+  kind: "tool";
+  message_id: string | null;
+  model: string | null;
+  name: string;
+  pending: boolean;
+  raw: unknown;
+  result: string | null;
+  result_at: string | null;
+  result_images: number;
+  result_length: number;
+  sidechain: boolean;
+  stop_reason: string | null;
+  summary: string;
+  tool_use_id: string;
+  usage: RunUsage | null;
+  uuid: string | null;
+}
+export interface BashDetail {
+  command: string;
+  description: string | null;
+  run_in_background: boolean;
+  timeout: number | null;
+  tool: "Bash";
+}
+export interface ReadDetail {
+  file_path: string;
+  limit: number | null;
+  offset: number | null;
+  tool: "Read";
+}
+/**
+ * The two strings of an edit, to show as a diff.
+ */
+export interface EditDetail {
+  file_path: string;
+  new_string: string;
+  old_string: string;
+  replace_all: boolean;
+  tool: "Edit";
+}
+export interface WriteDetail {
+  content: string;
+  file_path: string;
+  tool: "Write";
+}
+export interface GrepDetail {
+  glob: string | null;
+  path: string | null;
+  pattern: string;
+  tool: "Grep";
+}
+export interface GlobDetail {
+  path: string | null;
+  pattern: string;
+  tool: "Glob";
+}
+/**
+ * What the harness added around the conversation: the session's setup
+ * (environment, model, instructions, budget), a compaction, a queued message,
+ * the session title, its running cost. ``subtype`` says which.
+ */
+export interface SystemEntry {
+  at: string | null;
+  data: unknown;
+  index: number;
+  kind: "system";
+  raw: unknown;
+  sidechain: boolean;
+  subtype: string;
+  uuid: string | null;
+}
+/**
+ * A row this server does not know: kept whole in ``raw``.
+ */
+export interface OtherEntry {
+  at: string | null;
+  index: number;
+  kind: "other";
+  raw: unknown;
+  row_type: string | null;
+  sidechain: boolean;
+  uuid: string | null;
+}
+/**
+ * One run, as the chat's header shows it. A chat is a session: its first
+ * run did the job, each later one is a turn the user (or an answer to its
+ * question) continued it with.
+ */
+export interface RunHeader {
+  activity: string | null;
+  branch: string;
+  claim: string | null;
+  cost_usd: number;
+  duration_seconds: number | null;
+  ended_at: string | null;
+  error: string | null;
+  id: string;
+  job: AgentTrigger;
+  model: string;
+  pr_url: string | null;
+  repo: string;
+  resumed_from: string | null;
+  run_id: string;
+  session_id: string | null;
+  started_at: string;
+  state: AgentRunState;
+  stop_reason: string | null;
+  summary: string | null;
+  tokens: RunUsage;
+  turns: number;
+  work_item_id: string | null;
+  worktree: string | null;
 }
 /**
  * The body of ``POST /api/decisions/answer``: one answer per point, each an
@@ -1409,6 +1592,7 @@ export interface WorkEvent {
 export interface WorkItem {
   blocked: boolean;
   blocks: WorkDependencyRef[];
+  chats: WorkChat[];
   claims: WorkClaim[];
   close_reason: string | null;
   closed_at: string | null;
@@ -1433,6 +1617,19 @@ export interface WorkDependencyRef {
   kind: DependencyKind;
 }
 /**
+ * An agent chat started from the item (a Claude session in a worktree of
+ * one of the repos), as the Tasks card lists it. A chat is a session: its
+ * first run did the first message, each later message is another run.
+ */
+export interface WorkChat {
+  branch: string | null;
+  messages: number;
+  repo: string;
+  run_id: string;
+  started_at: string;
+  state: string;
+}
+/**
  * A live holder whose claim names the item. Only holders of open items
  * are sent.
  */
@@ -1453,11 +1650,29 @@ export interface WorkFailedEvent {
   v: number;
 }
 /**
- * A run that is working said or did something: its conversation so far.
+ * A run that is working said or did something, or ended: the entries of
+ * its conversation from ``from_index`` on replace the page's own (a ``tool``
+ * entry that was pending comes again at the same index with its result).
  */
-export interface ConversationEvent {
-  conversation: AgentConversation;
-  type: "conversation";
+export interface RunConversationEvent {
+  entries: ConversationEntry[];
+  from_index: number;
+  run: RunHeader;
+  run_id: string;
+  run_ids: string[];
+  running: boolean;
+  session_id: string;
+  total: number;
+  type: "run_conversation";
+  v: number;
+}
+/**
+ * A message sent to a run could not be delivered: why.
+ */
+export interface RunMessageFailedEvent {
+  reason: string;
+  run_id: string;
+  type: "run_message_failed";
   v: number;
 }
 /**
@@ -1567,6 +1782,20 @@ export interface ReviewChangedFile {
 }
 export interface ReviewHover {
   text: string | null;
+}
+/**
+ * The body of ``POST /api/agents/runs/{run_id}/messages``.
+ */
+export interface RunMessage {
+  text: string;
+}
+/**
+ * The message is being sent in the background: its prompt arrives as a
+ * ``run_conversation`` entry, a failure as ``run_message_failed``.
+ */
+export interface RunMessageAccepted {
+  run_id: string;
+  sending: true;
 }
 /**
  * The answer to ``POST /api/slack/send``: the message is being posted in
@@ -1891,6 +2120,15 @@ export interface Repo {
   path_missing: boolean;
 }
 /**
+ * The body of ``POST /api/work/{id}/chat``: start an agent chat for the
+ * item in a new worktree of the repo ``repo_id``, with ``text`` as the first
+ * message (empty: "Work on this task.").
+ */
+export interface WorkChatStart {
+  repo_id: number;
+  text: string;
+}
+/**
  * The body of ``POST /api/work/{id}/comments``.
  */
 export interface WorkCommentCreate {
@@ -1916,6 +2154,7 @@ export interface WorkDependenciesSet {
 export interface WorkItemDetail {
   blocked: boolean;
   blocks: WorkDependencyRef[];
+  chats: WorkChat[];
   claims: WorkClaim[];
   close_reason: string | null;
   closed_at: string | null;

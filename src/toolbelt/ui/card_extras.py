@@ -250,6 +250,13 @@ def build_card_extras(
     runs_by_branch: dict[tuple[int, str], list[AgentRun]] = {}
     for run in store.agent_runs():
         runs_by_branch.setdefault((run.repo_id, run.branch), []).append(run)
+    tracked = store.tracked_branch_facts()
+    # A chat started from a work item stays linked to every branch whose task
+    # is that item, including ones the agent made after the chat's own branch.
+    chats_by_item: dict[str, list[AgentRun]] = {}
+    for run in store.agent_runs():
+        if run.work_item_id is not None:
+            chats_by_item.setdefault(run.work_item_id, []).append(run)
     interactive = {
         usage.task_id: usage
         for usage in store.usage_by_task(_EPOCH, now + timedelta(seconds=1))
@@ -276,11 +283,22 @@ def build_card_extras(
         )
     branches = []
     all_parents: dict[int, Parents] = {}
-    for facts in store.tracked_branch_facts():
+    for facts in tracked:
         key = (facts.repo_id, facts.name)
         if facts.repo_id not in all_parents:
             all_parents[facts.repo_id] = store.all_parents(facts.repo_id)
         runs = runs_by_branch.get(key, [])
+        own = {run.run_id for run in runs}
+        shown = sorted(
+            runs
+            + [
+                r
+                for r in chats_by_item.get(facts.task or "", [])
+                if r.run_id not in own
+            ],
+            key=lambda run: run.started_at,
+            reverse=True,
+        )
         decision = dispatcher.decisions.get(key)
         failure = dispatcher.fetch_failures.get(key)
         usage = interactive.get(facts.task_id)
@@ -315,10 +333,10 @@ def build_card_extras(
                     can_override=decision.can_override if decision else False,
                     starting=key in dispatcher.starting,
                     start_error=dispatcher.start_errors.get(key),
-                    latest_run=run_info(runs[0], repo_names) if runs else None,
-                    runs=len(runs),
+                    latest_run=run_info(shown[0], repo_names) if shown else None,
+                    runs=len(shown),
                     recent_runs=[
-                        run_info(run, repo_names) for run in runs[:RECENT_RUNS]
+                        run_info(run, repo_names) for run in shown[:RECENT_RUNS]
                     ],
                     validation=_validation(
                         facts,

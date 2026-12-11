@@ -198,17 +198,16 @@ describe("a card's labelled slots", () => {
     vi.unstubAllGlobals();
   });
 
-  test("a branch with a parent has a Review in toolbelt link to the Review tab against its parent; one without has it disabled", () => {
+  test("a branch has a Review in toolbelt link to the Review tab, against its parent or origin/main when it has none", () => {
     showCards([branch(1, "devon/a"), branch(1, "devon/b", { parent: "main" })]);
     const card = (name: string) => document.querySelector(`article[data-id="1:${name}"]`) as HTMLElement;
+    const params = (name: string) =>
+      new URL(within(card(name)).getByRole("link", { name: "Review in toolbelt" }).getAttribute("href") ?? "", "http://x").searchParams;
 
-    expect(within(card("devon/a")).queryByRole("link", { name: "Review in toolbelt" })).toBeNull();
-    expect(within(card("devon/a")).getByText("Review in toolbelt")).toHaveAttribute("aria-disabled", "true");
-    const link = within(card("devon/b")).getByRole("link", { name: "Review in toolbelt" });
-    const href = new URL(link.getAttribute("href") ?? "", "http://x");
-    expect(href.searchParams.get("view")).toBe("review");
-    expect(href.searchParams.get("base")).toBe("main");
-    expect(href.searchParams.get("head")).toBe("devon/b");
+    expect(params("devon/a").get("view")).toBe("review");
+    expect(params("devon/a").get("base")).toBe("origin/main");
+    expect(params("devon/a").get("head")).toBe("devon/a");
+    expect(params("devon/b").get("base")).toBe("main");
   });
 
   test("when crit cannot be opened the card says why", async () => {
@@ -1527,6 +1526,7 @@ describe("a card's agent and spend slots", () => {
         summary: null,
         error: null,
         result: null,
+        work_item_id: null,
       },
       runs: 1,
     });
@@ -1558,6 +1558,7 @@ describe("a card's agent and spend slots", () => {
         summary: null,
         error: null,
         result: null,
+        work_item_id: null,
       },
       runs: 1,
     });
@@ -1648,6 +1649,7 @@ describe("a card's agent and spend slots", () => {
         summary: "Replied to two Copilot threads.",
         error: null,
         result: null,
+        work_item_id: null,
       },
       runs: 2,
     });
@@ -1663,23 +1665,7 @@ describe("a card's agent and spend slots", () => {
     expect(found.agent_cost).toEqual(["Autonomous agent cost", "ok", "$0.0500 over 2 runs"]);
   });
 
-  test("the Runs button opens a dialog to pick a run and read its cost and conversation", async () => {
-    const said = { r2: "Replied to two Copilot threads.", r1: "Re-ran the flaky job." };
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (url: string) => {
-        const runId = /runs\/(r\d)\/conversation/.exec(url)?.[1] as keyof typeof said;
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({
-            run_id: runId,
-            running: false,
-            messages: [{ kind: "text", at: "t", text: said[runId], tool: null, is_error: false }],
-          }),
-        };
-      }),
-    );
+  test("the Runs button opens a dialog to pick a run and read its cost and open its chat", async () => {
     try {
       const run = (id: string, trigger: "fix_ci" | "resolve_comments", cost: number, turns: number, summary: string) => ({
         run_id: id,
@@ -1696,12 +1682,17 @@ describe("a card's agent and spend slots", () => {
         summary,
         error: null,
         result: null,
+        work_item_id: null,
         activity: null,
       });
       const latest = run("r2", "resolve_comments", 0.0831, 9, "Replied to two Copilot threads.");
       const earlier = run("r1", "fix_ci", 0.0213, 4, "Re-ran the flaky job.");
       const found = show(extras({ has_action: false, trigger: null, latest_run: latest, recent_runs: [latest, earlier], runs: 2 }));
       expect(found.agent_run_summary[2]).toContain("Replied to two Copilot threads.");
+
+      // The latest run's chat is one link away, with its state.
+      expect(screen.getByRole("link", { name: "Open chat" })).toHaveAttribute("href", "?view=agents&run=r2");
+      expect(screen.getByTitle("The state of the latest run of this branch's chat")).toHaveTextContent("idle");
 
       act(() => screen.getByRole("button", { name: "Runs" }).click());
 
@@ -1714,14 +1705,14 @@ describe("a card's agent and spend slots", () => {
       const detail = within(dialog).getByRole("region", { name: "Run" });
       expect(within(detail).getByText("$0.0831")).toBeInTheDocument();
       expect(within(detail).getByText("Resolve comments")).toBeInTheDocument();
-      expect(await within(detail).findByText("Replied to two Copilot threads.", { selector: ".agent-message-text" })).toBeInTheDocument();
+      expect(within(detail).getByRole("link", { name: "Chat" })).toHaveAttribute("href", "?view=agents&run=r2");
 
       act(() => within(list).getAllByRole("button")[1].click());
 
       expect(within(detail).getByText("$0.0213")).toBeInTheDocument();
       expect(within(detail).getByText("4")).toBeInTheDocument();
       expect(within(detail).getByText("Fix / re-run CI")).toBeInTheDocument();
-      expect(await within(detail).findByText("Re-ran the flaky job.", { selector: ".agent-message-text" })).toBeInTheDocument();
+      expect(within(detail).getByRole("link", { name: "Chat" })).toHaveAttribute("href", "?view=agents&run=r1");
       expect(within(list).getAllByRole("button")[1]).toHaveAttribute("aria-current", "true");
 
       act(() => within(dialog).getByRole("button", { name: "Close" }).click());

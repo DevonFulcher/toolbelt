@@ -2,7 +2,8 @@ import { describe, expect, test } from "vitest";
 import { agents } from "../testing/agentsFixtures";
 import { branch, pr, snapshot } from "../testing/fixtures";
 import { spend } from "../testing/spendFixtures";
-import type { AgentConversation, BranchExtras, CardExtras } from "../api/generated";
+import { event, page, prompt, runHeader, said } from "../testing/runChatFixtures";
+import type { BranchExtras, CardExtras } from "../api/generated";
 import { createAppStore } from "./appStore";
 
 const extrasOf = (id: string, decided: string | null = null): CardExtras => ({
@@ -19,11 +20,6 @@ const extrasOf = (id: string, decided: string | null = null): CardExtras => ({
   spend_read_at: null,
 });
 
-const conversation = (running: boolean, texts: string[], runId = "r1"): AgentConversation => ({
-  run_id: runId,
-  running,
-  messages: texts.map((text) => ({ kind: "text", at: "t", text, tool: null, is_error: false })),
-});
 
 describe("the views the server pushes", () => {
   test("a snapshot carries what the server had worked out when the page opened", () => {
@@ -78,18 +74,19 @@ describe("the views the server pushes", () => {
     expect(store.getState().agentsView?.enabled).toBe(true);
   });
 
-  test("a working run's conversation grows with each event, and a reload drops it to be asked for again", () => {
+  test("a run chat grows with each event, and a reload marks a working one to be read again", () => {
     const store = createAppStore();
     store.getState().applySnapshot(snapshot([branch(1, "a")], undefined, { version: 1 }));
-    store.getState().conversationChanged(conversation(true, ["one"]), 2);
-    store.getState().conversationChanged(conversation(true, ["one", "two"]), 3);
-    store.getState().conversationChanged(conversation(false, ["done"], "finished"), 4);
+    const working = runHeader({ state: "running", ended_at: null });
+    store.getState().runChatLoaded("r1", page([prompt(0, "go")], { running: true, run: working }));
+    store.getState().runChatEvent(event([said(1, "one")], { running: true, run: working }), 2);
+    store.getState().runChatEvent(event([said(2, "two")], { running: true, run: working }), 3);
 
-    expect(store.getState().conversations["r1"].messages).toHaveLength(2);
+    expect(store.getState().runChats["r1"].entries).toHaveLength(3);
 
     store.getState().applySnapshot(snapshot([branch(1, "a")], undefined, { version: 9 }));
 
-    expect(Object.keys(store.getState().conversations)).toEqual(["finished"]);
+    expect(store.getState().runChats["r1"].stale).toBe(true);
   });
 });
 

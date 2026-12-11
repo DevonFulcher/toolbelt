@@ -5,7 +5,7 @@
 // event shows the result, and why a write failed shows on the card (or the form)
 // until dismissed. The server pushes the whole list on every change; the page
 // asks for it once when it has not been pushed yet.
-import { Fragment, useEffect, useMemo, useState, type CSSProperties, type FormEvent, type KeyboardEvent } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent } from "react";
 import {
   addWorkComment,
   createWork,
@@ -13,6 +13,7 @@ import {
   fetchWork,
   fetchWorkItem,
   setWorkDependencies,
+  startWorkChat,
   updateWork,
 } from "../api/client";
 import type { Tone, WorkComment, WorkItem } from "../api/generated";
@@ -35,6 +36,8 @@ import {
 import type { AppStore } from "../store/appStore";
 import type { Counts } from "../store/selectors";
 import { useApp, useAppStore } from "../store/StoreContext";
+import { ChatLink, RUN_TEXT } from "./AgentsView";
+import { lastChatRepo, rememberChatRepo } from "./runChat/chatRepo";
 import { Rails, StubRow } from "./Card";
 import { FilterBar } from "./FilterBar";
 import { Pill, PillButton } from "./presentation";
@@ -303,7 +306,7 @@ function NewTaskFormBody({ items }: { items: WorkItem[] }) {
   );
 }
 
-type Mode = "view" | "editing" | "closing" | "deleting";
+type Mode = "view" | "editing" | "closing" | "deleting" | "chatting";
 
 function WorkCard({
   item,
@@ -321,9 +324,18 @@ function WorkCard({
   const age = (iso: string) => formatAge((now - Date.parse(iso)) / 1000);
   const [mode, setMode] = useState<Mode>("view");
   const [showComments, setShowComments] = useState(false);
-  const backToView = useMemo(() => () => setMode("view"), []);
-  const { run, pending } = useWrite(item.id, backToView);
   const store = useAppStore();
+  // A chat that was started opens its page once the task shows it; any other action returns to the card.
+  const modeNow = useRef(mode);
+  modeNow.current = mode;
+  const backToView = useCallback(() => {
+    if (modeNow.current === "chatting") {
+      const newest = store.getState().work?.find((candidate) => candidate.id === item.id)?.chats[0];
+      if (newest) store.getState().openRun(newest.run_id);
+    }
+    setMode("view");
+  }, [store, item.id]);
+  const { run, pending } = useWrite(item.id, backToView);
   const busy = pending !== null;
   const dismissFailure = () => store.getState().workActionDismissed(item.id);
   const cancel = () => {
@@ -373,11 +385,18 @@ function WorkCard({
           <PillButton tone="red" disabled={busy} onClick={() => setMode("deleting")}>
             Delete
           </PillButton>
+          {!closed && (
+            <PillButton disabled={busy} aria-haspopup="dialog" onClick={() => setMode("chatting")}>
+              Start chat
+            </PillButton>
+          )}
           <PillButton aria-expanded={showComments} onClick={() => setShowComments(!showComments)}>
             {showComments ? "Hide comments" : "Comments"}
           </PillButton>
         </div>
       )}
+      <TaskChats chats={item.chats} />
+      {mode === "chatting" && <ChatForm item={item} run={run} pending={pending} onCancel={cancel} />}
       {mode === "closing" && <CloseForm item={item} run={run} pending={pending} onCancel={cancel} />}
       {mode === "deleting" && <DeleteConfirm item={item} run={run} pending={pending} onCancel={cancel} />}
       {mode === "view" && !showComments && <WorkFailure opKey={item.id} />}
@@ -437,6 +456,74 @@ function EditForm({
       <div className="work-actions">
         <SubmitButton disabled={pending !== null}>
           {pending ? WORK_ACTION_TEXT[pending] : "Save"}
+        </SubmitButton>
+        <PillButton disabled={pending !== null} onClick={onCancel}>
+          Cancel
+        </PillButton>
+      </div>
+    </form>
+  );
+}
+
+/** A task's chats (one per session, newest first), each a link to its page. */
+function TaskChats({ chats }: { chats: WorkItem["chats"] }) {
+  if (chats.length === 0) return null;
+  return (
+    <ul className="work-chats" aria-label="Chats">
+      {chats.map((chat) => (
+        <li key={chat.run_id}>
+          <ChatLink runId={chat.run_id}>{`Chat: ${chat.repo}${chat.branch ? ` ${chat.branch}` : ""}`}</ChatLink>
+          <span className={`pill tone-${chat.state === "running" ? "purple" : chat.state === "failed" ? "red" : "gray"}`}>
+            {chat.state === "running" ? "working" : ((RUN_TEXT as Record<string, string>)[chat.state] ?? chat.state)}
+          </span>
+          <span className="muted">{`${chat.messages} message${chat.messages === 1 ? "" : "s"}`}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Starts a chat on the task: an agent in a new worktree of the chosen repo, with an optional first message. */
+function ChatForm({ item, run, pending, onCancel }: { item: WorkItem; run: Run; pending: WorkAction | null; onCancel: () => void }) {
+  const repos = useApp((s) => s.repos);
+  const [repoId, setRepoId] = useState<number | null>(() => {
+    const last = lastChatRepo();
+    return repos.some((repo) => repo.id === last) ? last : (repos[0]?.id ?? null);
+  });
+  const [text, setText] = useState("");
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (pending || repoId === null) return;
+    rememberChatRepo(repoId);
+    run("chatting", { chats: item.chats.length }, () => startWorkChat(item.id, repoId, text.trim()));
+  };
+  return (
+    <form className="work-confirm" aria-label={`Start a chat on ${item.id}`} onSubmit={submit} onKeyDown={cancelOnEscape(pending ? () => undefined : onCancel)}>
+      <label className="work-field">
+        Repo
+        <select value={repoId ?? ""} disabled={pending !== null} onChange={(event) => setRepoId(Number(event.target.value))}>
+          {repos.map((repo) => (
+            <option key={repo.id} value={repo.id}>
+              {repo.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="work-field">
+        First message (optional)
+        <textarea
+          rows={3}
+          value={text}
+          placeholder="Work on this task."
+          disabled={pending !== null}
+          autoFocus
+          onChange={(event) => setText(event.target.value)}
+        />
+      </label>
+      <WorkFailure opKey={item.id} />
+      <div className="work-actions">
+        <SubmitButton disabled={pending !== null || repoId === null}>
+          {pending ? WORK_ACTION_TEXT[pending] : "Start chat"}
         </SubmitButton>
         <PillButton disabled={pending !== null} onClick={onCancel}>
           Cancel
