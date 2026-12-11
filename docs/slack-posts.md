@@ -26,6 +26,11 @@ slack:
       name: team-platform
       reviewers:
         - {name: will.james, id: U08129C20GZ}
+  channels:                   # further channels a PR can be moved to in the publish dialog (no repo posts there by default)
+    - channel: C0A0TFP0XC6
+      name: team-reviews
+      reviewers:
+        - {name: will.james, id: U08129C20GZ}
 ```
 
 A direct message works as the channel (give your own user ID), which is how to

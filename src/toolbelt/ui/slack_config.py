@@ -23,13 +23,18 @@ default_config_path``)::
             - {name: will.james, id: U08129C20GZ}
           assign: []              # as above; optional (without rules, whoever was asked longest ago)
           default: will.james     # optional
+      channels:                   # further channels a PR can be moved to; no repo posts there by default
+        - channel: C0A0TFP0XC6
+          name: team-reviews
+          reviewers:
+            - {name: will.james, id: U08129C20GZ}
 
 A PR of a repo listed under ``repos`` is posted to that repo's ``channel`` and
 asks only its ``reviewers``; the top-level ``channel``, ``reviewers``, ``assign``
 and ``default`` apply to every other repo, and ``bump_after_hours`` and
 ``workspace`` to all.
 
-The channels listed (the top-level one and each of ``repos``) are the ones a PR
+The channels listed (the top-level one, each of ``repos`` and each of ``channels``) are the ones a PR
 can be posted to: the publish dialog lets the user move a PR to any of them, and
 then asks that channel's ``reviewers``. A PR can also go as a direct message to the
 reviewer asked about it (anyone in any ``reviewers`` list). Two entries with the same ``channel``
@@ -74,6 +79,8 @@ class SlackConfig:
     default: str | None = None
     workspace: str | None = None
     repos: tuple[tuple[str, SlackConfig], ...] = ()
+    #: Further channels a PR can be moved to, which no repo posts to by default.
+    extra: tuple[SlackConfig, ...] = ()
     #: The channel's name, shown beside its ID (``None``: only the ID).
     name: str | None = None
 
@@ -87,10 +94,10 @@ class SlackConfig:
 
     def channels(self) -> tuple[SlackConfig, ...]:
         """The settings of each distinct channel a PR can be posted to: the
-        top-level one first, then those of ``repos`` (the first entry of a
-        channel listed twice)."""
+        top-level one first, then those of ``repos`` and ``channels`` (the
+        first entry of a channel listed twice)."""
         found: dict[str, SlackConfig] = {}
-        for config in (self, *(config for _, config in self.repos)):
+        for config in (self, *(config for _, config in self.repos), *self.extra):
             found.setdefault(config.channel, config)
         return tuple(found.values())
 
@@ -98,7 +105,7 @@ class SlackConfig:
         """Everyone who may be asked, in any channel (by Slack user ID, the first
         entry's name): who a direct message can go to."""
         found: dict[str, Person] = {}
-        for config in (self, *(config for _, config in self.repos)):
+        for config in (self, *(config for _, config in self.repos), *self.extra):
             for person in config.reviewers:
                 found.setdefault(person.id, person)
         return tuple(found.values())
@@ -159,5 +166,9 @@ def slack_config(config_file: Path) -> SlackConfig | None:
         repos=tuple(
             (str(entry["repo"]), build(entry, str(entry["channel"])))
             for entry in section.get("repos") or []
+        ),
+        extra=tuple(
+            build(entry, str(entry["channel"]))
+            for entry in section.get("channels") or []
         ),
     )

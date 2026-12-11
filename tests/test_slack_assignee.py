@@ -246,3 +246,29 @@ slack:
     assert [p.name for p in config.for_channel("C1", "acme/platform").reviewers] == [
         "will"
     ]
+
+
+def test_channels_lists_extra_channels_no_repo_posts_to(tmp_path: Path):
+    file = tmp_path / "config.yaml"
+    file.write_text(
+        """
+slack:
+  channel: C1
+  channels:
+    - channel: C3
+      name: other
+      reviewers:
+        - {name: bo, id: U3}
+"""
+    )
+    config = slack_config(file)
+    assert config is not None
+    assert [(c.channel, c.name) for c in config.channels()] == [
+        ("C1", None),
+        ("C3", "other"),
+    ]
+    assert config.for_repo("acme/anything").channel == "C1"
+    assert [p.name for p in config.for_channel("C3", "acme/anything").reviewers] == [
+        "bo"
+    ]
+    assert [p.name for p in config.all_reviewers()] == ["bo"]
