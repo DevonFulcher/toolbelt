@@ -43,9 +43,9 @@ export const WHO_TEXT: Record<Who, string> = {
 export const WHO_TONE: Record<Who, Tone> = {
   you: "accent",
   agent: "purple",
-  auto: "purple",
-  ci: "amber",
-  others: "gray",
+  auto: "pink",
+  ci: "orange",
+  others: "teal",
   none: "gray",
 };
 

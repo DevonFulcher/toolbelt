@@ -6898,7 +6898,10 @@
         "amber",
         "gray",
         "purple",
-        "accent"
+        "accent",
+        "teal",
+        "orange",
+        "pink"
       ],
       "type": "string"
     },

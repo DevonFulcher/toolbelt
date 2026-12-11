@@ -83,7 +83,7 @@
         {
           "kind": "next_wait_review",
           "label": "Waiting for review",
-          "tone": "gray",
+          "tone": "teal",
           "meaning": "Waiting for a reviewer.",
           "drawn": true
         },
@@ -104,7 +104,7 @@
         {
           "kind": "next_await_reply",
           "label": "Waiting for replies",
-          "tone": "gray",
+          "tone": "teal",
           "meaning": "You replied to every unresolved review thread: nothing to do until a reviewer answers; it comes back to you as Resolve comments after 24 hours.",
           "drawn": true
         },
@@ -118,7 +118,7 @@
         {
           "kind": "next_wait_ci",
           "label": "Waiting on CI",
-          "tone": "amber",
+          "tone": "orange",
           "meaning": "CI is running.",
           "drawn": true
         },
@@ -139,7 +139,7 @@
         {
           "kind": "next_blocked",
           "label": "Blocked on parent",
-          "tone": "gray",
+          "tone": "teal",
           "meaning": "Approved, but its parent PR is not merged yet.",
           "drawn": true
         },
@@ -153,7 +153,7 @@
         {
           "kind": "next_autonomous",
           "label": "Autonomous agent",
-          "tone": "purple",
+          "tone": "pink",
           "meaning": "One of toolbelt's autonomous agents is working on this task (a claim file; the action it replaced is in the tooltip).",
           "drawn": true
         },
@@ -214,21 +214,21 @@
         {
           "kind": "blockers_autonomous",
           "label": "Blocked on an autonomous agent",
-          "tone": "purple",
+          "tone": "pink",
           "meaning": "One of toolbelt's autonomous agents holds the task.",
           "drawn": true
         },
         {
           "kind": "blockers_ci",
           "label": "Blocked on CI",
-          "tone": "amber",
+          "tone": "orange",
           "meaning": "CI is running.",
           "drawn": true
         },
         {
           "kind": "blockers_teammates",
           "label": "Blocked on teammates",
-          "tone": "gray",
+          "tone": "teal",
           "meaning": "A reviewer, a Slack post or a parent PR that is waiting on one has the ball.",
           "drawn": true
         },
@@ -372,7 +372,7 @@
         {
           "kind": "ci_running",
           "label": "Waiting on CI",
-          "tone": "amber",
+          "tone": "orange",
           "meaning": "From a push until that commit's checks completed, whatever their outcome (CI takes time to run even when it fails).",
           "drawn": true
         },
@@ -393,14 +393,14 @@
         {
           "kind": "ci_waiting_for_approval",
           "label": "CI waiting for approval",
-          "tone": "amber",
+          "tone": "orange",
           "meaning": "The latest commit's checks passed, but a workflow run is waiting for someone to approve it (`action_required`) and the required checks have not all reported.",
           "drawn": true
         },
         {
           "kind": "ci_not_run",
           "label": "Required check not run",
-          "tone": "amber",
+          "tone": "orange",
           "meaning": "The latest commit's checks passed, but a check the base branch requires has not reported.",
           "drawn": true
         },
@@ -613,14 +613,14 @@
         {
           "kind": "claim_autonomous_worktree",
           "label": "Autonomous (worktree)",
-          "tone": "amber",
+          "tone": "pink",
           "meaning": "An autonomous agent held a claim on the worktree.",
           "drawn": true
         },
         {
           "kind": "claim_autonomous_ref",
           "label": "Autonomous (ref)",
-          "tone": "amber",
+          "tone": "pink",
           "meaning": "An autonomous agent claimed the task by branch or ticket.",
           "drawn": true
         },
@@ -1006,7 +1006,7 @@
     },
     "next_wait_review": {
       "label": "Waiting for review",
-      "tone": "gray",
+      "tone": "teal",
       "legend": "Waiting for a reviewer."
     },
     "next_address_review": {
@@ -1021,7 +1021,7 @@
     },
     "next_await_reply": {
       "label": "Waiting for replies",
-      "tone": "gray",
+      "tone": "teal",
       "legend": "You replied to every unresolved review thread: nothing to do until a reviewer answers; it comes back to you as Resolve comments after 24 hours."
     },
     "next_resolve_conflicts": {
@@ -1031,7 +1031,7 @@
     },
     "next_wait_ci": {
       "label": "Waiting on CI",
-      "tone": "amber",
+      "tone": "orange",
       "legend": "CI is running."
     },
     "next_fix_ci": {
@@ -1046,7 +1046,7 @@
     },
     "next_blocked": {
       "label": "Blocked on parent",
-      "tone": "gray",
+      "tone": "teal",
       "legend": "Approved, but its parent PR is not merged yet."
     },
     "next_claimed": {
@@ -1056,7 +1056,7 @@
     },
     "next_autonomous": {
       "label": "Autonomous agent",
-      "tone": "purple",
+      "tone": "pink",
       "legend": "One of toolbelt's autonomous agents is working on this task (a claim file; the action it replaced is in the tooltip)."
     },
     "next_deciding": {
@@ -1086,17 +1086,17 @@
     },
     "blockers_autonomous": {
       "label": "Blocked on an autonomous agent",
-      "tone": "purple",
+      "tone": "pink",
       "legend": "One of toolbelt's autonomous agents holds the task."
     },
     "blockers_ci": {
       "label": "Blocked on CI",
-      "tone": "amber",
+      "tone": "orange",
       "legend": "CI is running."
     },
     "blockers_teammates": {
       "label": "Blocked on teammates",
-      "tone": "gray",
+      "tone": "teal",
       "legend": "A reviewer, a Slack post or a parent PR that is waiting on one has the ball."
     },
     "blockers_none": {
@@ -1151,7 +1151,7 @@
     },
     "ci_running": {
       "label": "Waiting on CI",
-      "tone": "amber",
+      "tone": "orange",
       "legend": "From a push until that commit's checks completed, whatever their outcome (CI takes time to run even when it fails)."
     },
     "ci_failed": {
@@ -1166,12 +1166,12 @@
     },
     "ci_waiting_for_approval": {
       "label": "CI waiting for approval",
-      "tone": "amber",
+      "tone": "orange",
       "legend": "The latest commit's checks passed, but a workflow run is waiting for someone to approve it (`action_required`) and the required checks have not all reported."
     },
     "ci_not_run": {
       "label": "Required check not run",
-      "tone": "amber",
+      "tone": "orange",
       "legend": "The latest commit's checks passed, but a check the base branch requires has not reported."
     },
     "ci_none": {
@@ -1271,12 +1271,12 @@
     },
     "claim_autonomous_worktree": {
       "label": "Autonomous (worktree)",
-      "tone": "amber",
+      "tone": "pink",
       "legend": "An autonomous agent held a claim on the worktree."
     },
     "claim_autonomous_ref": {
       "label": "Autonomous (ref)",
-      "tone": "amber",
+      "tone": "pink",
       "legend": "An autonomous agent claimed the task by branch or ticket."
     },
     "claim_none": {

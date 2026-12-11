@@ -3,12 +3,14 @@
   --bg: #fafafa; --fg: #1f2328; --muted: #6a737d; --line: #d8dee4; --card: #fff;
   --accent: #0969da;
   --green: #1a7f37; --red: #cf222e; --amber: #9a6700; --purple: #8250df; --gray: #6a737d;
+  --teal: #0a7f8c; --orange: #e16f24; --pink: #bf3989;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #0d1117; --fg: #e6edf3; --muted: #8b949e; --line: #30363d; --card: #161b22;
     --accent: #58a6ff;
     --green: #3fb950; --red: #f85149; --amber: #d29922; --purple: #a371f7; --gray: #8b949e;
+    --teal: #39c5cf; --orange: #f0883e; --pink: #db61a2;
   }
 }
 * { box-sizing: border-box; }
@@ -167,6 +169,8 @@ a.pill:focus-visible, .pill-button:focus-visible { outline: 2px solid var(--acce
              color: var(--muted); border: 1px dashed var(--line); border-radius: 6px; opacity: .75; }
 .card-stub .branch { font-size: 12px; min-width: 0; overflow-wrap: anywhere; }
 .card-stub .rollup { align-items: center; }
+.stub-below { flex-basis: 100%; list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; }
+.stub-below li { margin-left: calc(var(--level, 1) * var(--step)); min-width: 0; }
 .card-stub .fold-tab { top: 50%; transform: translateY(-50%); }
 .card-stub[data-folded] { opacity: 1; border-style: solid; }
 .s-branch .slot-value, .s-parent .slot-value, .s-next .slot-value, .s-estimate .slot-value { white-space: normal; overflow: visible; }
@@ -245,6 +249,9 @@ a.pill:focus-visible, .pill-button:focus-visible { outline: 2px solid var(--acce
 .tone-gray { --tone: var(--gray); }
 .tone-purple { --tone: var(--purple); }
 .tone-accent { --tone: var(--accent); }
+.tone-teal { --tone: var(--teal); }
+.tone-orange { --tone: var(--orange); }
+.tone-pink { --tone: var(--pink); }
 .tl { display: grid; gap: 4px; }
 .tl-body { display: flex; gap: 6px 16px; align-items: flex-start; flex-wrap: wrap; }
 .tl-left { flex: 1 1 24rem; min-width: 0; display: grid; gap: 2px; }

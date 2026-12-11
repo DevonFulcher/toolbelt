@@ -60,13 +60,18 @@ from toolbelt.ui.pr_history import Flags, replay
 type TaskId = str
 
 # Colour tokens; the page's stylesheet maps each to a colour variable.
-type Tone = Literal["green", "red", "amber", "gray", "purple", "accent"]
+type Tone = Literal[
+    "green", "red", "amber", "gray", "purple", "accent", "teal", "orange", "pink"
+]
 GREEN: Tone = "green"
 RED: Tone = "red"
 AMBER: Tone = "amber"
 GRAY: Tone = "gray"
 PURPLE: Tone = "purple"
 ACCENT: Tone = "accent"
+TEAL: Tone = "teal"
+ORANGE: Tone = "orange"
+PINK: Tone = "pink"
 
 
 @dataclass(frozen=True)
@@ -145,12 +150,12 @@ _NEXT_SPANS: dict[str, Span] = {
     ),
     na.AWAIT_REPLY: Span(
         "Waiting for replies",
-        GRAY,
+        TEAL,
         "You replied to every unresolved review thread: nothing to do until a "
         "reviewer answers; it comes back to you as Resolve comments after 24 hours.",
     ),
     na.FIX_CI: Span("Fix / re-run CI", RED, "CI failed."),
-    na.WAIT_CI: Span("Waiting on CI", AMBER, "CI is running."),
+    na.WAIT_CI: Span("Waiting on CI", ORANGE, "CI is running."),
     na.PUBLISH: Span(
         "Publish PR in GitHub",
         ACCENT,
@@ -163,10 +168,10 @@ _NEXT_SPANS: dict[str, Span] = {
         "assumed to succeed, so nothing waits on you.",
     ),
     na.BLOCKED: Span(
-        "Blocked on parent", GRAY, "Approved, but its parent PR is not merged yet."
+        "Blocked on parent", TEAL, "Approved, but its parent PR is not merged yet."
     ),
     na.MERGE: Span("Merge", GREEN, "Approved and ready to merge."),
-    na.WAIT_REVIEW: Span("Waiting for review", GRAY, "Waiting for a reviewer."),
+    na.WAIT_REVIEW: Span("Waiting for review", TEAL, "Waiting for a reviewer."),
     na.REQUEST_REVIEW: Span(
         "Request review", ACCENT, "Ready, but nobody was asked to review."
     ),
@@ -195,7 +200,7 @@ _NEXT_SPANS: dict[str, Span] = {
     ),
     na.AUTONOMOUS: Span(
         "Autonomous agent",
-        PURPLE,
+        PINK,
         "One of toolbelt's autonomous agents is working on this task (a claim "
         "file; the action it replaced is in the tooltip).",
     ),
@@ -227,13 +232,13 @@ _BLOCKER_SPANS: dict[str, Span] = {
     ),
     na.BLOCKER_AUTONOMOUS: Span(
         "Blocked on an autonomous agent",
-        PURPLE,
+        PINK,
         "One of toolbelt's autonomous agents holds the task.",
     ),
-    na.BLOCKER_CI: Span("Blocked on CI", AMBER, "CI is running."),
+    na.BLOCKER_CI: Span("Blocked on CI", ORANGE, "CI is running."),
     na.BLOCKER_TEAMMATES: Span(
         "Blocked on teammates",
-        GRAY,
+        TEAL,
         "A reviewer, a Slack post or a parent PR that is waiting on one has the ball.",
     ),
 }
@@ -1267,7 +1272,7 @@ LANE_LIST: tuple[Lane, ...] = (
         phases={
             "ci_running": Span(
                 "Waiting on CI",
-                AMBER,
+                ORANGE,
                 "From a push until that commit's checks completed, whatever "
                 "their outcome (CI takes time to run even when it fails).",
             ),
@@ -1285,14 +1290,14 @@ LANE_LIST: tuple[Lane, ...] = (
             ),
             "ci_waiting_for_approval": Span(
                 "CI waiting for approval",
-                AMBER,
+                ORANGE,
                 "The latest commit's checks passed, but a workflow run is waiting "
                 "for someone to approve it (`action_required`) and the required "
                 "checks have not all reported.",
             ),
             "ci_not_run": Span(
                 "Required check not run",
-                AMBER,
+                ORANGE,
                 "The latest commit's checks passed, but a check the base branch "
                 "requires has not reported.",
             ),
@@ -1429,12 +1434,12 @@ LANE_LIST: tuple[Lane, ...] = (
             ),
             "claim_autonomous_worktree": Span(
                 "Autonomous (worktree)",
-                AMBER,
+                PINK,
                 "An autonomous agent held a claim on the worktree.",
             ),
             "claim_autonomous_ref": Span(
                 "Autonomous (ref)",
-                AMBER,
+                PINK,
                 "An autonomous agent claimed the task by branch or ticket.",
             ),
         },

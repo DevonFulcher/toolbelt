@@ -199,7 +199,7 @@ export type UntrackedPrs = UntrackedLoading | UntrackedLoaded | UntrackedFailed;
 export type ProposalTag = "not_relevant" | "too_big" | "already_done" | "wrong_repo" | "low_value" | "unclear";
 export type ProposalStatus = "pending" | "approved" | "rejected";
 export type FileApprovalState = "approved" | "changes_requested";
-export type Tone = "green" | "red" | "amber" | "gray" | "purple" | "accent";
+export type Tone = "green" | "red" | "amber" | "gray" | "purple" | "accent" | "teal" | "orange" | "pink";
 export type FilterKey = "next" | "pr" | "ci" | "review" | "comments" | "merge";
 
 /**

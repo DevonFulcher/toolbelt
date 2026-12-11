@@ -1192,6 +1192,20 @@ export const Stub = memo(function Stub({
   const rolled = useApp((s) =>
     folded && descendants > 0 ? JSON.stringify(rollup(subtreeIds(s, id), (key) => s.statuses[key])) : "",
   );
+  // Each hidden descendant with its level below this branch, in tree order, as
+  // JSON so the selector returns a primitive.
+  const below = useApp((s) => {
+    if (!folded) return "";
+    const out: { id: string; name: string; level: number }[] = [];
+    const walk = (parent: string, level: number) => {
+      for (const child of s.branchesById[parent]?.children ?? []) {
+        out.push({ id: child.id, name: s.branchesById[child.id]?.name ?? child.id, level });
+        walk(child.id, level + 1);
+      }
+    };
+    walk(id, 1);
+    return JSON.stringify(out);
+  });
   if (!branch || !repo) return null;
   const text =
     status.load === "loaded" && status.pr !== "none"
@@ -1230,6 +1244,15 @@ export const Stub = memo(function Stub({
           {summary.done > 0 && <Pill tone={WHO_TONE.none}>{`${WHO_TEXT.none}: ${summary.done}`}</Pill>}
           {summary.loading > 0 && <Pill tone="gray">{`loading: ${summary.loading}`}</Pill>}
         </div>
+      )}
+      {below && (
+        <ul className="stub-below" aria-label="Collapsed branches stacked below">
+          {(JSON.parse(below) as { id: string; name: string; level: number }[]).map((d) => (
+            <li key={d.id} style={{ "--level": d.level } as CSSProperties}>
+              <span>↳</span> <span className="branch">{d.name}</span>
+            </li>
+          ))}
+        </ul>
       )}
     </div>
   );
