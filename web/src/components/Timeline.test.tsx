@@ -1,4 +1,4 @@
-import { act, fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, test } from "vitest";
 import type { LaneState, TimelineLane } from "../api/generated";
 import {
@@ -106,12 +106,10 @@ describe("a card's timeline", () => {
     expect(document.querySelector("[class*='tl-k-']")).toBeNull();
   });
 
-  test("has no commit dots, force pushes, Expand or Hide commits, and no legend toggle", () => {
+  test("has no commit dots, force pushes, Expand or Hide commits", () => {
     show();
 
     expect(document.querySelector(".tl-faint")).toBeNull();
-    expect(screen.queryByRole("button", { name: "?" })).toBeNull();
-    expect(document.querySelector(".tl-legend")).toBeNull();
     expect(screen.queryByRole("button", { name: /commits/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /Expand|Collapse/ })).toBeNull();
     expect(document.querySelector(".tl-list")).toBeNull();
@@ -236,6 +234,55 @@ describe("a card's timeline", () => {
     });
 
     expect(rows().map(label)).toEqual(["PR", "Review", "CI", "Agent runs"]);
+  });
+
+  test("the key is built from each lane's own legend and toggles with ?", () => {
+    show();
+    expect(document.querySelector(".tl-legend")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "?" }));
+
+    const legend = within(document.querySelector(".tl-legend") as HTMLElement);
+    for (const spec of catalog.lanes.filter((lane) => lane.legend.some((entry) => entry.drawn))) {
+      expect(legend.getAllByText(spec.label).length, spec.id).toBeGreaterThan(0);
+      for (const entry of spec.legend) {
+        expect(legend.getAllByText(entry.label).length, entry.kind).toBeGreaterThan(0);
+        // The swatch has the tone the lane's bars of that kind are drawn in.
+        expect(entry.tone, entry.kind).toBe(catalog.lane_phases[entry.kind].tone);
+      }
+    }
+    for (const item of catalog.not_represented) {
+      expect(legend.getAllByText(item.label).length).toBeGreaterThan(0);
+    }
+    for (const lane of catalog.lanes.filter((spec) => spec.derivation)) {
+      expect(legend.getAllByText(lane.derivation).length, lane.id).toBeGreaterThan(0);
+    }
+    expect(legend.getByText("Weekday line")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "?" })).toHaveAttribute("aria-pressed", "true");
+    // No markers are drawn, so the key has no marker entries.
+    expect(document.querySelector(".tl-legend .tl-mark")).toBeNull();
+  });
+
+  test("a swatch has the colour class its bars have", () => {
+    show();
+    fireEvent.click(screen.getByRole("button", { name: "?" }));
+
+    const approved = catalog.lane_phases.review_is_approved;
+    const swatch = within(document.querySelector(".tl-legend") as HTMLElement)
+      .getAllByText(approved.label)[0]!
+      .previousElementSibling as HTMLElement;
+    expect(swatch).toHaveClass(`tone-${approved.tone}`);
+  });
+
+  test("the key stays open through a live update", () => {
+    const { store } = show();
+    fireEvent.click(screen.getByRole("button", { name: "?" }));
+
+    act(() => {
+      store.getState().extrasChanged(cardExtras(branchExtras("1:devon/a", { lanes: [...lanes, agentRun(2 * HOUR, HOUR)] })));
+    });
+
+    expect(document.querySelector(".tl-legend")).not.toBeNull();
   });
 
   test("a minute-old PR still lays out", () => {

@@ -4,6 +4,12 @@ import { dayGrid, gridDensity, visibleDays } from "../logic/dayGrid";
 /** Width assumed where nothing can be measured (a zero-width layout). */
 const UNMEASURED_PX = 600;
 
+/** What the decoration drawn by `DayGrid` means, for the timeline's key. */
+export const DAY_GRID_KEY = {
+  line: "A line at each local midnight, labelled with the weekday that starts there (every day, or only Mondays when crowded).",
+  weekend: "Saturday 00:00 to Monday 00:00, local time. Not a state; it only helps read durations.",
+} as const;
+
 /**
  * The calendar decoration behind the timeline's axis: a band per
  * weekend and a line at each local midnight, labelled with its weekday. It fills the track, ignores the pointer and is

@@ -29,7 +29,157 @@
         "next_done",
         "next_acknowledge"
       ],
-      "recorded": false
+      "recorded": false,
+      "legend": [
+        {
+          "kind": "next_open_pr",
+          "label": "Open PR",
+          "tone": "amber",
+          "meaning": "No PR yet: open one.",
+          "drawn": true
+        },
+        {
+          "kind": "next_personal_review",
+          "label": "Personal review",
+          "tone": "accent",
+          "meaning": "A validate run reviewed the branch: read its diff, then approve it (which opens the PR) or request changes.",
+          "drawn": true
+        },
+        {
+          "kind": "next_publish",
+          "label": "Publish PR in GitHub",
+          "tone": "accent",
+          "meaning": "A draft with no failing CI: mark it ready; running checks continue.",
+          "drawn": true
+        },
+        {
+          "kind": "next_publishing",
+          "label": "Publishing PR…",
+          "tone": "gray",
+          "meaning": "Being marked ready, or posted in Slack once ready, in the background; assumed to succeed, so nothing waits on you.",
+          "drawn": true
+        },
+        {
+          "kind": "next_request_review",
+          "label": "Request review",
+          "tone": "accent",
+          "meaning": "Ready, but nobody was asked to review.",
+          "drawn": true
+        },
+        {
+          "kind": "next_post_slack",
+          "label": "Post in Slack",
+          "tone": "accent",
+          "meaning": "Ready for review: post it in the review channel in Slack.",
+          "drawn": true
+        },
+        {
+          "kind": "next_bump_slack",
+          "label": "Bump in Slack",
+          "tone": "amber",
+          "meaning": "Posted in Slack over a working day ago (weekends do not count) and nobody has reviewed or commented: bump it.",
+          "drawn": true
+        },
+        {
+          "kind": "next_wait_review",
+          "label": "Waiting for review",
+          "tone": "gray",
+          "meaning": "Waiting for a reviewer.",
+          "drawn": true
+        },
+        {
+          "kind": "next_address_review",
+          "label": "Address review",
+          "tone": "red",
+          "meaning": "A reviewer requested changes.",
+          "drawn": true
+        },
+        {
+          "kind": "next_resolve_comments",
+          "label": "Resolve comments",
+          "tone": "amber",
+          "meaning": "Unresolved review threads remain.",
+          "drawn": true
+        },
+        {
+          "kind": "next_await_reply",
+          "label": "Waiting for replies",
+          "tone": "gray",
+          "meaning": "You replied to every unresolved review thread: nothing to do until a reviewer answers; it comes back to you as Resolve comments after 24 hours.",
+          "drawn": true
+        },
+        {
+          "kind": "next_resolve_conflicts",
+          "label": "Resolve conflicts",
+          "tone": "red",
+          "meaning": "The PR has merge conflicts.",
+          "drawn": true
+        },
+        {
+          "kind": "next_wait_ci",
+          "label": "Waiting on CI",
+          "tone": "amber",
+          "meaning": "CI is running.",
+          "drawn": true
+        },
+        {
+          "kind": "next_fix_ci",
+          "label": "Fix / re-run CI",
+          "tone": "red",
+          "meaning": "CI failed.",
+          "drawn": true
+        },
+        {
+          "kind": "next_merge",
+          "label": "Merge",
+          "tone": "green",
+          "meaning": "Approved and ready to merge.",
+          "drawn": true
+        },
+        {
+          "kind": "next_blocked",
+          "label": "Blocked on parent",
+          "tone": "gray",
+          "meaning": "Approved, but its parent PR is not merged yet.",
+          "drawn": true
+        },
+        {
+          "kind": "next_claimed",
+          "label": "With an agent",
+          "tone": "purple",
+          "meaning": "An agent session has claimed this task and is working on it (a claim file; the action it replaced is in the tooltip).",
+          "drawn": true
+        },
+        {
+          "kind": "next_autonomous",
+          "label": "Autonomous agent",
+          "tone": "purple",
+          "meaning": "One of toolbelt's autonomous agents is working on this task (a claim file; the action it replaced is in the tooltip).",
+          "drawn": true
+        },
+        {
+          "kind": "next_deciding",
+          "label": "Deciding",
+          "tone": "amber",
+          "meaning": "An agent asked a question about this task and is waiting for the answer (the action it replaced is in the tooltip).",
+          "drawn": true
+        },
+        {
+          "kind": "next_done",
+          "label": "Done",
+          "tone": "gray",
+          "meaning": "Merged or closed.",
+          "drawn": false
+        },
+        {
+          "kind": "next_acknowledge",
+          "label": "Acknowledge",
+          "tone": "amber",
+          "meaning": "Merged, but it received review comments: read them, then acknowledge.",
+          "drawn": false
+        }
+      ],
+      "derivation": "Derived, not recorded: each span is the next action that the other lanes' states implied during that stretch."
     },
     {
       "id": "blockers",
@@ -45,7 +195,52 @@
       "resting": [
         "blockers_none"
       ],
-      "recorded": false
+      "recorded": false,
+      "legend": [
+        {
+          "kind": "blockers_me",
+          "label": "Blocked on me",
+          "tone": "amber",
+          "meaning": "Something is yours to do: fix, resolve, publish, post, request review or merge.",
+          "drawn": true
+        },
+        {
+          "kind": "blockers_agent",
+          "label": "Blocked on an agent",
+          "tone": "purple",
+          "meaning": "An agent session (or a person) has claimed the task and is working on it.",
+          "drawn": true
+        },
+        {
+          "kind": "blockers_autonomous",
+          "label": "Blocked on an autonomous agent",
+          "tone": "purple",
+          "meaning": "One of toolbelt's autonomous agents holds the task.",
+          "drawn": true
+        },
+        {
+          "kind": "blockers_ci",
+          "label": "Blocked on CI",
+          "tone": "amber",
+          "meaning": "CI is running.",
+          "drawn": true
+        },
+        {
+          "kind": "blockers_teammates",
+          "label": "Blocked on teammates",
+          "tone": "gray",
+          "meaning": "A reviewer, a Slack post or a parent PR that is waiting on one has the ball.",
+          "drawn": true
+        },
+        {
+          "kind": "blockers_none",
+          "label": "Nothing",
+          "tone": "gray",
+          "meaning": "Merged or closed: nothing is waiting on anyone.",
+          "drawn": false
+        }
+      ],
+      "derivation": "Derived, not recorded: one span per distinct set of things the branch was blocked on, replayed from the other lanes' states."
     },
     {
       "id": "pr",
@@ -67,7 +262,45 @@
         "pr_closed"
       ],
       "resting": [],
-      "recorded": true
+      "recorded": true,
+      "legend": [
+        {
+          "kind": "pr_working",
+          "label": "Working (no PR yet)",
+          "tone": "accent",
+          "meaning": "From the task's start until the PR was opened (or until now).",
+          "drawn": true
+        },
+        {
+          "kind": "pr_draft",
+          "label": "In draft",
+          "tone": "gray",
+          "meaning": "Not yet ready for review.",
+          "drawn": true
+        },
+        {
+          "kind": "pr_open",
+          "label": "Open",
+          "tone": "green",
+          "meaning": "An open PR, ready for review.",
+          "drawn": true
+        },
+        {
+          "kind": "pr_merged",
+          "label": "Merged",
+          "tone": "purple",
+          "meaning": "The PR was merged.",
+          "drawn": true
+        },
+        {
+          "kind": "pr_closed",
+          "label": "Closed",
+          "tone": "red",
+          "meaning": "The PR was closed without merging.",
+          "drawn": true
+        }
+      ],
+      "derivation": ""
     },
     {
       "id": "review",
@@ -87,7 +320,38 @@
       "resting": [
         "review_none"
       ],
-      "recorded": true
+      "recorded": true,
+      "legend": [
+        {
+          "kind": "review_waiting",
+          "label": "Waiting for review",
+          "tone": "amber",
+          "meaning": "Ready, with a review request outstanding.",
+          "drawn": true
+        },
+        {
+          "kind": "review_is_approved",
+          "label": "Approved",
+          "tone": "green",
+          "meaning": "From an approving review until merge or now. Ends early at the first push after it when the PR is no longer approved (a stale approval), or when that reviewer then requests changes.",
+          "drawn": true
+        },
+        {
+          "kind": "review_is_changes_requested",
+          "label": "Changes requested",
+          "tone": "red",
+          "meaning": "From a reviewer requesting changes until they approve or dismiss it.",
+          "drawn": true
+        },
+        {
+          "kind": "review_none",
+          "label": "No review",
+          "tone": "gray",
+          "meaning": "Nobody was asked to review.",
+          "drawn": false
+        }
+      ],
+      "derivation": ""
     },
     {
       "id": "ci",
@@ -103,7 +367,52 @@
       "resting": [
         "ci_none"
       ],
-      "recorded": true
+      "recorded": true,
+      "legend": [
+        {
+          "kind": "ci_running",
+          "label": "Waiting on CI",
+          "tone": "amber",
+          "meaning": "From a push until that commit's checks completed, whatever their outcome (CI takes time to run even when it fails).",
+          "drawn": true
+        },
+        {
+          "kind": "ci_failed",
+          "label": "CI failed",
+          "tone": "red",
+          "meaning": "From the checks completing with a failure until the next push. (Without a known completion time, from the push.)",
+          "drawn": true
+        },
+        {
+          "kind": "ci_success",
+          "label": "CI passed",
+          "tone": "green",
+          "meaning": "From the checks of the latest commit completing with a pass until the next push.",
+          "drawn": true
+        },
+        {
+          "kind": "ci_waiting_for_approval",
+          "label": "CI waiting for approval",
+          "tone": "amber",
+          "meaning": "The latest commit's checks passed, but a workflow run is waiting for someone to approve it (`action_required`) and the required checks have not all reported.",
+          "drawn": true
+        },
+        {
+          "kind": "ci_not_run",
+          "label": "Required check not run",
+          "tone": "amber",
+          "meaning": "The latest commit's checks passed, but a check the base branch requires has not reported.",
+          "drawn": true
+        },
+        {
+          "kind": "ci_none",
+          "label": "No CI",
+          "tone": "gray",
+          "meaning": "No checks are configured.",
+          "drawn": false
+        }
+      ],
+      "derivation": ""
     },
     {
       "id": "git",
@@ -116,7 +425,31 @@
         "git_clean",
         "git_none"
       ],
-      "recorded": true
+      "recorded": true,
+      "legend": [
+        {
+          "kind": "git_conflicting",
+          "label": "Conflicting",
+          "tone": "red",
+          "meaning": "The PR conflicted with its base, as `tt ui` saw it (the start is when it was first seen).",
+          "drawn": true
+        },
+        {
+          "kind": "git_clean",
+          "label": "Clean",
+          "tone": "green",
+          "meaning": "The PR merges cleanly with its base.",
+          "drawn": false
+        },
+        {
+          "kind": "git_none",
+          "label": "No PR",
+          "tone": "gray",
+          "meaning": "No open PR to merge.",
+          "drawn": false
+        }
+      ],
+      "derivation": ""
     },
     {
       "id": "comments",
@@ -128,7 +461,24 @@
       "resting": [
         "comments_none"
       ],
-      "recorded": true
+      "recorded": true,
+      "legend": [
+        {
+          "kind": "comments_open",
+          "label": "Unresolved threads",
+          "tone": "amber",
+          "meaning": "The PR had unresolved review threads, as `tt ui` saw (the start is when it was first seen).",
+          "drawn": true
+        },
+        {
+          "kind": "comments_none",
+          "label": "No unresolved threads",
+          "tone": "green",
+          "meaning": "Every review thread is resolved.",
+          "drawn": false
+        }
+      ],
+      "derivation": ""
     },
     {
       "id": "agent",
@@ -147,7 +497,73 @@
       "resting": [
         "agent_none"
       ],
-      "recorded": true
+      "recorded": true,
+      "legend": [
+        {
+          "kind": "agent_running",
+          "label": "Agent working",
+          "tone": "accent",
+          "meaning": "An autonomous agent run was working on it.",
+          "drawn": true
+        },
+        {
+          "kind": "agent_deciding",
+          "label": "Agent asked you",
+          "tone": "amber",
+          "meaning": "A run asked a question and waited for the answer.",
+          "drawn": true
+        },
+        {
+          "kind": "agent_succeeded",
+          "label": "Agent run done",
+          "tone": "green",
+          "meaning": "An autonomous agent run that finished.",
+          "drawn": true
+        },
+        {
+          "kind": "agent_failed",
+          "label": "Agent run failed",
+          "tone": "red",
+          "meaning": "An autonomous agent run that failed.",
+          "drawn": true
+        },
+        {
+          "kind": "agent_timed_out",
+          "label": "Agent run timed out",
+          "tone": "red",
+          "meaning": "A run that hit its time limit.",
+          "drawn": true
+        },
+        {
+          "kind": "agent_cap_reached",
+          "label": "Agent run capped",
+          "tone": "red",
+          "meaning": "A run that hit its turn or cost cap.",
+          "drawn": true
+        },
+        {
+          "kind": "agent_stopped",
+          "label": "Agent run stopped",
+          "tone": "gray",
+          "meaning": "A run you stopped.",
+          "drawn": true
+        },
+        {
+          "kind": "agent_abandoned",
+          "label": "Agent run abandoned",
+          "tone": "gray",
+          "meaning": "A run `tt ui` lost track of (it restarted while the run was working).",
+          "drawn": true
+        },
+        {
+          "kind": "agent_none",
+          "label": "No run",
+          "tone": "gray",
+          "meaning": "No autonomous agent has run.",
+          "drawn": false
+        }
+      ],
+      "derivation": ""
     },
     {
       "id": "claim",
@@ -164,7 +580,59 @@
       "resting": [
         "claim_none"
       ],
-      "recorded": true
+      "recorded": true,
+      "legend": [
+        {
+          "kind": "claim_agent_worktree",
+          "label": "Agent session (worktree)",
+          "tone": "purple",
+          "meaning": "An interactive agent session held a claim on the task's worktree.",
+          "drawn": true
+        },
+        {
+          "kind": "claim_agent_ref",
+          "label": "Agent session (ref)",
+          "tone": "purple",
+          "meaning": "An interactive agent session claimed the task by branch or ticket, without editing its worktree.",
+          "drawn": true
+        },
+        {
+          "kind": "claim_human_worktree",
+          "label": "You (worktree)",
+          "tone": "accent",
+          "meaning": "A human held a claim on the worktree.",
+          "drawn": true
+        },
+        {
+          "kind": "claim_human_ref",
+          "label": "You (ref)",
+          "tone": "accent",
+          "meaning": "A human claimed the task by branch or ticket.",
+          "drawn": true
+        },
+        {
+          "kind": "claim_autonomous_worktree",
+          "label": "Autonomous (worktree)",
+          "tone": "amber",
+          "meaning": "An autonomous agent held a claim on the worktree.",
+          "drawn": true
+        },
+        {
+          "kind": "claim_autonomous_ref",
+          "label": "Autonomous (ref)",
+          "tone": "amber",
+          "meaning": "An autonomous agent claimed the task by branch or ticket.",
+          "drawn": true
+        },
+        {
+          "kind": "claim_none",
+          "label": "Not claimed",
+          "tone": "gray",
+          "meaning": "Nobody holds a claim on it.",
+          "drawn": false
+        }
+      ],
+      "derivation": ""
     },
     {
       "id": "slack",
@@ -181,7 +649,31 @@
         "slack_not_posted",
         "slack_skipped"
       ],
-      "recorded": true
+      "recorded": true,
+      "legend": [
+        {
+          "kind": "slack_posted",
+          "label": "Shared in Slack",
+          "tone": "accent",
+          "meaning": "The original PR announcement remains posted in Slack.",
+          "drawn": true
+        },
+        {
+          "kind": "slack_not_posted",
+          "label": "Not posted",
+          "tone": "gray",
+          "meaning": "The PR has not been posted in Slack.",
+          "drawn": false
+        },
+        {
+          "kind": "slack_skipped",
+          "label": "Not for Slack",
+          "tone": "gray",
+          "meaning": "The PR was published without a Slack post.",
+          "drawn": false
+        }
+      ],
+      "derivation": ""
     },
     {
       "id": "merge_queue",
@@ -193,7 +685,24 @@
       "resting": [
         "merge_idle"
       ],
-      "recorded": true
+      "recorded": true,
+      "legend": [
+        {
+          "kind": "merge_queued",
+          "label": "Queued to merge",
+          "tone": "purple",
+          "meaning": "Queued: it merges once it is ready.",
+          "drawn": true
+        },
+        {
+          "kind": "merge_idle",
+          "label": "Not queued",
+          "tone": "gray",
+          "meaning": "Not in the merge queue.",
+          "drawn": false
+        }
+      ],
+      "derivation": ""
     },
     {
       "id": "decision",
@@ -207,7 +716,24 @@
       "resting": [
         "decision_none"
       ],
-      "recorded": true
+      "recorded": true,
+      "legend": [
+        {
+          "kind": "decision_pending",
+          "label": "Waiting for your decision",
+          "tone": "amber",
+          "meaning": "An agent asked you a question about this task and waited.",
+          "drawn": true
+        },
+        {
+          "kind": "decision_none",
+          "label": "No question",
+          "tone": "gray",
+          "meaning": "No agent is waiting on you.",
+          "drawn": false
+        }
+      ],
+      "derivation": ""
     },
     {
       "id": "personal_review",
@@ -222,7 +748,24 @@
       "resting": [
         "personal_review_none"
       ],
-      "recorded": true
+      "recorded": true,
+      "legend": [
+        {
+          "kind": "personal_review_waiting",
+          "label": "Validated",
+          "tone": "accent",
+          "meaning": "A validate run reviewed the branch; it waited for your review of its files.",
+          "drawn": true
+        },
+        {
+          "kind": "personal_review_none",
+          "label": "Not validated",
+          "tone": "gray",
+          "meaning": "No validate run has reviewed the branch.",
+          "drawn": false
+        }
+      ],
+      "derivation": ""
     },
     {
       "id": "task",
@@ -232,7 +775,9 @@
       ],
       "phases": [],
       "resting": [],
-      "recorded": true
+      "recorded": true,
+      "legend": [],
+      "derivation": ""
     },
     {
       "id": "jira",
@@ -244,7 +789,17 @@
         "jira_status"
       ],
       "resting": [],
-      "recorded": true
+      "recorded": true,
+      "legend": [
+        {
+          "kind": "jira_status",
+          "label": "Jira status",
+          "tone": "accent",
+          "meaning": "The Jira issue remained in this status during the span.",
+          "drawn": true
+        }
+      ],
+      "derivation": ""
     },
     {
       "id": "siblings",
@@ -257,7 +812,38 @@
         "siblings_inherited",
         "siblings_unknown"
       ],
-      "recorded": false
+      "recorded": false,
+      "legend": [
+        {
+          "kind": "siblings_clean",
+          "label": "Merges cleanly",
+          "tone": "green",
+          "meaning": "The head merges cleanly with every other open task's.",
+          "drawn": false
+        },
+        {
+          "kind": "siblings_conflict",
+          "label": "Conflicts",
+          "tone": "red",
+          "meaning": "Merging its head with another open task's conflicts.",
+          "drawn": false
+        },
+        {
+          "kind": "siblings_inherited",
+          "label": "Conflicts (inherited)",
+          "tone": "amber",
+          "meaning": "It conflicts with another open task only in files their parents already conflict in.",
+          "drawn": false
+        },
+        {
+          "kind": "siblings_unknown",
+          "label": "Not checked",
+          "tone": "gray",
+          "meaning": "The other task's head is not in the local repo, so the merge could not be tried.",
+          "drawn": false
+        }
+      ],
+      "derivation": ""
     }
   ],
   "lane_events": {

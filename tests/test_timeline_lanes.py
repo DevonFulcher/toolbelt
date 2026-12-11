@@ -4,6 +4,7 @@ why not. A lane's slot (``current``) and the newest entry of its row
 (``history``) read the same table of kinds."""
 
 import typing
+from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from enum import Enum
 
@@ -124,6 +125,37 @@ def test_the_catalog_carries_every_lane_kind():
     resting = {kind for lane in catalog.lanes for kind in lane.resting}
     drawn = {kind for lane in catalog.lanes for kind in lane.phases}
     assert not resting & drawn
+
+
+def test_every_lanes_key_lists_each_span_kind_it_can_show():
+    for lane in LANE_LIST:
+        entries = lane.legend()
+        assert [e.kind for e in entries if e.drawn] == list(lane.phases), lane.id
+        assert [e.kind for e in entries if not e.drawn] == list(lane.resting), lane.id
+        for entry in entries:
+            span = LANE_PHASES[entry.kind]
+            assert (entry.label, entry.tone, entry.meaning) == (
+                span.label,
+                span.tone,
+                span.legend,
+            ), entry.kind
+        assert bool(lane.derivation) == (not lane.recorded and bool(lane.phases)), (
+            lane.id
+        )
+
+
+def test_the_catalog_carries_every_lanes_key():
+    catalog = api_models.build_catalog()
+    for spec, lane in zip(catalog.lanes, LANE_LIST, strict=True):
+        assert [e.model_dump() for e in spec.legend] == [
+            asdict(e) for e in lane.legend()
+        ]
+        assert spec.derivation == lane.derivation
+        # The bar a kind draws takes its colour from lane_phases: the key shows that one.
+        for entry in spec.legend:
+            assert entry.tone == getattr(catalog.lane_phases, entry.kind).tone
+    keyed = {e.kind for spec in catalog.lanes for e in spec.legend}
+    assert keyed == set(LANE_PHASES)
 
 
 def test_a_lanes_current_state_is_a_kind_of_that_lane():

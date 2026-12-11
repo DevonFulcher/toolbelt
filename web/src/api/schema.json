@@ -3696,6 +3696,9 @@
     "LaneSpec": {
       "additionalProperties": false,
       "properties": {
+        "derivation": {
+          "type": "string"
+        },
         "events": {
           "items": {
             "$ref": "#/$defs/LaneEventKind"
@@ -3707,6 +3710,12 @@
         },
         "label": {
           "type": "string"
+        },
+        "legend": {
+          "items": {
+            "$ref": "#/$defs/LegendEntry"
+          },
+          "type": "array"
         },
         "phases": {
           "items": {
@@ -3730,7 +3739,9 @@
         "events",
         "phases",
         "resting",
-        "recorded"
+        "recorded",
+        "legend",
+        "derivation"
       ],
       "title": "LaneSpec",
       "type": "object"
@@ -3759,6 +3770,35 @@
         "detail"
       ],
       "title": "LaneState",
+      "type": "object"
+    },
+    "LegendEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "drawn": {
+          "type": "boolean"
+        },
+        "kind": {
+          "$ref": "#/$defs/LanePhaseKind"
+        },
+        "label": {
+          "type": "string"
+        },
+        "meaning": {
+          "type": "string"
+        },
+        "tone": {
+          "$ref": "#/$defs/Tone"
+        }
+      },
+      "required": [
+        "kind",
+        "label",
+        "tone",
+        "meaning",
+        "drawn"
+      ],
+      "title": "LegendEntry",
       "type": "object"
     },
     "Link": {

@@ -1775,12 +1775,21 @@ export interface Span {
   tone: Tone;
 }
 export interface LaneSpec {
+  derivation: string;
   events: LaneEventKind[];
   id: LaneId;
   label: string;
+  legend: LegendEntry[];
   phases: LanePhaseKind[];
   recorded: boolean;
   resting: LanePhaseKind[];
+}
+export interface LegendEntry {
+  drawn: boolean;
+  kind: LanePhaseKind;
+  label: string;
+  meaning: string;
+  tone: Tone;
 }
 export interface NotRepresented {
   label: string;

@@ -272,14 +272,36 @@ a.pill:focus-visible, .pill-button:focus-visible { outline: 2px solid var(--acce
 .tl-lane-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0;
                  font-size: 10px; line-height: 14px; color: var(--muted); }
 .tl-lane-track { position: relative; margin-right: 6px; border-top: 1px dotted var(--line); }
-.tl-lane-phase { position: absolute; top: 3px; height: 9px; border-radius: 3px; opacity: .55;
-                 background: var(--tone, var(--gray)); }
+.tl-lane-phase, .tl-swatch { border-radius: 3px; opacity: .55; background: var(--tone, var(--gray)); }
+.tl-lane-phase { position: absolute; top: 3px; height: 9px; }
 .tl-lane-phase:hover, .tl-lane-phase:focus-visible { opacity: .85; outline: none; }
 .tl-now, .tl-end-cap { position: absolute; right: -1px; top: 2px; bottom: 2px; width: 8px;
                        border-right: 2px solid var(--accent); box-sizing: border-box; }
 .tl-end-cap { border-right-color: var(--line); }
 .tl-now:hover, .tl-now:focus-visible, .tl-end-cap:hover, .tl-end-cap:focus-visible {
   outline: none; border-right-color: var(--fg); }
+
+/* The key: one swatch per span kind, drawn with the bars' own tone rule. */
+.tl-legend-toggle { font-size: 11px; padding: 0 6px; border-radius: 4px; }
+.tl-legend-toggle[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.tl-legend { display: grid; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); gap: 8px 20px;
+             margin-top: 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px;
+             font-size: 12px; white-space: normal;
+             background: color-mix(in srgb, var(--line) 12%, transparent); }
+.tl-legend h4 { margin: 0 0 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em;
+                color: var(--muted); }
+.tl-legend-derivation { margin: 0 0 4px; color: var(--muted); }
+.tl-legend-row { display: grid; grid-template-columns: 2.5rem 8rem minmax(0, 1fr); gap: 0 8px;
+                 align-items: baseline; padding: 1px 0; }
+.tl-sample { color: var(--muted); }
+.tl-swatch { display: inline-block; height: .7rem; width: 2.5rem; }
+.tl-swatch-rest { background: none; opacity: 1; border: 1px dashed var(--tone, var(--gray)); box-sizing: border-box; }
+.tl-swatch-day { display: inline-block; height: .9rem; width: 0;
+                 border-left: 1px solid color-mix(in srgb, var(--muted) 55%, transparent); margin-left: 1rem; }
+.tl-swatch-weekend { display: inline-block; height: .7rem; width: 2.5rem; border-radius: 3px;
+                     background: repeating-linear-gradient(135deg,
+                       color-mix(in srgb, var(--muted) 22%, transparent) 0 2px, transparent 2px 5px);
+                     border: 1px solid var(--line); box-sizing: border-box; }
 
 /* Hover / focus tooltip (one element on the body) */
 .tl-tip { position: fixed; z-index: 100; max-width: 26rem; padding: 6px 9px; font-size: 12px;

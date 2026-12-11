@@ -69,7 +69,7 @@ in `api_models` must be covered by a lane or listed in `NOT_TIMELINE_STATUS`
 with the reason it has no lane. The wire's `LaneEventKind` / `LanePhaseKind`
 and the client's `catalog.lane_events` / `catalog.lane_phases` are built from
 the registry, so the card slot, the row (`web/src/logic/lanes.ts`,
-`Timeline.tsx`) and the legend need no per-kind code. Plain attributes (lines
+`Timeline.tsx`) and the key need no per-kind code. Plain attributes (lines
 changed, ages, the PR title, CI failure count, repo, branch) are not statuses
 and stay ordinary slots.
 
@@ -137,10 +137,26 @@ The aggregate view is an aggregation of the lanes:
   timeline gives. The Slack rules apply from the first recorded post. It is
   joined to a task by `task_id`.
 
+## The key ("?")
+
+The "?" button on a card's timeline opens its key. The key is not written
+anywhere: `Lane.legend()` yields one `LegendEntry` per span kind the lane can
+show (kind, label, tone, meaning from its `Span`, and `drawn`: `False` for a
+`resting` state, which is a pill on the card and has no bar). The catalog
+carries it per lane (`LaneSpec.legend`) together with `derivation`, the text a
+derived lane (Next, Blockers) sets to say how its spans come about instead of
+being recorded. `Legend` in `Timeline.tsx` renders it with the same
+`tone-<tone>` class the bars use, adds the weekday/weekend decoration
+(`DAY_GRID_KEY`, beside the `DayGrid` that draws it) and the list below.
+Events are not drawn, so the key has no entries for them.
+`tests/test_timeline_lanes.py` fails when a lane's key and its phases and
+resting states differ, or when the catalog's key differs from the lane's.
+Whether the key is open is local to the card's timeline.
+
 ## Not on the timeline
 
 `NOT_REPRESENTED` in `timeline_lanes.py` lists what is deliberately absent and
-is shown in the legend: comment threads opening or resolving (GitHub has no
+is shown in the key: comment threads opening or resolving (GitHub has no
 event), a PR becoming conflicting, CI progress between commits, individual
 commits and force pushes (the CI lane shows what each push's checks did),
 stale approvals, the history of being blocked on a parent, conversation

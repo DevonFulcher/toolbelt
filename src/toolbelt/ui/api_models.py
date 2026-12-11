@@ -72,6 +72,14 @@ class Span(Model):
     legend: str
 
 
+class LegendEntry(Model):
+    kind: LanePhaseKind
+    label: str
+    tone: Tone
+    meaning: str
+    drawn: bool
+
+
 class NotRepresented(Model):
     label: str
     why: str
@@ -100,6 +108,10 @@ class LaneSpec(Model):
     resting: list[LanePhaseKind]
     #: Whether the lane has history (a row on the timeline).
     recorded: bool
+    #: The lane's key (``Lane.legend``) and, for a derived lane, how its
+    #: spans are derived.
+    legend: list[LegendEntry]
+    derivation: str
 
 
 class Catalog(Model):
@@ -125,6 +137,8 @@ def build_catalog() -> Catalog:
                     "phases": list(lane.phases),
                     "resting": list(lane.resting),
                     "recorded": lane.recorded,
+                    "legend": [asdict(entry) for entry in lane.legend()],
+                    "derivation": lane.derivation,
                 }
                 for lane in timeline_lanes.LANE_LIST
             ],

@@ -27,8 +27,8 @@ covered type fails ``tests/test_timeline_lanes.py`` until it maps to a kind of
 the lane, and a new status type in ``api_models`` fails it until a lane covers
 it (or ``NOT_TIMELINE_STATUS`` says why it has no lane). The kinds below are
 the wire's ``LaneEventKind`` / ``LanePhaseKind`` and the client's
-``catalog.lane_events`` / ``catalog.lane_phases``, so the card and the legend
-draw them without per-kind code.
+``catalog.lane_events`` / ``catalog.lane_phases``, so the card and the key
+(``Lane.legend``, which the catalog carries per lane) draw them without per-kind code.
 
 Status types are named (they are ``type`` aliases in ``api_models``, which
 builds its wire types from this module). Recorded history is read in
@@ -82,6 +82,19 @@ class Span:
     label: str
     tone: Tone
     legend: str
+
+
+@dataclass(frozen=True)
+class LegendEntry:
+    """One line of a lane's key: a span kind with the colour its bar has."""
+
+    kind: str
+    label: str
+    tone: Tone
+    meaning: str
+    #: ``False``: the state is a pill on the card and has no bar on the
+    #: timeline (a ``resting`` state).
+    drawn: bool
 
 
 # ---- Next's vocabulary ---------------------------------------------------------
@@ -481,6 +494,25 @@ class Lane(ABC):
     #: any is only its latest state.
     recorded: ClassVar[bool] = True
 
+    #: How the lane's spans come about when they are not read from a record
+    #: of its own (a derived lane); empty for a lane that records its history.
+    derivation: ClassVar[str] = ""
+
+    def legend(self) -> tuple[LegendEntry, ...]:
+        """The lane's key: an entry for every span kind it can show, the bars
+        its history draws and then the resting states that have none. The
+        timeline's key is this, so it cannot list a kind the lane does not
+        have or miss one it has."""
+        drawn = (
+            LegendEntry(k, s.label, s.tone, s.legend, True)
+            for k, s in self.phases.items()
+        )
+        rest = (
+            LegendEntry(k, s.label, s.tone, s.legend, False)
+            for k, s in self.resting.items()
+        )
+        return (*drawn, *rest)
+
     @abstractmethod
     def current(self, inputs: LaneInputs) -> LaneState | None:
         """The lane's latest phase of a live branch, ``None`` for no slot."""
@@ -508,6 +540,10 @@ class NextLane(Lane):
     nothing."""
 
     recorded: ClassVar[bool] = False
+    derivation: ClassVar[str] = (
+        "Derived, not recorded: each span is the next action that the other "
+        "lanes' states implied during that stretch."
+    )
 
     def current(self, inputs: LaneInputs) -> LaneState | None:
         action = inputs.action
@@ -527,6 +563,10 @@ class BlockersLane(Lane):
     per distinct set, so it records nothing."""
 
     recorded: ClassVar[bool] = False
+    derivation: ClassVar[str] = (
+        "Derived, not recorded: one span per distinct set of things the "
+        "branch was blocked on, replayed from the other lanes' states."
+    )
 
     def current(self, inputs: LaneInputs) -> LaneState | None:
         blockers = inputs.blockers

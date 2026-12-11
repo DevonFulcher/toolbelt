@@ -1,8 +1,8 @@
-import { memo, useMemo } from "react";
+import { memo, useMemo, useState } from "react";
 import type { Catalog, LaneState, LoadedStatus, TimelineLane } from "../api/generated";
 import { laneRows } from "../logic/lanes";
 import { endTip, nowStates, trackLayout, trackStart, type Track } from "../logic/timeline";
-import { DayGrid } from "./DayGrid";
+import { DAY_GRID_KEY, DayGrid } from "./DayGrid";
 import { TipSource } from "./Tooltip";
 
 /**
@@ -41,6 +41,18 @@ interface TimelineProps {
  */
 export const Timeline = memo(function Timeline({ status, startedAt, catalog, lanes, laneStates, now }: TimelineProps) {
   const track = useMemo(() => trackOf(status, startedAt, lanes), [status, startedAt, lanes]);
+  const [legend, setLegend] = useState(false);
+  const legendButton = (
+    <button
+      type="button"
+      className="tl-legend-toggle"
+      title="What do the colours and spans mean?"
+      aria-pressed={legend}
+      onClick={() => setLegend(!legend)}
+    >
+      ?
+    </button>
+  );
 
   if (trackStart(track) === null) {
     // No start recorded and no PR yet, or no history for it: nothing to put on
@@ -51,9 +63,11 @@ export const Timeline = memo(function Timeline({ status, startedAt, catalog, lan
           <div className="tl-left">
             <div className="tl-ends">
               {track.state === "none" ? "no PR yet: no history to draw" : "PR history unavailable"}
+              {legendButton}
             </div>
           </div>
         </div>
+        {legend && <Legend catalog={catalog} />}
       </div>
     );
   }
@@ -71,6 +85,7 @@ export const Timeline = memo(function Timeline({ status, startedAt, catalog, lan
         <div className="tl-left">
           <div className="tl-ends">
             <span className="tl-start">{layout.startLabel}</span>
+            {legendButton}
             <span className="tl-end">{layout.endLabel}</span>
           </div>
           <div className="tl-lane tl-axis-row">
@@ -117,6 +132,57 @@ export const Timeline = memo(function Timeline({ status, startedAt, catalog, lan
           ))}
         </div>
       </div>
+      {legend && <Legend catalog={catalog} />}
     </div>
   );
 });
+
+/**
+ * What a bar can be, generated from the catalog: each lane's key (its own
+ * `legend`, so a kind the lane has is listed with the tone its bars are drawn
+ * in), then the day decoration the grid draws. Lanes with no bars have no entry.
+ */
+export function Legend({ catalog }: { catalog: Catalog }) {
+  return (
+    <div className="tl-legend">
+      {catalog.lanes
+        .filter((lane) => lane.legend.some((entry) => entry.drawn))
+        .map((lane) => (
+          <section className="tl-legend-part" key={lane.id}>
+            <h4>{lane.label}</h4>
+            {lane.derivation && <p className="tl-legend-derivation">{lane.derivation}</p>}
+            {lane.legend.map((entry) => (
+              <div className="tl-legend-row" key={entry.kind}>
+                <span className={`tl-swatch tone-${entry.tone}${entry.drawn ? "" : " tl-swatch-rest"}`} />
+                <b>{entry.label}</b>
+                <span>{entry.drawn ? entry.meaning : `No bar: ${entry.meaning}`}</span>
+              </div>
+            ))}
+          </section>
+        ))}
+      <section className="tl-legend-part">
+        <h4>Days (decoration)</h4>
+        <div className="tl-legend-row">
+          <span className="tl-swatch-day" />
+          <b>Weekday line</b>
+          <span>{DAY_GRID_KEY.line}</span>
+        </div>
+        <div className="tl-legend-row">
+          <span className="tl-swatch-weekend" />
+          <b>Weekend</b>
+          <span>{DAY_GRID_KEY.weekend}</span>
+        </div>
+      </section>
+      <section className="tl-legend-part">
+        <h4>Not shown</h4>
+        {catalog.not_represented.map((item) => (
+          <div className="tl-legend-row" key={item.label}>
+            <span className="tl-sample">–</span>
+            <b>{item.label}</b>
+            <span>{item.why}</span>
+          </div>
+        ))}
+      </section>
+    </div>
+  );
+}
