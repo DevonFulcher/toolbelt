@@ -3,6 +3,7 @@
 // column sorts by (`sort`; "" where there is nothing to order by, which
 // always sorts last). Both are "" while the status is still loading.
 import type {
+  Blocker,
   Branch,
   CiState,
   LiveStatus,
@@ -32,6 +33,12 @@ export interface Row {
   /** Everything the text filter searches, space-joined. */
   search: string;
   cells: Partial<Record<Column, Cell>>;
+  /**
+   * Everything the branch is blocked on, "me" first (Next names only one);
+   * empty for a merged or closed one, and while the status is loading (the
+   * `next` cell's value is "" then).
+   */
+  blockers: readonly Blocker[];
 }
 
 // Orders the states from most to least urgent ("" sorts last). Typed as
@@ -105,6 +112,7 @@ export function rowOf(
     parent: branch.parent_id,
     order: branch.order,
     search,
+    blockers: status.load === "loaded" ? status.blockers : [],
     cells: {
       repo: { value: String(branch.repo_id), sort: repoName },
       branch: { value: branch.name, sort: branch.name },

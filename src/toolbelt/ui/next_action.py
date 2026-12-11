@@ -116,6 +116,28 @@ WHO_ORDER = [WHO_YOU, WHO_AGENT, WHO_AUTO, WHO_CI, WHO_OTHERS, WHO_NONE]
 #: two in step).
 type Who = Literal["you", "agent", "auto", "others", "ci", "none"]
 
+#: What a branch can be blocked on (see ``blockers``), in the order they sort
+#: and in which the first is a blocker set's main one: "needs me" first.
+BLOCKER_ME: Blocker = "me"
+#: An interactive agent session has claimed the task.
+BLOCKER_AGENT: Blocker = "agent"
+#: One of toolbelt's own autonomous agents holds the task.
+BLOCKER_AUTONOMOUS: Blocker = "autonomous"
+BLOCKER_CI: Blocker = "ci"
+#: A reviewer, Slack, or a parent PR that is waiting on one.
+BLOCKER_TEAMMATES: Blocker = "teammates"
+BLOCKER_ORDER = (
+    BLOCKER_ME,
+    BLOCKER_AGENT,
+    BLOCKER_AUTONOMOUS,
+    BLOCKER_CI,
+    BLOCKER_TEAMMATES,
+)
+
+#: The values above as a type, for the API's wire models (a test keeps the
+#: two in step).
+type Blocker = Literal["me", "agent", "autonomous", "ci", "teammates"]
+
 
 # The rule identifiers a ``NextAction.kind`` can take (see the table above).
 # ``timeline_lanes`` must give each one a timeline representation; a test checks
@@ -316,3 +338,112 @@ def _underlying_action(
     if status.review is ReviewState.REQUESTED:
         return NextAction("Waiting for review", WHO_OTHERS, WAIT_REVIEW)
     return NextAction("Request review", WHO_YOU, REQUEST_REVIEW)
+
+
+def blockers(
+    status: BranchStatus,
+    parent: ParentContext | None,
+    claimed: bool = False,
+    autonomous: bool = False,
+    slack: SlackContext | None = None,
+    deciding: bool = False,
+    validated: bool = False,
+    unacknowledged_comments: bool = False,
+    now: datetime | None = None,
+) -> tuple[Blocker, ...]:
+    """Everything the branch is blocked on, in ``BLOCKER_ORDER``: the set
+    behind ``next_action``'s one winner, from the same inputs. Next picks the
+    first rule that applies; this adds every one that does, so failing CI with a
+    reviewer pending is ``(me, teammates)`` where Next reads "Fix / re-run CI"
+    (you). ``validated`` and ``now`` are accepted so both functions take the same
+    arguments; neither changes the set (a no-PR branch is on you either way,
+    and nothing here waits out a clock).
+
+    ========================  ===========================================
+    fact                      blocked on
+    ========================  ===========================================
+    no PR                     me (Open PR, Personal review)
+    merged, review comments   me (Acknowledge)
+    merged / closed           nothing (Done), whatever else holds it
+    merge conflicts           me
+    changes requested         me
+    CI failed                 me
+    CI waiting for approval,  me
+    a required check not run
+    CI running                ci
+    draft                     me (Publish PR in GitHub), teammates while
+                              it is being published
+    open, not approved,       me (Post / Bump in Slack), teammates while
+    Slack configured          it is being posted
+    open, review requested,   teammates
+    not approved
+    open, no review           me (Request review), unless a post that asks
+    requested yet             for one is on its way
+    approved, parent PR not   me when the parent's own next action is
+    merged                    yours, else teammates (Blocked on <parent>)
+    approved, nothing else    me (Merge)
+    in the way
+    a pending question for    me (Deciding)
+    you (``deciding``)
+    a live interactive claim  agent
+    an autonomous agent run   autonomous, unless an interactive agent or a
+                              person has claimed it too (as in Next)
+    ========================  ===========================================
+
+    The facts co-occur (a PR with failing CI and a requested review is on me
+    and on teammates; with CI running and a requested review it is on ci and
+    on teammates), and a claim or an agent run adds its own blocker without
+    erasing the rest: an agent fixing CI leaves ``(me, agent)``, where Next
+    reads only "With an agent". An approved PR whose parent is unmerged is
+    blocked on the parent even while its own CI runs (Next shows "Waiting on CI"
+    first). Merge counts only when nothing else is in the way. A merged / closed
+    PR is blocked on nothing (a claim on it is ignored), except Acknowledge, which is on me."""
+    if status.pr is PrState.NONE:
+        found: set[Blocker] = {BLOCKER_ME}
+    elif status.pr is PrState.MERGED and unacknowledged_comments:
+        return (BLOCKER_ME,)
+    elif status.pr in (PrState.MERGED, PrState.CLOSED):
+        return ()
+    else:
+        found = _open_pr_blockers(status, parent, slack)
+    if deciding:
+        found.add(BLOCKER_ME)
+    if claimed:
+        found.add(BLOCKER_AGENT)
+    elif autonomous:
+        found.add(BLOCKER_AUTONOMOUS)
+    return tuple(kind for kind in BLOCKER_ORDER if kind in found)
+
+
+def _open_pr_blockers(
+    status: BranchStatus, parent: ParentContext | None, slack: SlackContext | None
+) -> set[Blocker]:
+    """What an open or draft PR is blocked on by its own state (see
+    ``blockers``)."""
+    found: set[Blocker] = set()
+    if (
+        status.has_conflicts
+        or status.review is ReviewState.REVIEWED
+        or status.ci in (CiState.FAILED, CiState.WAITING_FOR_APPROVAL, CiState.NOT_RUN)
+    ):
+        found.add(BLOCKER_ME)
+    if status.ci is CiState.RUNNING:
+        found.add(BLOCKER_CI)
+    publishing = slack is not None and slack.publishing
+    if status.pr is PrState.DRAFT:
+        found.add(BLOCKER_TEAMMATES if publishing else BLOCKER_ME)
+    elif status.review is not ReviewState.APPROVED:
+        if slack is not None:
+            if publishing:
+                found.add(BLOCKER_TEAMMATES)
+            elif not slack.posted or slack.bump_due:
+                found.add(BLOCKER_ME)
+        if status.review is ReviewState.REQUESTED:
+            found.add(BLOCKER_TEAMMATES)
+        elif status.review is ReviewState.NONE and not publishing:
+            found.add(BLOCKER_ME)
+    elif parent is not None and parent.pr is not PrState.MERGED:
+        found.add(BLOCKER_ME if parent.next_who == WHO_YOU else BLOCKER_TEAMMATES)
+    elif not found:
+        found.add(BLOCKER_ME)
+    return found

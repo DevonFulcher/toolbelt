@@ -32,6 +32,22 @@
       "recorded": false
     },
     {
+      "id": "blockers",
+      "label": "Blockers",
+      "events": [],
+      "phases": [
+        "blockers_me",
+        "blockers_agent",
+        "blockers_autonomous",
+        "blockers_ci",
+        "blockers_teammates"
+      ],
+      "resting": [
+        "blockers_none"
+      ],
+      "recorded": false
+    },
+    {
       "id": "pr",
       "label": "PR",
       "events": [
@@ -471,6 +487,36 @@
       "label": "Acknowledge",
       "tone": "amber",
       "legend": "Merged, but it received review comments: read them, then acknowledge."
+    },
+    "blockers_me": {
+      "label": "Blocked on me",
+      "tone": "amber",
+      "legend": "Something is yours to do: fix, resolve, publish, post, request review or merge."
+    },
+    "blockers_agent": {
+      "label": "Blocked on an agent",
+      "tone": "purple",
+      "legend": "An agent session (or a person) has claimed the task and is working on it."
+    },
+    "blockers_autonomous": {
+      "label": "Blocked on an autonomous agent",
+      "tone": "purple",
+      "legend": "One of toolbelt's autonomous agents holds the task."
+    },
+    "blockers_ci": {
+      "label": "Blocked on CI",
+      "tone": "amber",
+      "legend": "CI is running."
+    },
+    "blockers_teammates": {
+      "label": "Blocked on teammates",
+      "tone": "gray",
+      "legend": "A reviewer, a Slack post or a parent PR that is waiting on one has the ball."
+    },
+    "blockers_none": {
+      "label": "Nothing",
+      "tone": "gray",
+      "legend": "Merged or closed: nothing is waiting on anyone."
     },
     "pr_working": {
       "label": "Working (no PR yet)",

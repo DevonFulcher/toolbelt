@@ -29,20 +29,24 @@ export function CardList({ rows }: { rows: Row[] }) {
     [rows, view, stacked, folded],
   );
 
-  // Where each card is placed (section key).
+  // Where each card is placed (section keys: a grouped card can be in several,
+  // the first is where "open in stack" takes it).
   const placement = useMemo(() => {
     const placed = new Map<string, Section>();
+    const keys = new Map<string, string[]>();
     for (const section of sections) {
       for (const entry of section.entries) {
-        if (!entry.context) placed.set(entry.id, section);
+        if (entry.context) continue;
+        if (!placed.has(entry.id)) placed.set(entry.id, section);
+        keys.set(entry.id, [...(keys.get(entry.id) ?? []), section.key]);
       }
     }
-    return { placed };
+    return { placed, keys };
   }, [sections]);
 
-  // A card that was in another section last time moved because its next
-  // action did. (A different view starts afresh.)
-  const lastSections = useRef<{ view: string; keys: Map<string, string> }>({
+  // A card that was in other sections last time, and is in this one now,
+  // moved because what it is blocked on did. (A different view starts afresh.)
+  const lastSections = useRef<{ view: string; keys: Map<string, string[]> }>({
     view: view.view,
     keys: new Map(),
   });
@@ -50,18 +54,16 @@ export function CardList({ rows }: { rows: Row[] }) {
     const out = new Set<string>();
     const last = lastSections.current;
     if (last.view !== view.view) return out;
-    for (const [id, section] of placement.placed) {
+    for (const [id, keys] of placement.keys) {
       const before = last.keys.get(id);
-      if (before !== undefined && before !== section.key) out.add(id);
+      if (before === undefined) continue;
+      for (const key of keys) if (!before.includes(key)) out.add(`${key}\u0000${id}`);
     }
     return out;
     // `lastSections` is read-only here; it is updated after the commit.
   }, [placement, view.view]);
   useEffect(() => {
-    lastSections.current = {
-      view: view.view,
-      keys: new Map([...placement.placed].map(([id, section]) => [id, section.key])),
-    };
+    lastSections.current = { view: view.view, keys: placement.keys };
   }, [placement, view.view]);
 
   // Highlighting a card opened in its stack.
@@ -145,7 +147,8 @@ export function CardList({ rows }: { rows: Row[] }) {
                           id={entry.id}
                           depth={depth}
                           rails={rails}
-                          moved={moved.has(entry.id)}
+                          moved={moved.has(`${section.key}\u0000${entry.id}`)}
+                          also={entry.also}
                           highlighted={jump?.id === entry.id}
                           onOpenInStack={onOpenInStack}
                         />

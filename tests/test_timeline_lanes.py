@@ -137,6 +137,7 @@ def test_a_lanes_current_state_is_a_kind_of_that_lane():
         ),
         bot_comments=1,
         action=na.NextAction("Blocked on x", na.WHO_OTHERS, na.BLOCKED),
+        blockers=(na.BLOCKER_ME, na.BLOCKER_CI),
         claim_holders=(
             BranchHolder("h", "agent", "working", None, datetime.now(UTC), False),
         ),
@@ -160,12 +161,20 @@ def test_a_lanes_current_state_is_a_kind_of_that_lane():
         assert state.kind in {**lane.phases, **lane.resting}, (lane_id, state)
     assert states["next"].label == "Blocked on x"
     assert states["next"].kind == "next_blocked"
+    assert states["blockers"].label == "Me + CI"
+    assert states["blockers"].kind == "blockers_me"
     assert states["claim"].kind == "claim_agent_worktree"
     assert states["siblings"].kind == "siblings_conflict"
     assert states["jira"].label == "In Review"
     assert states["merge_queue"].kind == "merge_queued"
     assert states["decision"].kind == "decision_pending"
     assert states["agent"].kind == "agent_failed"
+
+
+def test_an_empty_blocker_set_rests_and_names_no_blocker():
+    states = {state.lane: state for state in current_states(LaneInputs(blockers=()))}
+
+    assert states["blockers"].kind == "blockers_none"
 
 
 def test_a_lane_with_nothing_to_say_has_no_state():

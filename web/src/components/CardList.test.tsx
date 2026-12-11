@@ -49,8 +49,8 @@ describe("the grouped view", () => {
   test("is the default and puts what needs me first", () => {
     show(branches());
 
-    expect(sectionKeys()).toEqual(["you", "ci", "others"]);
-    expect(namesIn("you")).toEqual(["devon/b", "devon/d"]);
+    expect(sectionKeys()).toEqual(["me", "ci", "teammates"]);
+    expect(namesIn("me")).toEqual(["devon/b", "devon/d"]);
     expect(screen.getByRole("button", { name: /Needs me/ })).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByRole("button", { name: "Grouped" })).toHaveAttribute("aria-pressed", "true");
   });
@@ -60,18 +60,18 @@ describe("the grouped view", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Needs me/ }));
 
-    expect(namesIn("you")).toEqual([]);
+    expect(namesIn("me")).toEqual([]);
     expect(screen.getByRole("button", { name: /Needs me/ })).toHaveAttribute("aria-expanded", "false");
-    expect(preferences.saved.collapsed).toEqual(["you"]);
+    expect(preferences.saved.collapsed).toEqual(["me"]);
     fireEvent.click(screen.getByRole("button", { name: /Needs me/ }));
-    expect(namesIn("you")).toEqual(["devon/b", "devon/d"]);
+    expect(namesIn("me")).toEqual(["devon/b", "devon/d"]);
   });
 
   test("a remembered collapsed section starts collapsed", () => {
     show(branches(), "", { collapsed: ["ci"] });
 
     expect(namesIn("ci")).toEqual([]);
-    expect(namesIn("you")).toHaveLength(2);
+    expect(namesIn("me")).toHaveLength(2);
   });
 
   test("shows a slim stub for a finished parent above its children", () => {
@@ -80,7 +80,7 @@ describe("the grouped view", () => {
       branch(1, "devon/b", { parent: "devon/a", status: needsMe }),
     ]);
 
-    expect(namesIn("you")).toEqual(["devon/a", "devon/b"]);
+    expect(namesIn("me")).toEqual(["devon/a", "devon/b"]);
     const stub = document.querySelector(".card-stub") as HTMLElement;
     expect(stub).toHaveTextContent("devon/a");
     expect(stub).toHaveTextContent("#4 merged");
@@ -92,13 +92,13 @@ describe("the grouped view", () => {
 
   test("a card whose next action changed moves to its new section and flashes", () => {
     const { store } = show(branches());
-    expect(namesIn("you")).toContain("devon/b");
+    expect(namesIn("me")).toContain("devon/b");
 
     act(() => {
       store.getState().statusChanged("1:devon/b", running, 1);
     });
 
-    expect(namesIn("you")).not.toContain("devon/b");
+    expect(namesIn("me")).not.toContain("devon/b");
     expect(namesIn("ci")).toContain("devon/b");
     const card = document.querySelector<HTMLElement>('article[data-id="1:devon/b"]');
     expect(card).toHaveClass("flash");
@@ -117,10 +117,32 @@ describe("the grouped view", () => {
     expect(document.querySelector('article[data-id="1:devon/b"]')).toHaveClass("highlight");
   });
 
+  test("a branch blocked on several things is a card in each section, saying it is the same branch", () => {
+    const both = pr({
+      pr_number: 6,
+      ci: "failed",
+      review: "requested",
+      next: { label: "Fix / re-run CI", who: "you", kind: "fix_ci", would_be: null },
+      blockers: ["me", "teammates"],
+    });
+    show([branch(1, "devon/a", { status: both }), branch(1, "devon/b", { status: needsMe })]);
+
+    expect(sectionKeys()).toEqual(["me", "teammates"]);
+    expect(namesIn("me")).toEqual(["devon/a", "devon/b"]);
+    expect(namesIn("teammates")).toEqual(["devon/a"]);
+    const chips = (key: string) =>
+      [...document.querySelectorAll(`.cards-section[data-key="${key}"] .blocker-also`)].map((el) => el.textContent);
+    expect(chips("me")).toEqual(["also in Waiting on teammates"]);
+    expect(chips("teammates")).toEqual(["also in Needs me"]);
+    // Counted once per section: the counts need not add up to the branches.
+    expect(screen.getByRole("button", { name: /Needs me/ })).toHaveTextContent("2");
+    expect(screen.getByRole("button", { name: /Waiting on teammates/ })).toHaveTextContent("1");
+  });
+
   test("a branch whose status is not in yet is under Loading", () => {
     show([branch(1, "devon/a"), branch(1, "devon/b", { status: needsMe })]);
 
-    expect(sectionKeys()).toEqual(["you", "loading"]);
+    expect(sectionKeys()).toEqual(["me", "loading"]);
   });
 });
 

@@ -136,6 +136,7 @@ describe("a card's timeline", () => {
     // The status's lanes, then the card extras' (agent, Jira), in the catalog's order.
     expect(items).toEqual([
       "Next: Request review",
+      "Blockers: Me",
       "PR: Open",
       "Review: Approved",
       "CI: CI passed",

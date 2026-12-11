@@ -1793,7 +1793,7 @@ def test_the_lanes_the_aggregate_skips_say_why_and_the_rest_have_a_layer():
     result = compute([pr(1, created=0)])
 
     skipped = {s.id for s in LANE_LIST if s.aggregate_skip}
-    assert skipped == {"siblings"}
+    assert skipped == {"siblings", "blockers"}
     assert [lane.lane for lane in result.lanes] == [
         s.id for s in LANE_LIST if s.id not in skipped
     ]
@@ -1929,3 +1929,51 @@ def test_turns_before_the_window_are_not_listed_but_say_when_recording_began():
 
     assert [h.t for h in result.activity.hours] == ["2026-10-05T10:00:00Z"]
     assert result.activity.since == "2026-08-06T00:00:00Z"
+
+
+def test_blockers_split_where_the_set_changes_and_join_where_it_does_not():
+    record = pr(1, created=0, draft=True, items=(ready(5),))
+
+    moments = agg.task_moments(record, None, None, (), None, at(10))
+
+    assert [(s.start, s.end, s.blockers) for s in agg.blocker_segments(moments)] == [
+        (at(0), at(10), ("me",))
+    ]
+    assert [(s.state) for s in agg.next_segments(moments)] == [
+        "publish",
+        "request_review",
+    ]
+
+
+def test_a_blocked_on_parent_span_is_blocked_on_me_or_teammates_by_the_parent():
+    segments = [agg.BlockerSegment(at(0), at(10), ("me",))]
+    resolved = [
+        agg.Segment(at(0), at(4), "merge", "you"),
+        agg.Segment(at(4), at(7), "blocked", "others"),
+        agg.Segment(at(7), at(10), "blocked", "you"),
+    ]
+
+    assert [
+        (s.start, s.end, s.blockers)
+        for s in agg.with_blocked_blockers(segments, resolved)
+    ] == [
+        (at(0), at(4), ("me",)),
+        (at(4), at(7), ("teammates",)),
+        (at(7), at(10), ("me",)),
+    ]
+
+
+def test_the_blockers_lane_labels_a_multi_blocker_span_with_its_set():
+    (lane,) = agg.with_blockers_lane(
+        [],
+        [
+            agg.BlockerSegment(at(0), at(2), ("me", "ci")),
+            agg.BlockerSegment(at(2), at(4), ("teammates",)),
+        ],
+        at(10),
+    )[:1]
+
+    assert [(p.kind, p.detail) for p in lane.phases] == [
+        ("blockers_me", "Me + CI"),
+        ("blockers_teammates", ""),
+    ]

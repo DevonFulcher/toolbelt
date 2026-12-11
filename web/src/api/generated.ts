@@ -52,6 +52,7 @@ export type LaneEventKind =
   | "jira_history_truncated";
 export type LaneId =
   | "next"
+  | "blockers"
   | "pr"
   | "review"
   | "ci"
@@ -88,6 +89,12 @@ export type LanePhaseKind =
   | "next_deciding"
   | "next_done"
   | "next_acknowledge"
+  | "blockers_me"
+  | "blockers_agent"
+  | "blockers_autonomous"
+  | "blockers_ci"
+  | "blockers_teammates"
+  | "blockers_none"
   | "pr_working"
   | "pr_draft"
   | "pr_open"
@@ -157,6 +164,7 @@ export type ServerEvent =
 export type SiblingConflictState = "conflict" | "inherited" | "unknown";
 export type SlackPostKind = "post" | "bump" | "reassign";
 export type LiveStatus = LoadingStatus | FailedStatus | LoadedStatus;
+export type Blocker = "me" | "agent" | "autonomous" | "ci" | "teammates";
 export type CiState = "none" | "running" | "failed" | "success" | "waiting_for_approval" | "not_run";
 export type MergeValue = "conflicts" | "clean" | "none";
 export type NextKind =
@@ -820,6 +828,7 @@ export interface FailedStatus {
   load: "failed";
 }
 export interface LoadedStatus {
+  blockers: Blocker[];
   can_merge_without_review: boolean;
   ci: CiState;
   conflict: ConflictInfo | null;
@@ -1691,6 +1700,12 @@ export interface LanePhaseSpans {
   agent_stopped: Span;
   agent_succeeded: Span;
   agent_timed_out: Span;
+  blockers_agent: Span;
+  blockers_autonomous: Span;
+  blockers_ci: Span;
+  blockers_me: Span;
+  blockers_none: Span;
+  blockers_teammates: Span;
   ci_failed: Span;
   ci_none: Span;
   ci_not_run: Span;

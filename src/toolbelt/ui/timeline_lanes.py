@@ -196,6 +196,56 @@ def next_phase(kind: str) -> str:
     return f"next_{kind}"
 
 
+# ---- Blockers' vocabulary ------------------------------------------------------
+
+#: The span of each blocker. A blockers span takes the kind and so the tone of
+#: the first blocker of its set in ``na.BLOCKER_ORDER``; the whole set is the
+#: span's label on the card and its detail on the timeline ("Me + CI").
+_BLOCKER_SPANS: dict[str, Span] = {
+    na.BLOCKER_ME: Span(
+        "Blocked on me",
+        AMBER,
+        "Something is yours to do: fix, resolve, publish, post, request review or merge.",
+    ),
+    na.BLOCKER_AGENT: Span(
+        "Blocked on an agent",
+        PURPLE,
+        "An agent session (or a person) has claimed the task and is working on it.",
+    ),
+    na.BLOCKER_AUTONOMOUS: Span(
+        "Blocked on an autonomous agent",
+        PURPLE,
+        "One of toolbelt's autonomous agents holds the task.",
+    ),
+    na.BLOCKER_CI: Span("Blocked on CI", AMBER, "CI is running."),
+    na.BLOCKER_TEAMMATES: Span(
+        "Blocked on teammates",
+        GRAY,
+        "A reviewer, a Slack post or a parent PR that is waiting on one has the ball.",
+    ),
+}
+
+_BLOCKER_NAMES: dict[str, str] = {
+    na.BLOCKER_ME: "Me",
+    na.BLOCKER_AGENT: "Agent",
+    na.BLOCKER_AUTONOMOUS: "Autonomous",
+    na.BLOCKER_CI: "CI",
+    na.BLOCKER_TEAMMATES: "Teammates",
+}
+
+assert set(_BLOCKER_SPANS) == set(na.BLOCKER_ORDER), "a blocker has no span"
+
+
+def blockers_phase(blocker: str) -> str:
+    """The lane phase kind of a blocker."""
+    return f"blockers_{blocker}"
+
+
+def blockers_label(blockers: Sequence[str]) -> str:
+    """A blocker set as text: "Me + CI"."""
+    return " + ".join(_BLOCKER_NAMES[blocker] for blocker in blockers)
+
+
 # ---- what a lane reads and returns ---------------------------------------------
 
 
@@ -237,6 +287,8 @@ class LaneInputs:
     #: How many of the open review threads a bot started.
     bot_comments: int = 0
     action: na.NextAction | None = None
+    #: What the branch is blocked on (``na.blockers``), in ``na.BLOCKER_ORDER``.
+    blockers: tuple[str, ...] | None = None
     claim_holders: tuple[BranchHolder, ...] | None = None
     slack: SlackFacts | None = None
     merge_queue: MergeQueueFacts | None = None
@@ -465,6 +517,24 @@ class NextLane(Lane):
         if action.kind in (na.DONE, na.ACKNOWLEDGE):
             return self.state(f"next_{action.kind}", action.label, detail)
         return self.state(next_phase(action.kind), action.label, detail)
+
+
+@dataclass(frozen=True, kw_only=True)
+class BlockersLane(Lane):
+    """Derived: the set of things the branch is blocked on (``na.blockers``),
+    beside Next's single winner. Its history is folded from the other lanes'
+    states in the same replay as Next's (``aggregate.task_moments``), one span
+    per distinct set, so it records nothing."""
+
+    recorded: ClassVar[bool] = False
+
+    def current(self, inputs: LaneInputs) -> LaneState | None:
+        blockers = inputs.blockers
+        if blockers is None:
+            return None
+        if not blockers:
+            return self.state("blockers_none")
+        return self.state(blockers_phase(blockers[0]), blockers_label(blockers))
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -1036,6 +1106,22 @@ LANE_LIST: tuple[Lane, ...] = (
                 for kind in na.KINDS
             }
         },
+    ),
+    BlockersLane(
+        id="blockers",
+        label="Blockers",
+        phases={
+            blockers_phase(kind): _BLOCKER_SPANS[kind] for kind in na.BLOCKER_ORDER
+        },
+        resting={
+            "blockers_none": _rest(
+                "Nothing", GRAY, "Merged or closed: nothing is waiting on anyone."
+            )
+        },
+        covers={
+            "Blocker": {kind: (blockers_phase(kind),) for kind in na.BLOCKER_ORDER}
+        },
+        aggregate_skip="Blockers are Next's inputs seen as a set, not a second status; the aggregate counts the lanes they come from.",
     ),
     PrLane(
         id="pr",

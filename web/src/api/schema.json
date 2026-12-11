@@ -1077,6 +1077,16 @@
       "title": "AutonomousWindow",
       "type": "object"
     },
+    "Blocker": {
+      "enum": [
+        "me",
+        "agent",
+        "autonomous",
+        "ci",
+        "teammates"
+      ],
+      "type": "string"
+    },
     "Branch": {
       "additionalProperties": false,
       "properties": {
@@ -3230,6 +3240,7 @@
     "LaneId": {
       "enum": [
         "next",
+        "blockers",
         "pr",
         "review",
         "ci",
@@ -3306,6 +3317,12 @@
         "next_deciding",
         "next_done",
         "next_acknowledge",
+        "blockers_me",
+        "blockers_agent",
+        "blockers_autonomous",
+        "blockers_ci",
+        "blockers_teammates",
+        "blockers_none",
         "pr_working",
         "pr_draft",
         "pr_open",
@@ -3387,6 +3404,24 @@
           "$ref": "#/$defs/Span"
         },
         "agent_timed_out": {
+          "$ref": "#/$defs/Span"
+        },
+        "blockers_agent": {
+          "$ref": "#/$defs/Span"
+        },
+        "blockers_autonomous": {
+          "$ref": "#/$defs/Span"
+        },
+        "blockers_ci": {
+          "$ref": "#/$defs/Span"
+        },
+        "blockers_me": {
+          "$ref": "#/$defs/Span"
+        },
+        "blockers_none": {
+          "$ref": "#/$defs/Span"
+        },
+        "blockers_teammates": {
           "$ref": "#/$defs/Span"
         },
         "ci_failed": {
@@ -3598,6 +3633,12 @@
         "next_deciding",
         "next_done",
         "next_acknowledge",
+        "blockers_me",
+        "blockers_agent",
+        "blockers_autonomous",
+        "blockers_ci",
+        "blockers_teammates",
+        "blockers_none",
         "pr_working",
         "pr_draft",
         "pr_open",
@@ -3769,6 +3810,12 @@
     "LoadedStatus": {
       "additionalProperties": false,
       "properties": {
+        "blockers": {
+          "items": {
+            "$ref": "#/$defs/Blocker"
+          },
+          "type": "array"
+        },
         "can_merge_without_review": {
           "type": "boolean"
         },
@@ -3872,6 +3919,7 @@
         "open_comments_bot",
         "open_comment_url",
         "next",
+        "blockers",
         "can_merge_without_review",
         "conflict",
         "detail",

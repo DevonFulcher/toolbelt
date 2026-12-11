@@ -20,7 +20,7 @@ import { DEFAULT_STATE, type ViewState } from "./viewState";
 const state = (overrides: Partial<ViewState> = {}): ViewState => ({ ...DEFAULT_STATE, ...overrides });
 
 function row(id: string, parent: string | null, order: number, repo = "1"): Row {
-  return { id, repo, repoName: `repo${repo}`, branch: id, parent, order, search: id, cells: {} };
+  return { id, repo, repoName: `repo${repo}`, branch: id, parent, order, search: id, cells: {}, blockers: [] };
 }
 
 /** b0 <- b1 <- ... <- b(n-1), one stack. */

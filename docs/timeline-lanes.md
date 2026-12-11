@@ -87,10 +87,42 @@ lane: first on the card, and the status chart of the aggregate view. A new
 Next rule is a new kind of the "next" lane (the registry test makes sure), and
 the aggregate and the card both fold the same function.
 
+## Blockers is Next's inputs seen as a set
+
+Next is one winner of a priority list with a single `who`; a PR with failing CI
+and a pending reviewer reads "Fix / re-run CI" (you) and says nothing of the
+reviewer. **Blockers** (`next_action.blockers`, the same arguments as
+`next_action`) is the set of everything a branch is blocked on: `me`, `agent`
+(an interactive claim), `autonomous` (one of toolbelt's agent runs), `ci` and
+`teammates`. They are not exclusive: failing CI with a reviewer requested is
+`me + teammates`, CI running with a reviewer requested is `ci + teammates`, and
+a claim or an agent run adds its blocker without erasing the others (an agent
+fixing failing CI is `me + agent`). A merged or closed PR is blocked on nothing,
+except Acknowledge (`me`). The full table is in the docstring of `blockers`;
+Next and its `who` are unchanged, and the aggregate and finish estimate still
+read `who`.
+
+The "blockers" lane (`BlockersLane`, derived, nothing recorded) comes second on
+the card. Its history is folded in the same replay as Next's
+(`aggregate.task_moments` yields both), with one span per distinct set. A span
+has the kind (and so the tone) of the first blocker of its set in
+`next_action.BLOCKER_ORDER`, and the whole set ("Me + CI") as its detail on the
+timeline and as its pill's text on the card. Blocked-on-a-parent is overlaid by
+`aggregate.with_blocked_blockers` only where Next itself reads "Blocked on
+parent" (the parent's state now is not recorded). The aggregate view draws no
+layer for it (`aggregate_skip`): it counts the lanes the set comes from.
+
+The **Grouped** view reads `LoadedStatus.blockers` (`Row.blockers`): its
+sections are Needs me, With an agent, Autonomous agent, Waiting on CI, Waiting
+on teammates, Done (no blockers) and Loading, and a branch is in every section
+one of its blockers names. Section counts therefore need not add up to the
+number of branches; a duplicated card says "also in <section>" in its Branch
+slot so it reads as the same branch.
+
 The aggregate view is an aggregation of the lanes:
 
 - `Aggregate.lanes` has one layer per lane without an `aggregate_skip` reason
-  (only `siblings`, which records nothing). Each layer is, per sampled instant,
+  (`siblings`, which records nothing, and `blockers`, a set of other lanes' states). Each layer is, per sampled instant,
   how many tasks in flight had a span of each kind of the lane, plus the times
   of its markers. The PR, Review and CI lanes come from GitHub's timeline of
   each PR (`lane_history.with_pr_lanes`), the same rows the card draws.

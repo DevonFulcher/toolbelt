@@ -335,6 +335,8 @@ main:has(.focus-bar) { --focus-h: 2.6rem; }
 .cap-count { color: var(--muted); font-size: 12px; }
 .stacks .cap-row td { padding-top: 2px; padding-bottom: 6px; }
 .stack-open { font-size: 12px; color: var(--accent); }
+.blocker-also { font-size: 12px; color: var(--muted); }
+.blocker-chip { display: inline-block; margin-left: 4px; padding: 0 6px; border: 1px solid var(--line); border-radius: 8px; font-size: 11px; }
 /* Stacked cards: roll a card and everything below it up into one line. The control
    lives in a gutter to the right of the list, beside its card. */
 .cards-stacked .cards-section-body { padding-right: 32px; }

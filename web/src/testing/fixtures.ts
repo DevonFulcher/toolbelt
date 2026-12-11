@@ -3,6 +3,7 @@
 // against exactly what the server serves.
 import catalogJson from "../api/catalog.json";
 import type {
+  Blocker,
   Branch,
   BranchExtras,
   CardExtras,
@@ -33,7 +34,17 @@ export function laneState(
   return { lane, kind, label: label ?? catalog.lane_phases[kind].label, detail };
 }
 
-/** The lane states the server would send for a status (the lanes of its own: next, PR, review, CI, merge, threads). */
+/** The one blocker a Next who is on, which is all a fixture's blockers say unless it sets them. */
+const BLOCKER_OF_WHO: Record<LoadedStatus["next"]["who"], Blocker[]> = {
+  you: ["me"],
+  agent: ["agent"],
+  auto: ["autonomous"],
+  ci: ["ci"],
+  others: ["teammates"],
+  none: [],
+};
+
+/** The lane states the server would send for a status (the lanes of its own: next, blockers, PR, review, CI, merge, threads). */
 function laneStatesFor(status: Omit<LoadedStatus, "lane_states">): LaneState[] {
   const hasPr = status.pr !== "none";
   const review = hasPr ? status.review : "none";
@@ -45,6 +56,13 @@ function laneStatesFor(status: Omit<LoadedStatus, "lane_states">): LaneState[] {
       status.next.label,
       status.next.would_be ? `would be: ${status.next.would_be.label}` : "",
     ),
+    status.blockers.length
+      ? laneState(
+          "blockers",
+          `blockers_${status.blockers[0]}`,
+          status.blockers.map((blocker) => BLOCKER_NAMES[blocker]).join(" + "),
+        )
+      : laneState("blockers", "blockers_none"),
     laneState("pr", status.pr === "none" ? "pr_working" : `pr_${status.pr}`),
     laneState(
       "review",
@@ -63,6 +81,21 @@ function laneStatesFor(status: Omit<LoadedStatus, "lane_states">): LaneState[] {
   ];
 }
 
+const BLOCKER_NAMES: Record<Blocker, string> = {
+  me: "Me",
+  agent: "Agent",
+  autonomous: "Autonomous",
+  ci: "CI",
+  teammates: "Teammates",
+};
+
+const defaultNext: LoadedStatus["next"] = {
+  label: "Request review",
+  who: "you",
+  kind: "request_review",
+  would_be: null,
+};
+
 export function pr(overrides: Partial<LoadedStatus> = {}): LoadedStatus {
   const base: Omit<LoadedStatus, "lane_states"> = {
     load: "loaded",
@@ -77,10 +110,11 @@ export function pr(overrides: Partial<LoadedStatus> = {}): LoadedStatus {
     open_comment_url: null,
     unacknowledged_comments: [],
     conflict: null,
-    next: { label: "Request review", who: "you", kind: "request_review", would_be: null },
+    next: defaultNext,
     can_merge_without_review: false,
     detail: null,
     ...overrides,
+    blockers: overrides.blockers ?? BLOCKER_OF_WHO[(overrides.next ?? defaultNext).who],
   };
   return { ...base, lane_states: overrides.lane_states ?? laneStatesFor(base) };
 }

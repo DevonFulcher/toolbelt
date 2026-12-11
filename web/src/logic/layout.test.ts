@@ -4,11 +4,12 @@ import {
   groupedLayout,
   layout,
   matches,
-  NEXT_SECTIONS,
+  BLOCKER_SECTIONS,
   prioritiesLayout,
   railGuides,
   stackedLayout,
 } from "./layout";
+import type { Blocker } from "../api/generated";
 import type { Cell, Row } from "./rows";
 import { COLUMNS, DEFAULT_STATE, type Column, type ViewState } from "./viewState";
 
@@ -20,13 +21,18 @@ function row(
   id: string,
   parent: string | null,
   order: number,
-  { search = id, repo = "1", ...cells }: { search?: string; repo?: string } & Partial<Record<Column, CellInput>> = {},
+  {
+    search = id,
+    repo = "1",
+    blockers = [],
+    ...cells
+  }: { search?: string; repo?: string; blockers?: Blocker[] } & Partial<Record<Column, CellInput>> = {},
 ): Row {
   const out: Partial<Record<Column, Cell>> = {};
   for (const [column, value] of Object.entries(cells) as [Column, CellInput][]) {
     out[column] = typeof value === "string" ? { value, sort: value } : value;
   }
-  return { id, repo, repoName: repo, branch: id, parent, order, search, cells: out };
+  return { id, repo, repoName: repo, branch: id, parent, order, search, cells: out, blockers };
 }
 
 const ids = (entries: { id: string }[]): string[] => entries.map((e) => e.id);
@@ -238,9 +244,20 @@ test("a task publishing in the background leaves priorities and its child that n
   expect(prioritiesLayout([next("a", null, 1, "others")], state({ view: "priorities" }))).toEqual([]);
 });
 
+// The one blocker each Next who stands for in these tests (a loading row has none).
+const BLOCKER_OF_WHO: Record<string, Blocker[]> = {
+  you: ["me"],
+  agent: ["agent"],
+  auto: ["autonomous"],
+  ci: ["ci"],
+  others: ["teammates"],
+  none: [],
+  "": [],
+};
+
 describe("the card views", () => {
   const nextRow = (id: string, parent: string | null, order: number, who: string, extra: Parameters<typeof row>[3] = {}) =>
-    row(id, parent, order, { next: { value: who, sort: "" }, ...extra });
+    row(id, parent, order, { next: { value: who, sort: "" }, blockers: BLOCKER_OF_WHO[who], ...extra });
 
   test("grouped cards are sections by next, in order, empty ones omitted", () => {
     const rows = [
@@ -253,16 +270,16 @@ describe("the card views", () => {
     const sections = (o: Partial<ViewState> = {}) => groupedLayout(rows, state({ view: "grouped", ...o }));
 
     const out = sections();
-    expect(out.map((s) => s.key)).toEqual(["you", "ci", "others"]);
-    expect(out.map((s) => s.label)).toEqual(["Needs me", "Waiting on CI", "Waiting on others / team"]);
+    expect(out.map((s) => s.key)).toEqual(["me", "ci", "teammates"]);
+    expect(out.map((s) => s.label)).toEqual(["Needs me", "Waiting on CI", "Waiting on teammates"]);
     expect(out.every((s) => s.meaning.length > 0)).toBe(true);
     expect(ids(out[0].entries)).toEqual(["b", "d"]);
     // Done is hidden unless included; filters apply as in the table.
-    expect(sections({ done: "1" }).map((s) => s.key)).toEqual(["you", "ci", "others", "none"]);
-    expect(sections({ next: "you" }).map((s) => s.key)).toEqual(["you"]);
+    expect(sections({ done: "1" }).map((s) => s.key)).toEqual(["me", "ci", "teammates", "none"]);
+    expect(sections({ next: "you" }).map((s) => s.key)).toEqual(["me"]);
     expect(out.every((s) => s.entries.every((e) => e.depth === 0 && !e.context))).toBe(true);
-    // "Needs me" is first: sections are in the order of NEXT_SECTIONS.
-    expect(NEXT_SECTIONS[0].key).toBe("you");
+    // "Needs me" is first: sections are in the order of BLOCKER_SECTIONS.
+    expect(BLOCKER_SECTIONS[0].key).toBe("me");
   });
 
   test("within a grouped section branches follow stack order; the sort applies among siblings", () => {
@@ -284,7 +301,7 @@ describe("the card views", () => {
   test("a branch whose next is not known yet is in a trailing Loading section", () => {
     const rows = [nextRow("a", null, 1, ""), nextRow("b", null, 2, "you")];
     const out = groupedLayout(rows, state({ view: "grouped" }));
-    expect(out.map((s) => s.key)).toEqual(["you", "loading"]);
+    expect(out.map((s) => s.key)).toEqual(["me", "loading"]);
   });
 
   test("a finished parent is a slim stub above its children in grouped too, once per section", () => {
@@ -297,7 +314,7 @@ describe("the card views", () => {
 
     const out = groupedLayout(rows, state({ view: "grouped" }));
 
-    expect(out.map((s) => s.key)).toEqual(["you", "others"]);
+    expect(out.map((s) => s.key)).toEqual(["me", "teammates"]);
     expect(out[0].entries.map((e) => [e.id, e.context])).toEqual([
       ["1:a", true],
       ["1:b", false],
@@ -372,9 +389,67 @@ describe("the card views", () => {
   });
 });
 
+describe("a branch blocked on several things", () => {
+  const blocked = (id: string, parent: string | null, order: number, blockers: Blocker[], next = "you") =>
+    row(id, parent, order, { next: { value: next, sort: "" }, blockers });
+
+  test("is in every section its blockers name, in section order, once per section", () => {
+    const rows = [
+      blocked("a", null, 1, ["me", "teammates"]),
+      blocked("b", null, 2, ["agent", "ci", "teammates"]),
+      blocked("c", null, 3, ["ci"]),
+    ];
+
+    const out = groupedLayout(rows, state({ view: "grouped" }));
+
+    expect(out.map((s) => [s.key, ids(s.entries)])).toEqual([
+      ["me", ["a"]],
+      ["agent", ["b"]],
+      ["ci", ["b", "c"]],
+      ["teammates", ["a", "b"]],
+    ]);
+  });
+
+  test("its entries name the other sections it is in, so a duplicate reads as the same branch", () => {
+    const rows = [blocked("a", null, 1, ["me", "ci", "teammates"]), blocked("c", null, 2, ["ci"])];
+
+    const out = groupedLayout(rows, state({ view: "grouped" }));
+
+    const also = (key: string, id: string) => out.find((s) => s.key === key)?.entries.find((e) => e.id === id)?.also;
+    expect(also("me", "a")).toEqual(["Waiting on CI", "Waiting on teammates"]);
+    expect(also("ci", "a")).toEqual(["Needs me", "Waiting on teammates"]);
+    expect(also("ci", "c")).toBeUndefined();
+  });
+
+  test("a merged branch with no blockers is Done, and a loading one is Loading, whatever its blockers say", () => {
+    const rows = [
+      blocked("a", null, 1, [], "none"),
+      row("b", null, 2, { next: { value: "", sort: "" }, blockers: ["me"] }),
+    ];
+
+    const out = groupedLayout(rows, state({ view: "grouped", done: "1" }));
+
+    expect(out.map((s) => [s.key, ids(s.entries)])).toEqual([
+      ["none", ["a"]],
+      ["loading", ["b"]],
+    ]);
+  });
+
+  test("a finished parent is stubbed in each section its child is in", () => {
+    const rows = [blocked("a", null, 1, [], "none"), blocked("b", "a", 2, ["me", "ci"])];
+
+    const out = groupedLayout(rows, state({ view: "grouped" }));
+
+    expect(out.map((s) => [s.key, s.entries.map((e) => [e.id, e.context])])).toEqual([
+      ["me", [["a", true], ["b", false]]],
+      ["ci", [["a", true], ["b", false]]],
+    ]);
+  });
+});
+
 describe("branches claimed by an agent", () => {
   const nextRow = (id: string, parent: string | null, order: number, who: string) =>
-    row(id, parent, order, { next: { value: who, sort: "" } });
+    row(id, parent, order, { next: { value: who, sort: "" }, blockers: BLOCKER_OF_WHO[who] });
   const rows = [
     nextRow("a", null, 1, "you"),
     nextRow("b", null, 2, "agent"),
@@ -386,7 +461,7 @@ describe("branches claimed by an agent", () => {
   test("grouped view has a With an agent section right after Needs me", () => {
     const out = groupedLayout(rows, state({ view: "grouped" }));
 
-    expect(out.map((s) => s.key)).toEqual(["you", "agent", "ci", "others"]);
+    expect(out.map((s) => s.key)).toEqual(["me", "agent", "ci", "teammates"]);
     expect(out[1].label).toBe("With an agent");
     expect(ids(out[1].entries.filter((e) => !e.context))).toEqual(["b", "d"]);
   });
@@ -396,7 +471,7 @@ describe("branches claimed by an agent", () => {
 
     const out = groupedLayout(withAuto, state({ view: "grouped" }));
 
-    expect(out.map((s) => s.key)).toEqual(["you", "agent", "auto", "ci", "others"]);
+    expect(out.map((s) => s.key)).toEqual(["me", "agent", "autonomous", "ci", "teammates"]);
     expect(out[2].label).toBe("Autonomous agent");
     expect(ids(out[2].entries.filter((e) => !e.context))).toEqual(["f"]);
   });

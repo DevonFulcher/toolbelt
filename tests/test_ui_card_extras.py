@@ -209,6 +209,29 @@ def test_a_cards_next_lane_uses_the_looked_up_pr_even_when_the_db_has_no_link():
     assert [p.kind for p in nxt.phases] == ["next_publish", "next_request_review"]
 
 
+def test_a_cards_blockers_lane_has_a_span_per_distinct_set_beside_next():
+    from test_ui_aggregate import pr, ready
+
+    r = rig(a=PrSnapshot(status(), None))
+    store, _, _ = tracked_store()
+    record = pr(1, created=0, draft=True, items=(ready(13),))
+
+    (extras,) = build_card_extras(
+        r.dispatcher,
+        store,
+        record.facts.created_at.replace(hour=20),
+        pr_facts=lambda rid, name: (record.facts, "none"),
+    ).branches
+
+    (blockers,) = [lane for lane in extras.lanes if lane.lane == "blockers"]
+    assert [lane.lane for lane in extras.lanes[:2]] == ["next", "blockers"]
+    # Draft (publish) then ready with no review requested: both on me alone,
+    # so the two Next spans are one Blockers span.
+    assert [(p.kind, p.detail, p.end) for p in blockers.phases] == [
+        ("blockers_me", "", None)
+    ]
+
+
 def test_a_branch_with_no_pr_looked_up_is_open_pr_from_its_start():
     r = rig(a=PrSnapshot(status(), None))
     store, _, _ = tracked_store()

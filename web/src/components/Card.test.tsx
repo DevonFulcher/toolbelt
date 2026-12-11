@@ -19,13 +19,14 @@ vi.mock("./presentation", async (original) => {
   };
 });
 
-// The labels of a card whose status has the lanes of its own (Next, PR, Review,
+// The labels of a card whose status has the lanes of its own (Next, Blockers, PR, Review,
 // CI, Merge, Review threads) and no card extras yet. A lane slot's label is the
 // lane's label in the catalog, so it equals its timeline row's.
 const SLOT_LABELS: Record<string, string> = {
   repo: "Repo",
   branch: "Branch",
   next: "Next",
+  blockers: "Blockers",
   pr: "PR",
   review: "Review",
   ci: "CI",
@@ -345,7 +346,7 @@ describe("a card's labelled slots", () => {
       expect(keys).toEqual([
         ["repo", "branch", "ancestors", "descendants"],
         ["title", "pr", "review", "ci", "git", "comments", "conflict_commit", "lines", "pr_age", "in_draft", "review_requested", "ci_failures"],
-        ["next", "task_age", "estimate", "task", "task_title", "slack_age", "assigned_review"],
+        ["next", "blockers", "task_age", "estimate", "task", "task_title", "slack_age", "assigned_review"],
         ["agent_status", "agent_runs", "agent", "agent_run_summary", "cost", "agent_cost"],
       ]);
       // The timeline is its own box, the last child, not one of the groups.

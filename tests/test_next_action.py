@@ -5,7 +5,12 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from toolbelt.git.stack.status import BranchStatus, CiState, PrState, ReviewState
-from toolbelt.ui.next_action import ParentContext, SlackContext, next_action
+from toolbelt.ui.next_action import (
+    ParentContext,
+    SlackContext,
+    blockers,
+    next_action,
+)
 
 URL = "https://github.com/o/r/pull/5"
 
@@ -579,3 +584,248 @@ class TestCiThatIsGreenButNotWhole:
         action = next_action(status(ci=ci, review=review), None)
 
         assert (action.kind, action.label, action.who) == ("wait_ci", label, "you")
+
+
+POSTED = SlackContext(posted=True)
+PUBLISHING = SlackContext(posted=False, publishing=True)
+
+
+@pytest.mark.parametrize(
+    ("name", "branch", "parent", "held", "slack", "expected"),
+    [
+        ("no PR", status(pr=PrState.NONE, ci=CiState.NONE), None, {}, None, ("me",)),
+        ("merged", status(pr=PrState.MERGED), None, {}, None, ()),
+        ("closed", status(pr=PrState.CLOSED), None, {}, None, ()),
+        ("conflicts", status(conflicts=True), None, {}, None, ("me",)),
+        (
+            "changes requested",
+            status(review=ReviewState.REVIEWED),
+            None,
+            {},
+            None,
+            ("me",),
+        ),
+        ("CI failed", status(ci=CiState.FAILED), None, {}, None, ("me",)),
+        (
+            "CI waiting for approval",
+            status(ci=CiState.WAITING_FOR_APPROVAL, review=ReviewState.APPROVED),
+            None,
+            {},
+            None,
+            ("me",),
+        ),
+        (
+            "required check not run",
+            status(ci=CiState.NOT_RUN, review=ReviewState.REQUESTED),
+            None,
+            {},
+            None,
+            ("me", "teammates"),
+        ),
+        (
+            "CI running, no review requested",
+            status(ci=CiState.RUNNING),
+            None,
+            {},
+            None,
+            ("me", "ci"),
+        ),
+        (
+            "draft",
+            status(pr=PrState.DRAFT, ci=CiState.SUCCESS),
+            None,
+            {},
+            None,
+            ("me",),
+        ),
+        (
+            "draft being published",
+            status(pr=PrState.DRAFT),
+            None,
+            {},
+            PUBLISHING,
+            ("teammates",),
+        ),
+        (
+            "draft with CI running",
+            status(pr=PrState.DRAFT, ci=CiState.RUNNING),
+            None,
+            {},
+            None,
+            ("me", "ci"),
+        ),
+        (
+            "not posted in Slack, review requested",
+            status(review=ReviewState.REQUESTED),
+            None,
+            {},
+            SlackContext(posted=False),
+            ("me", "teammates"),
+        ),
+        (
+            "Slack bump due",
+            status(review=ReviewState.REQUESTED),
+            None,
+            {},
+            SlackContext(posted=True, bump_due=True),
+            ("me", "teammates"),
+        ),
+        (
+            "being posted in Slack",
+            status(review=ReviewState.NONE),
+            None,
+            {},
+            PUBLISHING,
+            ("teammates",),
+        ),
+        (
+            "review requested",
+            status(review=ReviewState.REQUESTED),
+            None,
+            {},
+            POSTED,
+            ("teammates",),
+        ),
+        (
+            "review requested, CI running",
+            status(ci=CiState.RUNNING, review=ReviewState.REQUESTED),
+            None,
+            {},
+            POSTED,
+            ("ci", "teammates"),
+        ),
+        (
+            "review requested, CI failed",
+            status(ci=CiState.FAILED, review=ReviewState.REQUESTED),
+            None,
+            {},
+            POSTED,
+            ("me", "teammates"),
+        ),
+        ("no review requested yet", status(), None, {}, POSTED, ("me",)),
+        (
+            "approved",
+            status(review=ReviewState.APPROVED),
+            None,
+            {},
+            None,
+            ("me",),
+        ),
+        (
+            "approved, parent merged",
+            status(review=ReviewState.APPROVED),
+            MERGED_PARENT,
+            {},
+            None,
+            ("me",),
+        ),
+        (
+            "approved, CI running",
+            status(ci=CiState.RUNNING, review=ReviewState.APPROVED),
+            None,
+            {},
+            None,
+            ("ci",),
+        ),
+        (
+            "approved, parent waits on me",
+            status(review=ReviewState.APPROVED),
+            MINE_PARENT,
+            {},
+            None,
+            ("me",),
+        ),
+        (
+            "approved, parent waits on others",
+            status(review=ReviewState.APPROVED),
+            OTHERS_PARENT,
+            {},
+            None,
+            ("teammates",),
+        ),
+        (
+            "approved, parent waits on CI, own CI running",
+            status(ci=CiState.RUNNING, review=ReviewState.APPROVED),
+            CI_PARENT,
+            {},
+            None,
+            ("ci", "teammates"),
+        ),
+        (
+            "merged with unacknowledged comments",
+            status(pr=PrState.MERGED),
+            None,
+            {"unacknowledged_comments": True},
+            None,
+            ("me",),
+        ),
+        (
+            "merged, claimed",
+            status(pr=PrState.MERGED),
+            None,
+            {"claimed": True},
+            None,
+            (),
+        ),
+        (
+            "deciding",
+            status(review=ReviewState.REQUESTED),
+            None,
+            {"deciding": True},
+            POSTED,
+            ("me", "teammates"),
+        ),
+        (
+            "claimed, CI failed",
+            status(ci=CiState.FAILED),
+            None,
+            {"claimed": True},
+            None,
+            ("me", "agent"),
+        ),
+        (
+            "claimed, CI running, review requested",
+            status(ci=CiState.RUNNING, review=ReviewState.REQUESTED),
+            None,
+            {"claimed": True},
+            POSTED,
+            ("agent", "ci", "teammates"),
+        ),
+        (
+            "autonomous, review requested",
+            status(review=ReviewState.REQUESTED),
+            None,
+            {"autonomous": True},
+            POSTED,
+            ("autonomous", "teammates"),
+        ),
+        (
+            "claimed and autonomous: the claim wins",
+            status(review=ReviewState.REQUESTED),
+            None,
+            {"claimed": True, "autonomous": True},
+            POSTED,
+            ("agent", "teammates"),
+        ),
+        (
+            "no PR, claimed",
+            status(pr=PrState.NONE, ci=CiState.NONE),
+            None,
+            {"claimed": True},
+            None,
+            ("me", "agent"),
+        ),
+    ],
+)
+def test_blockers(name, branch, parent, held, slack, expected):
+    assert blockers(branch, parent, slack=slack, **held) == expected, name
+
+
+@pytest.mark.parametrize("pr", [PrState.NONE, PrState.DRAFT, PrState.OPEN])
+@pytest.mark.parametrize("ci", list(CiState))
+@pytest.mark.parametrize("review", list(ReviewState))
+def test_a_branch_in_flight_is_always_blocked_on_something(pr, ci, review):
+    branch = status(pr=pr, ci=ci, review=review)
+
+    assert blockers(branch, None)
+    assert next_action(branch, None).who != "none"

@@ -58,7 +58,13 @@ from toolbelt.ui.lane_history import with_pr_lanes
 from toolbelt.ui.pr_activity import PrFacts, TimelineItem
 from toolbelt.ui.pr_history import Flags, replay
 from toolbelt.ui.slack_posts import DEFAULT_BUMP_AFTER
-from toolbelt.ui.timeline_lanes import LANE_LIST, PrHistory, next_phase
+from toolbelt.ui.timeline_lanes import (
+    LANE_LIST,
+    PrHistory,
+    blockers_label,
+    blockers_phase,
+    next_phase,
+)
 
 WINDOWS = (4, 12, 26, 52)
 DEFAULT_WEEKS = 12
@@ -241,6 +247,26 @@ class Segment:
     who: str
 
 
+@dataclass(frozen=True)
+class Moment:
+    """What Next and Blockers were over one stretch between two changes of
+    what they read."""
+
+    start: datetime
+    end: datetime
+    action: na.NextAction
+    blockers: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class BlockerSegment:
+    """A task's blocker set over a span (see ``next_action.blockers``)."""
+
+    start: datetime
+    end: datetime
+    blockers: tuple[str, ...]
+
+
 def _life(record: PrRecord, now: datetime) -> list[tuple[datetime, datetime]]:
     """The intervals the PR was open: from creation to its merge/close,
     minus the time between a close and a reopening."""
@@ -289,15 +315,16 @@ def _on(
     return any(lo <= at < hi for lo, hi, _ in spans)
 
 
-def task_segments(
+def task_moments(
     pr: PrRecord | None,
     started: datetime | None,
     ended: datetime | None,
     lanes: Sequence[api.TimelineLane],
     slack_from: datetime | None,
     now: datetime,
-) -> list[Segment]:
-    """A task's Next over its life: ``next_action`` run at every moment
+) -> list[Moment]:
+    """A task's Next and Blockers over its life: ``next_action`` and
+    ``blockers`` run at every moment
     something it reads changed, on what history gives it. The PR's own state
     is replayed from its timeline (``replay``); conflicts, open review threads,
     claims (a *working* holder takes the task), pending decisions and Slack
@@ -305,7 +332,9 @@ def task_segments(
     nothing was. The Slack rules apply from ``slack_from`` (when Slack posts
     began to be recorded). A task is in flight from its recorded start (else
     its PR's creation) until the PR ended; time with the PR closed is not.
-    "Blocked on a parent" needs the other tasks: see ``with_blocked``."""
+    "Blocked on a parent" needs the other tasks: see ``with_blocked``. Each
+    stretch between two changes is one moment; ``task_segments`` and
+    ``blocker_segments`` join the neighbours that read the same."""
     slices: list[tuple[datetime, datetime]] = []
     points: list[tuple[datetime, Flags]] = []
     if pr is not None:
@@ -340,7 +369,7 @@ def task_segments(
         )
     times = [when for when, _ in points]
 
-    def action_at(at: datetime) -> na.NextAction:
+    def at_moment(at: datetime) -> tuple[na.NextAction, tuple[str, ...]]:
         flags = None
         if pr is not None and points and at >= pr.facts.created_at:
             flags = points[bisect.bisect_right(times, at) - 1][1]
@@ -381,30 +410,83 @@ def task_segments(
                     )
                 )
                 slack = na.SlackContext(posted=True, bump_due=not looked)
-        return na.next_action(
-            status,
-            None,
-            claimed=any(holder != "autonomous" for holder in working),
-            autonomous="autonomous" in working,
-            slack=slack,
-            deciding=_on(decisions, at),
-            validated=_on(validated, at),
+        claimed = any(holder != "autonomous" for holder in working)
+        autonomous = "autonomous" in working
+        deciding = _on(decisions, at)
+        validated_now = _on(validated, at)
+        return (
+            na.next_action(
+                status,
+                None,
+                claimed=claimed,
+                autonomous=autonomous,
+                slack=slack,
+                deciding=deciding,
+                validated=validated_now,
+            ),
+            na.blockers(
+                status,
+                None,
+                claimed=claimed,
+                autonomous=autonomous,
+                slack=slack,
+                deciding=deciding,
+                validated=validated_now,
+            ),
         )
 
-    segments: list[Segment] = []
+    moments: list[Moment] = []
     for lo, hi in slices:
         cuts = sorted({lo, hi, *(when for when in changes if lo < when < hi)})
         for start, end in pairwise(cuts):
-            action = action_at(start)
-            previous = segments[-1] if segments else None
-            if (
-                previous
-                and previous.end == start
-                and (previous.state, previous.who) == (action.kind, action.who)
-            ):
-                segments[-1] = Segment(previous.start, end, action.kind, action.who)
-            else:
-                segments.append(Segment(start, end, action.kind, action.who))
+            action, blocked_on = at_moment(start)
+            moments.append(Moment(start, end, action, blocked_on))
+    return moments
+
+
+def task_segments(
+    pr: PrRecord | None,
+    started: datetime | None,
+    ended: datetime | None,
+    lanes: Sequence[api.TimelineLane],
+    slack_from: datetime | None,
+    now: datetime,
+) -> list[Segment]:
+    """A task's Next over its life (see ``task_moments``)."""
+    return next_segments(task_moments(pr, started, ended, lanes, slack_from, now))
+
+
+def next_segments(moments: Sequence[Moment]) -> list[Segment]:
+    """The moments' Next, neighbours with the same state and who joined."""
+    segments: list[Segment] = []
+    for moment in moments:
+        action = moment.action
+        previous = segments[-1] if segments else None
+        if (
+            previous
+            and previous.end == moment.start
+            and (previous.state, previous.who) == (action.kind, action.who)
+        ):
+            segments[-1] = Segment(previous.start, moment.end, action.kind, action.who)
+        else:
+            segments.append(Segment(moment.start, moment.end, action.kind, action.who))
+    return segments
+
+
+def blocker_segments(moments: Sequence[Moment]) -> list[BlockerSegment]:
+    """The moments' blocker sets, neighbours with the same set joined: one
+    segment per distinct set."""
+    segments: list[BlockerSegment] = []
+    for moment in moments:
+        previous = segments[-1] if segments else None
+        if (
+            previous
+            and previous.end == moment.start
+            and previous.blockers == moment.blockers
+        ):
+            segments[-1] = BlockerSegment(previous.start, moment.end, moment.blockers)
+        else:
+            segments.append(BlockerSegment(moment.start, moment.end, moment.blockers))
     return segments
 
 
@@ -516,6 +598,41 @@ def with_blocked(
         return out
 
     return [resolve(index) for index in range(len(records))]
+
+
+def with_blocked_blockers(
+    segments: Sequence[BlockerSegment], resolved: Sequence[Segment]
+) -> list[BlockerSegment]:
+    """Where Next reads "Blocked on parent" (``with_blocked``), a task
+    that was blocked on me alone (Merge) is blocked on me or on teammates,
+    whichever the parent's own next action is. A parent that blocks while
+    something else does too (CI running, a claim) is not reconstructed: it is
+    derived from the parent's state now, not recorded."""
+    out: list[BlockerSegment] = []
+    for segment in segments:
+        if segment.blockers != (na.BLOCKER_ME,):
+            out.append(segment)
+            continue
+        cuts = {segment.start, segment.end}
+        for part in resolved:
+            cuts.update(
+                t for t in (part.start, part.end) if segment.start < t < segment.end
+            )
+        for lo, hi in pairwise(sorted(cuts)):
+            blocker = segment.blockers
+            for part in resolved:
+                if part.start <= lo < part.end and part.state == na.BLOCKED:
+                    blocker = (
+                        (na.BLOCKER_ME,)
+                        if part.who == WHO_YOU
+                        else (na.BLOCKER_TEAMMATES,)
+                    )
+            previous = out[-1] if out else None
+            if previous and previous.end == lo and previous.blockers == blocker:
+                out[-1] = BlockerSegment(previous.start, hi, blocker)
+            else:
+                out.append(BlockerSegment(lo, hi, blocker))
+    return out
 
 
 # ---- matching tasks and PRs ------------------------------------------------------------
@@ -910,6 +1027,39 @@ def with_next_lane(
                     }
                 )
                 for segment in segments
+            ],
+        ),
+        *lanes,
+    )
+
+
+def with_blockers_lane(
+    lanes: Sequence[api.TimelineLane],
+    segments: Sequence[BlockerSegment],
+    now: datetime,
+) -> tuple[api.TimelineLane, ...]:
+    """The task's lanes with its Blockers (``segments``) as the "blockers"
+    lane, one span per distinct set; the span that runs to ``now`` is still
+    going. A span has the kind of the first blocker of its set and the whole set
+    as its detail when it is more than one."""
+    return (
+        api.TimelineLane(
+            lane="blockers",
+            events=[],
+            phases=[
+                api.LanePhase.model_validate(
+                    {
+                        "start": _iso(segment.start),
+                        "end": _iso(segment.end) if segment.end < now else None,
+                        "kind": blockers_phase(segment.blockers[0]),
+                        "detail": blockers_label(segment.blockers)
+                        if len(segment.blockers) > 1
+                        else "",
+                        "state": "",
+                    }
+                )
+                for segment in segments
+                if segment.blockers
             ],
         ),
         *lanes,

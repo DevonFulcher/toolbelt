@@ -30,7 +30,7 @@ from toolbelt.git.stack.status import CiState, PrState, ReviewState
 from toolbelt.task_claims.claim_file import HolderKind, HolderState
 from toolbelt.tasks.tracker import Stage as TaskStage  # noqa: F401  (a status type the task lane covers by this name)
 from toolbelt.ui import timeline_lanes
-from toolbelt.ui.next_action import NextKind, Who
+from toolbelt.ui.next_action import Blocker, NextKind, Who
 from toolbelt.ui.timeline_lanes import Tone
 
 
@@ -266,6 +266,10 @@ class LoadedStatus(Model):
     #: where to look).
     open_comment_url: str | None
     next: NextActionInfo
+    #: Everything the branch is blocked on, "me" first (see
+    #: ``next_action.blockers``): unlike ``next`` it can name several; empty
+    #: when it is merged or closed.
+    blockers: list[Blocker]
     #: The repo has a no-review policy (``merge_without_review`` in the config) and
     #: the PR is open, not blocked on an unmerged parent PR and its CI is whole
     #: (no run awaiting approval, no required check missing): the card offers

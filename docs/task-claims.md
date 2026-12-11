@@ -214,7 +214,9 @@ not. `release` exits 1 when it released nothing or refused something.
 - `idle` / `blocked` holders do not change the status: the card gets a chip
   ("agent idle", "agent blocked on you") linking the session; a stale working
   holder is flagged.
-- Grouped and Priorities have a **With an agent** section after **Needs me**;
+- Grouped has a **With an agent** section after **Needs me** (a claimed branch
+  is in it whatever else blocks it: it stays in **Needs me** too while
+  something of its own is yours); Priorities does not list claimed branches;
   the Next filter has the value; a rolled-up stacked card counts them.
 - **Live**: while `tt ui` runs, with or without a browser (unlike the GitHub
   polling, which waits for one), the server re-reads the directory about once
@@ -249,7 +251,8 @@ instead of **Needs me**, the same way a `working` interactive holder makes it
 **With an agent**. If both hold the task, the interactive one wins: whoever
 is at the keyboard takes precedence. A child of such a task is "Blocked on
 <parent>" waiting on *others*. The Next filter, the grouped view's sections
-and the rollup counts have it as its own value, and the Priorities view
+and the rollup counts have it as its own value (an autonomous run is its own
+blocker, `autonomous`, beside `agent`), and the Priorities view
 leaves it out, since there is nothing for you to do on it.
 
 ## Failure modes

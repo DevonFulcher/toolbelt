@@ -40,12 +40,17 @@ def folded_next(
     lanes: dict[str, list[api.TimelineLane]],
     repo_slug: Callable[[int], str | None],
     pr_facts: Callable[[int, str], tuple[PrFacts, str] | None],
-) -> tuple[dict[str, list[aggregate.Segment]], list[LiveTask], dict[str, PrHistory]]:
-    """Each tracked task's Next over its life (the same fold of
-    ``next_action`` the aggregate view runs, on the PR's facts as last looked
-    up; a task whose PR facts are not in yet has none), and the tasks that
-    have a PR as the finish estimate needs them, and what GitHub's timeline of
-    each task's PR gives its PR, Review and CI lanes."""
+) -> tuple[
+    dict[str, list[aggregate.Segment]],
+    dict[str, list[aggregate.BlockerSegment]],
+    list[LiveTask],
+    dict[str, PrHistory],
+]:
+    """Each tracked task's Next and Blockers over its life (the same fold of
+    ``next_action`` and ``blockers`` the aggregate view runs, on the PR's facts
+    as last looked up; a task whose PR facts are not in yet has none), and the
+    tasks that have a PR as the finish estimate needs them, and what GitHub's
+    timeline of each task's PR gives its PR, Review and CI lanes."""
     tracked = store.tracked_branch_facts()
     slack_from = min(
         (
@@ -59,8 +64,9 @@ def folded_next(
     )
     records: list[aggregate.PrRecord] = []
     with_pr = []
-    plain: list[list[aggregate.Segment]] = []
+    moments: list[list[aggregate.Moment]] = []
     folded: dict[str, list[aggregate.Segment]] = {}
+    blocked: dict[str, list[aggregate.BlockerSegment]] = {}
     histories: dict[str, PrHistory] = {}
     for task in tracked:
         task_lanes = lanes.get(task.task_id, [])
@@ -69,9 +75,11 @@ def folded_next(
         looked_up = pr_facts(task.repo_id, task.name)
         if looked_up is None:
             if task.pr is None:
-                folded[task.task_id] = aggregate.task_segments(
+                none_yet = aggregate.task_moments(
                     None, task.started_at, None, task_lanes, slack_from, now
                 )
+                folded[task.task_id] = aggregate.next_segments(none_yet)
+                blocked[task.task_id] = aggregate.blocker_segments(none_yet)
                 histories[task.task_id] = PrHistory(
                     None, "", task.started_at, None, now
                 )
@@ -89,19 +97,25 @@ def folded_next(
         )
         records.append(record)
         with_pr.append(task)
-        plain.append(
-            aggregate.task_segments(
+        moments.append(
+            aggregate.task_moments(
                 record, task.started_at, None, task_lanes, slack_from, now
             )
         )
     live: list[LiveTask] = []
-    for task, record, segments in zip(
+    for task, record, task_moments, segments in zip(
         with_pr,
         records,
-        aggregate.with_blocked(records, plain, now),
+        moments,
+        aggregate.with_blocked(
+            records, [aggregate.next_segments(m) for m in moments], now
+        ),
         strict=True,
     ):
         folded[task.task_id] = segments
+        blocked[task.task_id] = aggregate.with_blocked_blockers(
+            aggregate.blocker_segments(task_moments), segments
+        )
         live.append(
             LiveTask(
                 task_id=task.task_id,
@@ -120,22 +134,28 @@ def folded_next(
                 row_id=row_id(task.repo_id, task.name),
             )
         )
-    return folded, live, histories
+    return folded, blocked, live, histories
 
 
 def next_lanes(
     lanes: dict[str, list[api.TimelineLane]],
     folded: dict[str, list[aggregate.Segment]],
+    blocked: dict[str, list[aggregate.BlockerSegment]],
     histories: dict[str, PrHistory],
     now: datetime,
 ) -> dict[str, tuple[api.TimelineLane, ...]]:
     """Each tracked task's lanes with those GitHub's timeline of its PR gives
-    (PR, Review, CI) and its Next (the "next" lane) first."""
+    (PR, Review, CI), its Next (the "next" lane) and its Blockers (the
+    "blockers" lane) first."""
     return {
         task_id: aggregate.with_next_lane(
-            with_pr_lanes(lanes.get(task_id, []), histories[task_id])
-            if task_id in histories
-            else lanes.get(task_id, []),
+            aggregate.with_blockers_lane(
+                with_pr_lanes(lanes.get(task_id, []), histories[task_id])
+                if task_id in histories
+                else lanes.get(task_id, []),
+                blocked[task_id],
+                now,
+            ),
             segments,
             now,
         )
@@ -237,9 +257,11 @@ def build_card_extras(
     }
     lanes = build_lanes(store, now, repo_slug)
     validated = validated_tasks(store)
-    folded, live, histories = folded_next(store, now, lanes, repo_slug, pr_facts)
+    folded, blocked, live, histories = folded_next(
+        store, now, lanes, repo_slug, pr_facts
+    )
     row_of = {t.task_id: t.row_id for t in live}
-    with_next = next_lanes(lanes, folded, histories, now)
+    with_next = next_lanes(lanes, folded, blocked, histories, now)
     jira_status = {
         task_id: history.current_status
         for task_id, history in store.task_status_histories()

@@ -32,6 +32,7 @@ from toolbelt.ui.next_action import (
     WHO_ORDER,
     ParentContext,
     SlackContext,
+    blockers,
     next_action,
 )
 from toolbelt.ui.pr_activity import PrFacts, TimelineItem, derive_activity, format_age
@@ -373,12 +374,24 @@ def loaded_status(
         unacknowledged_comments=bool(unacknowledged),
         now=now,
     )
+    blocked_on = blockers(
+        status,
+        parent,
+        claimed,
+        autonomous,
+        slack,
+        deciding,
+        validated,
+        unacknowledged_comments=bool(unacknowledged),
+        now=now,
+    )
     lane_states = timeline_lanes.current_states(
         replace(
             lane_inputs,
             status=status,
             bot_comments=open_comments_bot,
             action=action,
+            blockers=blocked_on,
             deciding=deciding,
             validated=validated,
         )
@@ -395,6 +408,7 @@ def loaded_status(
             "open_comments": open_comments,
             "open_comments_bot": open_comments_bot,
             "open_comment_url": open_comment_url,
+            "blockers": list(blocked_on),
             "next": {
                 "label": action.label,
                 "who": action.who,

@@ -212,6 +212,11 @@ export interface CardProps {
   rails: RailSegment[];
   /** The card just moved to this section. */
   moved: boolean;
+  /**
+   * Grouped view: the other sections this same branch is listed in (it is
+   * blocked on more than one thing); empty elsewhere.
+   */
+  also?: readonly string[];
   /** Scrolled to by a stack link: highlighted for a moment. */
   highlighted: boolean;
   /**
@@ -243,6 +248,7 @@ const sameRails = (a: RailSegment[], b: RailSegment[]): boolean =>
 export const Card = memo(
   function Card(props: CardProps) {
     const { id, depth, rails, moved, highlighted, onOpenInStack } = props;
+    const also = props.also ?? NO_SECTIONS;
     const store = useAppStore();
     // Card views without stack rails: where to show this card in its stack.
     // A branch with children: at itself (it and what is stacked on it). A
@@ -377,6 +383,19 @@ export const Card = memo(
               <span className={`branch${branch.current ? " current" : ""}`}>{branch.name}</span>
               <CopyButton text={branch.name} what="branch name" />
             </span>{" "}
+            {also.length > 0 && (
+              <span
+                className="blocker-also"
+                title="This branch is blocked on more than one thing, so it is listed in each of those sections: the same branch, not another one."
+              >
+                also in{" "}
+                {also.map((label) => (
+                  <span key={label} className="blocker-chip">
+                    {label}
+                  </span>
+                ))}
+              </span>
+            )}{" "}
             {/* Not for a lone branch: there is no stack to see. */}
             {stackedHref !== null && stackedRoot !== null && (stackedRoot !== id || hasChildren) && (
               <a
@@ -453,6 +472,7 @@ export const Card = memo(
             slackPosting={slack ? slack.posting || slack.publishing : false}
             queue={mergeQueue}
           />
+          <LaneSlot id="blockers" catalog={catalog} states={states} placeholder={note} />
           <Slot
             id="task_age"
             label="Task age"
@@ -601,10 +621,13 @@ export const Card = memo(
     a.id === b.id &&
     a.depth === b.depth &&
     a.moved === b.moved &&
+    (a.also ?? NO_SECTIONS).join("\u0000") === (b.also ?? NO_SECTIONS).join("\u0000") &&
     a.highlighted === b.highlighted &&
     a.onOpenInStack === b.onOpenInStack &&
     sameRails(a.rails, b.rails),
 );
+
+const NO_SECTIONS: readonly string[] = [];
 
 /** What a removed branch's card says where a git or worktree fact would be. */
 const NO_BRANCH = "n/a (branch removed)";
