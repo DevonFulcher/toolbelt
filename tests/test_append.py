@@ -50,13 +50,19 @@ def test_append_checkpoints_uncommitted_changes_onto_current_branch(
     assert (wt_path / "wip.txt").read_text() == "work in progress\n"
 
 
-def test_copy_dotfiles_copies_dotfiles_but_not_git_or_venv(repo: Path, tmp_path: Path):
+def test_copy_dotfiles_copies_dotfiles_but_not_git_venv_or_beads(
+    repo: Path, tmp_path: Path
+):
     (repo / ".env").write_text("SECRET=1\n")
     (repo / ".config").mkdir()
     (repo / ".config" / "settings").write_text("x\n")
     # build artifact that must NOT be copied (rebuilt by uv sync instead)
     (repo / ".venv").mkdir()
     (repo / ".venv" / "marker").write_text("stale\n")
+    # the issue database every worktree shares through the repo's .git; a copy
+    # would be a second, diverging database
+    (repo / ".beads").mkdir()
+    (repo / ".beads" / "config.yaml").write_text("prefix: repo\n")
 
     dest = tmp_path / "dest"
     dest.mkdir()
@@ -67,6 +73,7 @@ def test_copy_dotfiles_copies_dotfiles_but_not_git_or_venv(repo: Path, tmp_path:
     # .git is managed by git per-worktree; .venv is excluded as a build artifact
     assert not (dest / ".git").exists()
     assert not (dest / ".venv").exists()
+    assert not (dest / ".beads").exists()
 
 
 def test_copy_dotfiles_preserves_symlinks(repo: Path, tmp_path: Path):

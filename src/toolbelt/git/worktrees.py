@@ -14,8 +14,9 @@ WORKTREES_DIRNAME = "wt"
 
 # Dotfiles never worth copying into a new worktree: .git is managed per-worktree
 # by git, and .venv is a build artifact whose scripts bake in absolute paths —
-# it is rebuilt fresh by `uv sync`.
-DOTFILES_COPY_EXCLUDE = {".git", ".venv"}
+# it is rebuilt fresh by `uv sync`. .beads is the issue database that worktrees
+# share through the repo's git directory; a copy would diverge.
+DOTFILES_COPY_EXCLUDE = {".git", ".venv", ".beads"}
 
 
 def repo_root() -> Path:
