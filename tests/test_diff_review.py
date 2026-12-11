@@ -10,6 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from toolbelt.diff_review.difftastic import structural_diff
+from toolbelt.diff_review.file_cache import FileCache, FileKey
 from toolbelt.diff_review.language_servers import (
     PYTHON_SERVER,
     LanguageServer,
@@ -80,6 +81,33 @@ def test_changed_files_lists_added_modified_deleted_and_renamed(repo: Path) -> N
     }
 
 
+def test_changed_files_count_lines_and_flag_binary_files(repo: Path) -> None:
+    git(repo, "switch", "feature")
+    (repo / "logo.png").write_bytes(b"\x00\x01\x02binary")
+    commit(repo, "binary", **{"keep.py": "x = 2\ny = 3\n"})
+    by_path = {f.path: f for f in RevisionPair(repo, "main", "feature").changed_files()}
+
+    assert (by_path["keep.py"].added, by_path["keep.py"].deleted) == (2, 1)
+    assert (by_path["gone.py"].added, by_path["gone.py"].deleted) == (0, 1)
+    assert (by_path["new_name.py"].added, by_path["new_name.py"].deleted) == (0, 0)
+    logo = by_path["logo.png"]
+    assert (logo.binary, logo.added, logo.deleted) == (True, 0, 0)
+    assert by_path["keep.py"].binary is False
+
+
+def test_a_files_blob_changes_with_its_contents_only(repo: Path) -> None:
+    before = {
+        f.path: f.blob for f in RevisionPair(repo, "main", "feature").changed_files()
+    }
+    commit(repo, "other file", **{"notes.txt": "hello\n"})
+    after = {
+        f.path: f.blob for f in RevisionPair(repo, "main", "feature").changed_files()
+    }
+
+    assert before["keep.py"] == after["keep.py"]
+    assert before["notes.txt"] != after["notes.txt"]
+
+
 def test_the_old_side_is_where_head_forked_from_base(repo: Path) -> None:
     git(repo, "switch", "main")
     commit(repo, "main moves on", **{"keep.py": "x = 99\n"})
@@ -127,8 +155,8 @@ def test_structural_diff_reports_the_changed_tokens() -> None:
     assert diff.chunks is not None
     pair = diff.chunks[0][0]
     assert pair.lhs is not None and pair.rhs is not None
-    assert [span.content for span in pair.lhs.changes] == ["1"]
-    assert [span.content for span in pair.rhs.changes] == ["2"]
+    assert [(span.start, span.end) for span in pair.lhs.changes] == [(4, 5)]
+    assert [(span.start, span.end) for span in pair.rhs.changes] == [(4, 5)]
 
 
 @pytest.mark.skipif(shutil.which("difft") is None, reason="difftastic is not installed")
@@ -163,14 +191,19 @@ def repo_id() -> int:
         store.close()
 
 
-def test_the_files_route_lists_the_changed_files(client: TestClient) -> None:
+def test_the_files_route_lists_the_changed_files(
+    client: TestClient, repo: Path
+) -> None:
     response = client.get(
         "/api/review/files",
         params={"repo": repo_id(), "base": "main", "head": "feature"},
     )
 
     assert response.status_code == 200
-    assert {f["path"] for f in response.json()} == {
+    body = response.json()
+    assert body["old_commit"] == git(repo, "rev-parse", "main")
+    assert body["new_commit"] == git(repo, "rev-parse", "feature")
+    assert {f["path"] for f in body["files"]} == {
         "keep.py",
         "gone.py",
         "added.py",
@@ -214,6 +247,29 @@ def test_the_file_route_returns_both_texts_and_the_structural_diff(
     body = response.json()
     assert (body["old_text"], body["new_text"]) == ("x = 1\n", "x = 2\n")
     assert body["difftastic"]["language"] == "Python"
+
+
+@pytest.mark.skipif(shutil.which("difft") is None, reason="difftastic is not installed")
+def test_a_file_of_two_commits_is_built_once_and_served_from_the_cache(
+    client: TestClient, repo: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    old, new = git(repo, "rev-parse", "main"), git(repo, "rev-parse", "feature")
+    params = {
+        "repo": repo_id(),
+        "base": old,
+        "head": new,
+        "status": "M",
+        "path": "keep.py",
+    }
+    with caplog.at_level("INFO", logger="toolbelt.ui.review_routes"):
+        first = client.get("/api/review/file", params=params)
+        second = client.get("/api/review/file", params=params)
+
+    assert first.json() == second.json()
+    assert first.json()["new_text"] == "x = 2\n"
+    built = [r for r in caplog.messages if "difftastic" in r]
+    assert len(built) == 1
+    assert any("cached" in m for m in caplog.messages)
 
 
 def test_hover_comes_from_the_language_server(client: TestClient, repo: Path) -> None:
@@ -335,3 +391,16 @@ def test_the_config_file_lists_the_language_servers(tmp_path: Path) -> None:
         "/r/node_modules/typescript/lib"
     )
     assert server.setting("python", repo=Path("/r")) is None
+
+
+def test_the_file_cache_drops_the_least_recently_used_diff_past_its_size() -> None:
+    cache = FileCache(max_bytes=10)
+    first, second, third = (FileKey(1, "o", "n", "M", p, None) for p in "abc")
+    cache.put(first, b"1234")
+    cache.put(second, b"5678")
+    assert cache.get(first) == b"1234"
+    cache.put(third, b"9012")
+
+    assert cache.get(second) is None
+    assert cache.get(first) == b"1234"
+    assert cache.get(third) == b"9012"

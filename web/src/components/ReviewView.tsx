@@ -1,9 +1,10 @@
-// The review view: the files changed between two revisions of a repo, each as
-// difftastic's structural diff in a read-only merge view. Hover shows what a
-// language server says about the code under the pointer; Cmd/Ctrl-click opens
-// its definition below. Everything is read from git when asked for: nothing
-// here is pushed by the server.
-import { MergeView } from "@codemirror/merge";
+// The review view: the files changed between two revisions of a repo, laid out
+// as Crit lays them out (a file tree, then every file as a card with its diff in a
+// read-only merge view). The page opens from a cheap list of the files; each
+// file's diff is fetched, and its editor built, only once its card is near the
+// screen. Hover shows what a language server says about the code under the
+// pointer; Cmd/Ctrl-click opens its definition below. Everything is read from git
+// when asked for: nothing here is pushed by the server.
 import { EditorView } from "@codemirror/view";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -16,12 +17,17 @@ import {
   type ReviewRevisions,
   type ReviewSide,
 } from "../api/client";
-import type { PersonalReviewState, ReviewChangedFile, ReviewDefinitionTarget, ReviewFile } from "../api/generated";
-import { buildChanges } from "../logic/diffChanges";
+import type { PersonalReviewState, ReviewChangedFile, ReviewDefinitionTarget } from "../api/generated";
+import { ReviewDiffLoader } from "../logic/reviewLoader";
+import { buildTree, treeFiles } from "../logic/reviewTree";
+import { countViewed, isViewed, loadViewed, setViewed, type ViewedMarks } from "../logic/reviewViewed";
 import type { Counts } from "../store/selectors";
 import { useApp, useAppStore } from "../store/StoreContext";
 import { FilterBar } from "./FilterBar";
-import { lspExtensions, readOnlyExtensions } from "./reviewEditor";
+import { ReviewFileCard, type ReviewLayout } from "./ReviewFileCard";
+import { ReviewFileTree } from "./ReviewFileTree";
+import { ReviewInCritButton } from "./ReviewInCritButton";
+import { readOnlyExtensions } from "./reviewEditor";
 import "./review.css";
 
 type Load<T> = { state: "ready"; data: T } | { state: "error"; message: string };
@@ -52,50 +58,6 @@ function useLoad<T>(key: string | null, load: () => Promise<T>): Load<T> | null 
     };
   }, [key]);
   return loaded !== null && loaded.key === key ? loaded.result : null;
-}
-
-const normalizeLineEndings = (text: string): string => text.replace(/\r\n?/g, "\n");
-
-function DiffPane({
-  revisions,
-  diff,
-  onDefinition,
-  onError,
-}: {
-  revisions: ReviewRevisions;
-  diff: ReviewFile;
-  onDefinition: (side: ReviewSide, target: ReviewDefinitionTarget) => void;
-  onError: (message: string) => void;
-}) {
-  const host = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const parent = host.current;
-    if (parent === null) return;
-    const { old_text: a, new_text: b, difftastic } = diff;
-    const oldPath = diff.old_path ?? diff.path;
-    const extensions = (side: ReviewSide, path: string) => [
-      readOnlyExtensions(path),
-      // Only files a configured language server handles have hover and definitions.
-      diff.language_server === null
-        ? []
-        : lspExtensions({ revisions, side, path, onDefinition: (t) => onDefinition(side, t), onError }),
-    ];
-    const view = new MergeView({
-      a: { doc: a, extensions: extensions("old", oldPath) },
-      b: { doc: b, extensions: extensions("new", diff.path) },
-      parent,
-      highlightChanges: true,
-      gutter: true,
-      collapseUnchanged: { margin: 3, minSize: 4 },
-      // CodeMirror passes its own "\n"-normalized copies of the texts to `override`.
-      diffConfig: {
-        override: (x, y) =>
-          x === normalizeLineEndings(a) && y === normalizeLineEndings(b) ? buildChanges(difftastic, a, b) : [],
-      },
-    });
-    return () => view.destroy();
-  }, [revisions, diff, onDefinition, onError]);
-  return <div className="review-diff" ref={host} />;
 }
 
 /** The file a definition is in, with the definition's line in view. */
@@ -142,8 +104,6 @@ function DefinitionPanel({
     </section>
   );
 }
-
-const FILE_GLYPH = { unreviewed: "", approved: "✓", changes_requested: "✎" } as const;
 
 /** The branch has been validated and awaits your review, file by file: approve a
  * file's diff, or request changes to it with a note. A decision is for that
@@ -259,41 +219,173 @@ export function PersonalReviewBar({
   );
 }
 
-const STATUS_TITLE = { A: "Added", M: "Modified", D: "Deleted", R: "Renamed" } as const;
+/** How many diffs the page asks the server for at once (it runs a few at a time itself). */
+const CONCURRENT_DIFFS = 4;
+/** Cards this far from the screen count as near: their diff is fetched and built. */
+const NEAR_MARGIN = "1500px 0px";
+/** The band of the screen (from its top) in which the card in it is the active one. */
+const ACTIVE_BAND = "-12% 0px -75% 0px";
+/** How long the page holds on to a file the reader asked for while things above it settle. */
+const PIN_MS = 3000;
+const LAYOUT_KEY = "toolbelt.review.layout";
+const COMMIT_ID = /^[0-9a-f]{40}$/;
+
+/** A commit id is shown by its first characters. */
+const shortRevision = (revision: string): string => (COMMIT_ID.test(revision) ? revision.slice(0, 8) : revision);
+
+const VERDICT_GLYPH: Record<string, string> = { approved: "✓", changes_requested: "✎" };
+
+function storedLayout(): ReviewLayout {
+  return localStorage.getItem(LAYOUT_KEY) === "unified" ? "unified" : "split";
+}
+
+/** Which cards are near the screen, and which one is at its top: from two
+ * observers over the cards' elements (handed over by ``register``). Without
+ * IntersectionObserver every card counts as near. */
+function useCardVisibility(order: readonly string[]) {
+  const elements = useRef(new Map<string, HTMLElement>());
+  const observers = useRef<{ near: IntersectionObserver; active: IntersectionObserver } | null>(null);
+  const orderRef = useRef(order);
+  const [near, setNear] = useState<ReadonlySet<string>>(new Set());
+  const [active, setActive] = useState<string | null>(null);
+  useEffect(() => {
+    orderRef.current = order;
+  });
+  useEffect(() => {
+    if (typeof IntersectionObserver === "undefined") {
+      setNear(new Set(orderRef.current));
+      return;
+    }
+    const inBand = new Set<string>();
+    const pathOf = (entry: IntersectionObserverEntry) => (entry.target as HTMLElement).dataset.path as string;
+    const nearObserver = new IntersectionObserver(
+      (entries) =>
+        setNear((previous) => {
+          const next = new Set(previous);
+          for (const entry of entries) {
+            if (entry.isIntersecting) next.add(pathOf(entry));
+            else next.delete(pathOf(entry));
+          }
+          return next;
+        }),
+      { rootMargin: NEAR_MARGIN },
+    );
+    const activeObserver = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) inBand.add(pathOf(entry));
+          else inBand.delete(pathOf(entry));
+        }
+        const first = orderRef.current.find((path) => inBand.has(path));
+        if (first !== undefined) setActive(first);
+      },
+      { rootMargin: ACTIVE_BAND },
+    );
+    observers.current = { near: nearObserver, active: activeObserver };
+    for (const element of elements.current.values()) {
+      nearObserver.observe(element);
+      activeObserver.observe(element);
+    }
+    return () => {
+      nearObserver.disconnect();
+      activeObserver.disconnect();
+      observers.current = null;
+    };
+  }, []);
+  const register = useCallback((path: string, element: HTMLElement | null) => {
+    const known = elements.current.get(path);
+    if (known === element) return;
+    if (known !== undefined) {
+      observers.current?.near.unobserve(known);
+      observers.current?.active.unobserve(known);
+      elements.current.delete(path);
+    }
+    if (element !== null) {
+      element.dataset.path = path;
+      elements.current.set(path, element);
+      observers.current?.near.observe(element);
+      observers.current?.active.observe(element);
+    }
+  }, []);
+  const scrollTo = useCallback((path: string) => elements.current.get(path)?.scrollIntoView({ block: "start" }), []);
+  return { near, active, register, scrollTo };
+}
 
 export function ReviewPage({ counts }: { counts: Counts }) {
   const store = useAppStore();
   const { repo, base, head, file } = useApp((s) => s.view);
   const repoId = repo === "" ? null : Number(repo);
   const ready = repoId !== null && base !== "" && head !== "";
-  const revisions = useMemo<ReviewRevisions | null>(
+  const requested = useMemo<ReviewRevisions | null>(
     () => (ready ? { repo: repoId, base, head } : null),
     [ready, repoId, base, head],
   );
   const files = useLoad(
-    revisions === null ? null : `${revisions.repo}|${base}|${head}`,
-    () => fetchReviewFiles(revisions as ReviewRevisions),
+    requested === null ? null : `${requested.repo}|${base}|${head}`,
+    () => fetchReviewFiles(requested as ReviewRevisions),
   );
-  const selected: ReviewChangedFile | null =
-    files !== null && files.state === "ready" ? (files.data.find((f) => f.path === file) ?? null) : null;
-  const diff = useLoad(
-    revisions === null || selected === null ? null : `${revisions.repo}|${base}|${head}|${selected.path}`,
-    () => fetchReviewFile(revisions as ReviewRevisions, selected as ReviewChangedFile),
+  const listing = files !== null && files.state === "ready" ? files.data : null;
+  // Everything after the list reads the commits the names were resolved to.
+  const revisions = useMemo<ReviewRevisions | null>(
+    () =>
+      listing === null || repoId === null
+        ? null
+        : { repo: repoId, base: listing.old_commit, head: listing.new_commit },
+    [listing, repoId],
   );
+  const ordered = useMemo(() => (listing === null ? [] : treeFiles(buildTree(listing.files))), [listing]);
+  const order = useMemo(() => ordered.map((f) => f.path), [ordered]);
+
+  const [loader, setLoader] = useState<ReviewDiffLoader | null>(null);
+  useEffect(() => {
+    if (revisions === null || ordered.length === 0) return;
+    const byPath = new Map(ordered.map((f) => [f.path, f] as const));
+    const made = new ReviewDiffLoader(
+      (path, signal) => fetchReviewFile(revisions, byPath.get(path) as ReviewChangedFile, fetch, signal),
+      CONCURRENT_DIFFS,
+    );
+    setLoader(made);
+    return () => {
+      made.dispose();
+      setLoader(null);
+    };
+  }, [revisions, ordered]);
+
+  const { near, active, register, scrollTo } = useCardVisibility(order);
+  const [layout, setLayout] = useState<ReviewLayout>(storedLayout);
+  const chooseLayout = (next: ReviewLayout): void => {
+    localStorage.setItem(LAYOUT_KEY, next);
+    setLayout(next);
+  };
+  const [marks, setMarks] = useState<ViewedMarks>({});
+  useEffect(() => {
+    if (repoId !== null) setMarks(loadViewed(localStorage, repoId));
+  }, [repoId]);
+  const markViewed = useCallback(
+    (changed: ReviewChangedFile, viewed: boolean) => {
+      if (repoId !== null) setMarks((previous) => setViewed(localStorage, repoId, previous, changed, viewed));
+    },
+    [repoId],
+  );
+  const viewedPaths = useMemo(() => new Set(ordered.filter((f) => isViewed(marks, f)).map((f) => f.path)), [ordered, marks]);
 
   // Reload the personal review when the card's validation changes (a verdict
   // given elsewhere, the PR opening) as well as after an action here.
   const [verdicts, setVerdicts] = useState(0);
   const validation = useApp((s) => s.extras[`${repo}:${head}`]?.agent.validation);
   const personal = useLoad(
-    revisions === null ? null : `personal|${repo}|${head}|${verdicts}|${JSON.stringify(validation ?? null)}`,
+    requested === null ? null : `personal|${repo}|${head}|${verdicts}|${JSON.stringify(validation ?? null)}`,
     () => fetchPersonalReview(Number(repo), head),
   );
   const reload = useCallback(() => setVerdicts((n) => n + 1), []);
-  const reviewOf = new Map(
-    personal !== null && personal.state === "ready" && personal.data !== null
-      ? personal.data.files.map((f) => [f.path, f.state] as const)
-      : [],
+  const verdictGlyphs = useMemo(
+    () =>
+      new Map(
+        personal !== null && personal.state === "ready" && personal.data !== null
+          ? personal.data.files.flatMap((f) => (VERDICT_GLYPH[f.state] ? [[f.path, VERDICT_GLYPH[f.state]] as const] : []))
+          : [],
+      ),
+    [personal],
   );
 
   const [definition, setDefinition] = useState<{ side: ReviewSide; target: ReviewDefinitionTarget } | null>(null);
@@ -303,55 +395,115 @@ export function ReviewPage({ counts }: { counts: Counts }) {
     setDefinition({ side, target });
   }, []);
 
+  // Cards built on the way to a file are taller than the placeholders they replace
+  // and push it down: the page stays on the file asked for until the reader scrolls.
+  const body = useRef<HTMLDivElement>(null);
+  const pinned = useRef<string | null>(null);
+  useEffect(() => {
+    const element = body.current;
+    if (element === null) return;
+    const unpin = () => {
+      pinned.current = null;
+    };
+    const resized = new ResizeObserver(() => {
+      if (pinned.current !== null) scrollTo(pinned.current);
+    });
+    resized.observe(element);
+    for (const event of ["wheel", "touchstart", "keydown", "mousedown"]) window.addEventListener(event, unpin, { passive: true });
+    return () => {
+      resized.disconnect();
+      for (const event of ["wheel", "touchstart", "keydown", "mousedown"]) window.removeEventListener(event, unpin);
+    };
+  }, [scrollTo, listing]);
+  const goTo = useCallback(
+    (path: string) => {
+      pinned.current = path;
+      scrollTo(path);
+      setTimeout(() => {
+        if (pinned.current === path) pinned.current = null;
+      }, PIN_MS);
+    },
+    [scrollTo],
+  );
   const open = (path: string): void => {
     setDefinition(null);
     setProblem(null);
+    goTo(path);
     store.getState().setView({ ...store.getState().view, file: path });
   };
+  // A link to a file (`file` in the page's address) scrolls to it once its card is there.
+  const scrolledTo = useRef<string | null>(null);
+  useEffect(() => {
+    if (file !== "" && loader !== null && scrolledTo.current !== `${revisions?.head}|${file}`) {
+      scrolledTo.current = `${revisions?.head}|${file}`;
+      requestAnimationFrame(() => goTo(file));
+    }
+  }, [file, loader, revisions, goTo]);
 
+  const total = ordered.length;
   return (
     <>
       <FilterBar counts={counts} />
       {personal !== null && personal.state === "ready" && personal.data !== null && (
-        <PersonalReviewBar state={personal.data} selected={file === "" ? null : file} onDone={reload} />
+        <PersonalReviewBar state={personal.data} selected={active ?? (file === "" ? null : file)} onDone={reload} />
       )}
       {!ready ? (
         <div className="empty">Pick a repo and give a base and a head revision to see what changed between them.</div>
       ) : files === null ? (
-        <div className="empty">Loading…</div>
+        <div className="empty">{`Listing the files changed between ${base} and ${head}…`}</div>
       ) : files.state === "error" ? (
         <div className="empty error">{files.message}</div>
       ) : (
         <div className="review">
-          <ul className="review-files" aria-label="Changed files">
-            {files.data.map((f) => (
-              <li key={f.path}>
-                <button type="button" aria-pressed={f.path === file} title={STATUS_TITLE[f.status]} onClick={() => open(f.path)}>
-                  <span className={`review-status review-status-${f.status}`}>{f.status}</span>
-                  {f.old_path === null ? f.path : `${f.old_path} → ${f.path}`}
-                  {reviewOf.get(f.path) ? ` ${FILE_GLYPH[reviewOf.get(f.path) as keyof typeof FILE_GLYPH]}` : ""}
+          <div className="review-topbar">
+            <span className="review-chip" title={`${base}...${head}`}>
+              <span aria-hidden>⎇</span> {shortRevision(head)}
+            </span>
+            <span className="review-chip review-chip-range">{`${shortRevision(base)} … ${shortRevision(head)}`}</span>
+            <span className="review-topbar-spacer" />
+            <span className="review-viewed-count" aria-live="polite">{`${countViewed(marks, ordered)} / ${total} files viewed`}</span>
+            <div className="review-layout" role="group" aria-label="Diff layout">
+              {(["split", "unified"] as const).map((choice) => (
+                <button key={choice} type="button" aria-pressed={layout === choice} onClick={() => chooseLayout(choice)}>
+                  {choice === "split" ? "Split" : "Unified"}
                 </button>
-              </li>
-            ))}
-            {files.data.length === 0 ? <li className="empty">No changes.</li> : null}
-          </ul>
-          <div className="review-body">
+              ))}
+            </div>
+            {!COMMIT_ID.test(head) && repoId !== null && <ReviewInCritButton id={`${repoId}:${head}`} name={head} />}
+          </div>
+          <ReviewFileTree
+            files={ordered}
+            active={active}
+            viewedPaths={viewedPaths}
+            verdicts={verdictGlyphs}
+            onOpen={open}
+          />
+          <div className="review-body" ref={body}>
+            <section className="review-conversation">
+              <strong>Review conversation</strong>
+              <span className="muted">
+                This view is for reading. To comment or approve, open the branch in Crit.
+              </span>
+            </section>
             {problem !== null ? <div className="notice">{problem}</div> : null}
-            {selected === null ? (
-              <div className="empty">Pick a file.</div>
-            ) : diff === null ? (
-              <div className="empty">{`Loading ${selected.path}…`}</div>
-            ) : diff.state === "error" ? (
-              <div className="empty error">{diff.message}</div>
-            ) : (
-              <>
-                <div className="review-heading">
-                  {`${selected.path}: ${diff.data.difftastic.language}`}
-                  {diff.data.difftastic.language === "Text" ? " (line diff: no syntax tree for this language)" : ""}
-                </div>
-                <DiffPane revisions={revisions as ReviewRevisions} diff={diff.data} onDefinition={onDefinition} onError={setProblem} />
-              </>
-            )}
+            {total === 0 ? <div className="empty">No changes.</div> : null}
+            {loader !== null && revisions !== null
+              ? ordered.map((changed) => (
+                  <ReviewFileCard
+                    key={changed.path}
+                    file={changed}
+                    revisions={revisions}
+                    loader={loader}
+                    layout={layout}
+                    viewed={isViewed(marks, changed)}
+                    near={near.has(changed.path)}
+                    onViewed={markViewed}
+                    register={register}
+                    onDefinition={onDefinition}
+                    onError={setProblem}
+                  />
+                ))
+              : null}
             {definition !== null && revisions !== null ? (
               <DefinitionPanel
                 revisions={revisions}

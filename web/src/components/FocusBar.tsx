@@ -6,7 +6,7 @@ import { serializeState } from "../logic/viewState";
 import { useApp, useAppStore } from "../store/StoreContext";
 
 /**
- * Shown while the stacked view or the table's tree is focused on a branch:
+ * Shown while the Branches view is focused on a branch:
  * the way back up (breadcrumbs, "Up one level", "Show whole stack") and what
  * is in focus. Sticky, so it stays above the stack while it scrolls.
  */

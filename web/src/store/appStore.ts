@@ -29,6 +29,7 @@ import type {
   Snapshot,
   TaskLive,
   UntrackedPrs,
+  WorkItem,
 } from "../api/generated";
 import type { ConnectionState } from "../live/connection";
 import { DEFAULT_STATE, type View, type ViewState } from "../logic/viewState";
@@ -39,8 +40,6 @@ export type StaticBranch = Omit<Branch, "status" | "task_live" | "claim" | "slac
 
 /** Remembered between visits (a convenience only: the URL is the state). */
 export interface Preferences {
-  loadCompact(): string | null;
-  saveCompact(value: "" | "1"): void;
   loadCollapsed(): string[];
   saveCollapsed(keys: string[]): void;
   /** The ids of the stacked cards whose descendants are collapsed. */
@@ -86,6 +85,8 @@ export interface AppState {
   agentsView: Agents | null;
   /** The Proposals view's data, pushed (``null`` until the server has worked it out). */
   proposalsView: ProposalList | null;
+  /** The Tasks view's work items, pushed (``null`` until fetched). */
+  work: WorkItem[] | null;
   /** The Spend view's data by window (days), pushed. */
   spendViews: Record<number, Spend>;
   /** The conversation of each run that was opened or is working, by run id. */
@@ -105,7 +106,7 @@ export interface AppState {
   view: ViewState;
   /** Keys of the collapsed card sections. */
   collapsed: string[];
-  /** Stacked view: cards whose descendants are hidden. */
+  /** Branches view: cards whose descendants are hidden. */
   folded: string[];
 
   // -- actions --
@@ -128,6 +129,7 @@ export interface AppState {
   extrasChanged(extras: CardExtras, v?: number): void;
   agentsChanged(agents: Agents, v?: number): void;
   proposalsChanged(proposals: ProposalList, v?: number): void;
+  workChanged(items: WorkItem[], v?: number): void;
   spendChanged(spend: Spend[], v?: number): void;
   webhooksChanged(webhooks: RepoWebhook[], v?: number): void;
   conversationChanged(conversation: AgentConversation, v?: number): void;
@@ -137,7 +139,7 @@ export interface AppState {
   /** Replaces the view state (the URL follows). */
   setView(view: ViewState): void;
   /**
-   * Focuses the stacked view and the table's tree on a branch ("" shows the
+   * Focuses the Branches view on a branch ("" shows the
    * whole stack), optionally switching to another view at the same time.
    */
   focusRoot(root: string, view?: View): void;
@@ -184,8 +186,6 @@ function share<T>(prev: Record<string, T>, next: Record<string, T>): Record<stri
 }
 
 export const noPreferences: Preferences = {
-  loadCompact: () => null,
-  saveCompact: () => {},
   loadCollapsed: () => [],
   saveCollapsed: () => {},
   loadFolded: () => [],
@@ -224,6 +224,7 @@ export function createAppStore(init: StoreInit = {}): AppStore {
     spendReadAt: null,
     agentsView: null,
     proposalsView: null,
+    work: null,
     spendViews: {},
     conversations: {},
     catalog: null,
@@ -384,6 +385,12 @@ export function createAppStore(init: StoreInit = {}): AppStore {
       set({ ...(v === undefined ? {} : { version: v }), proposalsView: proposals });
     },
 
+    workChanged(items, v) {
+      const state = get();
+      if (v !== undefined && state.version !== null && v <= state.version) return;
+      set({ ...(v === undefined ? {} : { version: v }), work: items });
+    },
+
     webhooksChanged(webhooks, v) {
       const state = get();
       if (v !== undefined && state.version !== null && v <= state.version) return;
@@ -430,7 +437,6 @@ export function createAppStore(init: StoreInit = {}): AppStore {
     },
 
     setView(view) {
-      if (view.compact !== get().view.compact) preferences.saveCompact(view.compact);
       set({ view });
     },
 

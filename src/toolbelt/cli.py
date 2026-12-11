@@ -11,6 +11,7 @@ from toolbelt.git.cli import git_typer
 from toolbelt.logger import logger
 from toolbelt.machine_move.cli import machine_typer
 from toolbelt.task_claims.cli import task_typer
+from toolbelt.work_items.cli import work_typer
 from toolbelt.zsh import zsh_typer
 lazy from toolbelt.github.status import display_status
 lazy from toolbelt.repos import current_repo
@@ -23,6 +24,7 @@ app.add_typer(git_typer, name="g", help="Alias for 'git'")
 app.add_typer(zsh_typer, name="zsh")
 app.add_typer(dotfiles_typer, name="dotfiles")
 app.add_typer(task_typer, name="task")
+app.add_typer(work_typer, name="work")
 app.add_typer(machine_typer, name="machine")
 
 
@@ -205,7 +207,9 @@ def ui_open(
         DEFAULT_UI_PORT, "--port", "-p", help="The port `tt ui` listens on."
     ),
     view: str = typer.Option(
-        "", "--view", help="Open this view (e.g. spend, aggregate, stacked)."
+        "",
+        "--view",
+        help="Open this view (e.g. spend, aggregate, stacked: the Branches tab).",
     ),
 ):
     """Open the running `tt ui` in the browser"""

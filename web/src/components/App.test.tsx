@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { Branch } from "../api/generated";
-import { branch, detail, noPr, pr, repo, snapshot, NOW } from "../testing/fixtures";
+import { branch, detail, noPr, pr, snapshot, NOW } from "../testing/fixtures";
 import { renderWith } from "../testing/render";
 import { App } from "./App";
 
@@ -30,139 +30,6 @@ const stack = () => [
   branch(1, "devon/old", { status: merged }),
 ];
 
-/** Branch names of the table rows, in order, with their indentation. */
-const tableRows = () =>
-  [...document.querySelectorAll<HTMLElement>("tbody tr")].map((tr) => ({
-    name: tr.querySelector(".col-branch")?.textContent ?? "",
-    depth: tr.style.getPropertyValue("--depth"),
-    context: tr.classList.contains("context"),
-  }));
-
-describe("the table", () => {
-  test("hides done ancestors in tree and flat until Include done is selected", () => {
-    const rows = [branch(1, "devon/done", { status: merged }), branch(1, "devon/child", { parent: "devon/done", status: needsMe })];
-    const { store } = show(rows, "?view=table");
-    expect(tableRows()).toEqual([{ name: "devon/child", depth: "1", context: false }]);
-    fireEvent.click(screen.getByRole("button", { name: "Flat" }));
-    expect(tableRows()).toEqual([{ name: "devon/child", depth: "0", context: false }]);
-    fireEvent.click(screen.getByRole("button", { name: "Include done" }));
-    expect(store.getState().view.done).toBe("1");
-    expect(tableRows().map((row) => row.name)).toEqual(["devon/done", "devon/child"]);
-  });
-  test("lists branches as a tree: depth-first, children indented", () => {
-    show(stack(), "?view=table");
-
-    expect(tableRows()).toEqual([
-      { name: "devon/a", depth: "0", context: false },
-      { name: "devon/b", depth: "1", context: false },
-      { name: "devon/c", depth: "0", context: false },
-    ]);
-    expect(screen.getByRole("button", { name: "Tree" })).toHaveAttribute("aria-pressed", "true");
-  });
-
-  test("flat mode drops the indentation", () => {
-    show(stack(), "?view=table&mode=flat");
-
-    expect(tableRows().map((r) => r.depth)).toEqual(["0", "0", "0"]);
-    expect(screen.getByRole("button", { name: "Flat" })).toHaveAttribute("aria-pressed", "true");
-  });
-
-  test("has a separate, labelled column per status", () => {
-    show(stack(), "?view=table");
-
-    const headings = [...document.querySelectorAll("thead th")].map((th) => th.textContent);
-    expect(headings).toEqual([
-      "Repo",
-      "Branch",
-      "Next",
-      "PR",
-      "CI",
-      "Review",
-      "Comments",
-      "Merge",
-      "Task",
-    ]);
-    const row = document.querySelector('tr[data-id="1:devon/b"]') as HTMLElement;
-    expect(within(row).getByText("Waiting for review")).toBeInTheDocument();
-    expect(within(row).getByRole("link", { name: "#2 open" })).toHaveAttribute(
-      "href",
-      "https://github.com/o/r/pull/5",
-    );
-    expect(row.querySelector(".col-comments")).toHaveTextContent("2");
-    expect(row.querySelector(".col-review")).toHaveTextContent("requested");
-  });
-
-  test("compact folds PR, CI, review, comments and merge into one Status column", () => {
-    show(stack(), "?view=table&compact=1");
-
-    const headings = [...document.querySelectorAll("thead th")].map((th) => th.textContent);
-    expect(headings).toEqual(["Repo", "Branch", "Next", "Status", "Task"]);
-    const row = document.querySelector('tr[data-id="1:devon/b"]') as HTMLElement;
-    const status = row.querySelector(".col-status") as HTMLElement;
-    for (const part of ["#2 open", "CI success", "requested", "2 comments"]) {
-      expect(status).toHaveTextContent(part);
-    }
-    expect(screen.getByRole("button", { name: "Compact" })).toHaveAttribute("aria-pressed", "true");
-  });
-
-  test("clicking a header sorts, then flips; the address bar follows", () => {
-    const { url } = show(stack(), "?view=table&mode=flat");
-
-    fireEvent.click(within(screen.getByRole("columnheader", { name: /^Next/ })).getByRole("button"));
-    expect(tableRows().map((r) => r.name)).toEqual(["devon/a", "devon/c", "devon/b"]);
-    expect(screen.getByRole("columnheader", { name: /^Next/ })).toHaveAttribute("aria-sort", "ascending");
-    expect(url.location.search).toBe("?view=table&mode=flat&sort=next");
-
-    fireEvent.click(within(screen.getByRole("columnheader", { name: /^Next/ })).getByRole("button"));
-    expect(tableRows().map((r) => r.name)).toEqual(["devon/b", "devon/a", "devon/c"]);
-    expect(url.location.search).toBe("?view=table&mode=flat&sort=next&dir=desc");
-  });
-
-  test("a filtered-out parent stays as a dimmed context row", () => {
-    show(stack(), "?view=table&review=requested");
-
-    expect(tableRows()).toEqual([
-      { name: "devon/a", depth: "0", context: true },
-      { name: "devon/b", depth: "1", context: false },
-    ]);
-  });
-
-  test("shows the task, its tracker title and status", () => {
-    const { store } = show(
-      [
-        branch(1, "devon/a", {
-          status: needsMe,
-          task: { label: "ABC-1", href: "https://tasks.example/abc-1" },
-          task_fetchable: true,
-          task_live: { state: "loading" },
-        }),
-      ],
-      "?view=table",
-    );
-
-    act(() => {
-      store.getState().taskChanged("1:devon/a", { state: "info", title: "Fix the login", status: "In Progress" }, 1);
-    });
-
-    const row = document.querySelector('tr[data-id="1:devon/a"]') as HTMLElement;
-    expect(row.querySelector(".col-task")).toHaveTextContent("ABC-1 Fix the login In Progress");
-    // The task text is searchable once it is known.
-    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "login" } });
-    expect(tableRows().map((r) => r.name)).toEqual(["devon/a"]);
-  });
-
-  test("a loading row says so, a missing checkout is flagged", () => {
-    renderWith(
-      <App clock={() => NOW} />,
-      snapshot([branch(1, "devon/a"), branch(2, "devon/b")], [repo(1, "api"), repo(2, "gone", { path_missing: true })]),
-      { search: "?view=table" },
-    );
-
-    expect(document.querySelector('tr[data-id="1:devon/a"] .col-pr')).toHaveTextContent("loading…");
-    expect(document.querySelector('tr[data-id="2:devon/b"] .col-pr')).toHaveTextContent("repo path missing");
-  });
-});
-
 describe("the view selector", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -185,7 +52,7 @@ describe("the view selector", () => {
   test("sits in the same place, first in the controls, in every view", () => {
     vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
     const placements: string[] = [];
-    for (const search of ["", "?view=table", "?view=aggregate"]) {
+    for (const search of ["", "?view=tasks", "?view=aggregate"]) {
       const { unmount } = show(stack(), search);
       placements.push(placement());
       // The selector is the first thing to tab to in the controls.
@@ -202,7 +69,7 @@ describe("the view selector", () => {
 
   test("the options row follows it, with the repo filter first in every view", () => {
     vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
-    for (const search of ["", "?view=table", "?view=aggregate"]) {
+    for (const search of ["", "?view=aggregate"]) {
       const { unmount } = show(stack(), search);
       const options = document.querySelector(".controls-options")!;
 
@@ -275,18 +142,19 @@ describe("the saved filters of the stacked view", () => {
     expect(url.location.search).toBe("");
   });
 
-  test("the table has neither the presets nor the Blockers filter, and ignores one in the URL", () => {
-    show(rows(), "?view=table&blockers=me");
+  test("the retired table link opens the stacked view", () => {
+    const { url } = show(rows(), "?view=table&mode=flat&compact=1");
 
-    expect(screen.queryByRole("group", { name: "Saved filters" })).toBeNull();
-    expect(screen.queryByLabelText("Blockers")).toBeNull();
-    expect(tableRows()).toHaveLength(5);
+    expect(screen.getByRole("button", { name: "Branches" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByRole("button", { name: "Table" })).toBeNull();
+    expect(document.querySelector("table#stacks")).toBeNull();
+    expect(url.location.search).toBe("");
   });
 
   test("an old Priorities link opens the stacked view with the Priorities preset", () => {
     const { url } = show(rows(), "?view=priorities");
 
-    expect(screen.getByRole("button", { name: "Stacked" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Branches" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("button", { name: "Priorities" })).toHaveAttribute("aria-pressed", "true");
     expect(url.location.search).toBe("?blockers=me");
   });
@@ -303,7 +171,7 @@ describe("the saved filters of the stacked view", () => {
     show(rows());
 
     const tabs = within(screen.getByRole("group", { name: "View" })).getAllByRole("button").map((b) => b.textContent);
-    expect(tabs[0]).toBe("Stacked");
+    expect(tabs[0]).toBe("Branches");
     expect(tabs).not.toContain("Grouped");
     expect(tabs.filter((t) => t === "Priorities")).toEqual([]);
   });
@@ -313,25 +181,23 @@ describe("the controls and the address bar", () => {
   test("a bare URL is the stacked view and writes nothing", () => {
     const { url } = show(stack());
 
-    expect(screen.getByRole("button", { name: "Stacked" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Branches" })).toHaveAttribute("aria-pressed", "true");
     expect(url.writes).toEqual([]);
   });
 
   test("switching view, filtering and including done round-trip through the URL", () => {
     const { url } = show(stack());
+    const cardIds = () => [...document.querySelectorAll<HTMLElement>("article.card[data-id]")].map((card) => card.dataset.id);
 
-    fireEvent.click(screen.getByRole("button", { name: "Table" }));
-    expect(url.location.search).toBe("?view=table");
-    fireEvent.click(screen.getByRole("button", { name: "Flat" }));
-    expect(url.location.search).toBe("?view=table&mode=flat");
+    fireEvent.click(screen.getByRole("button", { name: "Aggregate" }));
+    expect(url.location.search).toBe("?view=aggregate");
+    fireEvent.click(screen.getByRole("button", { name: "Branches" }));
+    expect(url.location.search).toBe("");
     fireEvent.change(screen.getByLabelText("Next"), { target: { value: "you" } });
-    expect(url.location.search).toBe("?view=table&mode=flat&next=you");
+    expect(url.location.search).toBe("?next=you");
     // devon/c has no PR yet: opening one is on me too.
-    expect(tableRows().map((r) => r.name)).toEqual(["devon/a", "devon/c"]);
+    expect(cardIds()).toEqual(["1:devon/a", "1:devon/c"]);
     fireEvent.click(screen.getByRole("button", { name: "Include done" }));
-    expect(url.location.search).toBe("?view=table&mode=flat&next=you&done=1");
-    fireEvent.click(screen.getByRole("button", { name: "Stacked" }));
-    // Table-only parameters stay out of a card view's URL.
     expect(url.location.search).toBe("?next=you&done=1");
     fireEvent.click(screen.getByRole("button", { name: "Priorities" }));
     expect(url.location.search).toBe("?next=you&blockers=me&done=1");
@@ -361,17 +227,6 @@ describe("the controls and the address bar", () => {
 
     expect(url.location.search).toBe("?next=you");
     expect(url.writes).toEqual(["/?next=you"]);
-  });
-
-  test("the compact choice is remembered and applied to a bare table URL", () => {
-    const first = show(stack(), "?view=table");
-    fireEvent.click(screen.getByRole("button", { name: "Compact" }));
-    expect(first.preferences.saved.compact).toBe("1");
-    first.unmount();
-
-    show(stack(), "?view=table", { storedCompact: "1" });
-
-    expect(screen.getByRole("button", { name: "Compact" })).toHaveAttribute("aria-pressed", "true");
   });
 
   test("the Next filter reads in plain words", () => {

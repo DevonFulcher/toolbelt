@@ -1,0 +1,129 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, test, vi } from "vitest";
+import type { ReviewChangedFile } from "../api/generated";
+import type { ReviewDiffLoader } from "../logic/reviewLoader";
+import { ReviewFileCard, type ReviewFileCardProps } from "./ReviewFileCard";
+import { ReviewFileTree } from "./ReviewFileTree";
+
+const changed = (path: string, over: Partial<ReviewChangedFile> = {}): ReviewChangedFile => ({
+  path,
+  old_path: null,
+  status: "M",
+  added: 3,
+  deleted: 1,
+  binary: false,
+  blob: "a:b",
+  ...over,
+});
+
+/** A loader that records what the card asks of it and never loads anything. */
+function fakeLoader() {
+  const calls: string[] = [];
+  const idle = { state: "idle" as const };
+  const loader = {
+    subscribe: () => () => undefined,
+    get: () => idle,
+    want: (path: string) => calls.push(`want ${path}`),
+    unwant: (path: string) => calls.push(`unwant ${path}`),
+    retry: (path: string) => calls.push(`retry ${path}`),
+  };
+  return { calls, loader: loader as unknown as ReviewDiffLoader };
+}
+
+function card(over: Partial<ReviewFileCardProps> & { file?: ReviewChangedFile } = {}) {
+  const { calls, loader } = fakeLoader();
+  const props: ReviewFileCardProps = {
+    file: changed("src/a.py"),
+    revisions: { repo: 1, base: "b", head: "h" },
+    loader,
+    layout: "split",
+    viewed: false,
+    near: false,
+    onViewed: vi.fn(),
+    register: vi.fn(),
+    onDefinition: vi.fn(),
+    onError: vi.fn(),
+    ...over,
+  };
+  const view = render(<ReviewFileCard {...props} />);
+  return { calls, props, view, rerender: (next: Partial<ReviewFileCardProps>) => view.rerender(<ReviewFileCard {...props} {...next} />) };
+}
+
+describe("ReviewFileCard", () => {
+  test("a card far from the screen does not ask for its diff; one near it does", () => {
+    const far = card({ near: false });
+    expect(far.calls).toEqual(["unwant src/a.py"]);
+
+    far.rerender({ near: true });
+    expect(far.calls).toContain("want src/a.py");
+  });
+
+  test("a binary file is never fetched and says so", () => {
+    const binary = card({ file: changed("logo.png", { binary: true, added: 0, deleted: 0 }), near: true });
+
+    expect(binary.calls).not.toContain("want logo.png");
+    expect(screen.getByText("Binary file not shown.")).toBeTruthy();
+  });
+
+  test("a collapsed card gives up its diff", () => {
+    const shown = card({ near: true });
+    fireEvent.click(screen.getByRole("button", { name: "Collapse src/a.py" }));
+
+    expect(shown.calls.at(-1)).toBe("unwant src/a.py");
+  });
+
+  test("the header says what kind of change it is and how many lines", () => {
+    card({ file: changed("new.py", { status: "A", added: 12, deleted: 0 }) });
+
+    expect(screen.getByText("New file")).toBeTruthy();
+    expect(screen.getByText("+12")).toBeTruthy();
+    expect(screen.getByText("-0")).toBeTruthy();
+  });
+
+  test("ticking Viewed reports it and collapses the card", () => {
+    const { props } = card();
+    fireEvent.click(screen.getByLabelText("Viewed"));
+
+    expect(props.onViewed).toHaveBeenCalledWith(props.file, true);
+    expect(screen.getByRole("button", { name: "Expand src/a.py" })).toBeTruthy();
+  });
+
+  test("a viewed card starts collapsed", () => {
+    card({ viewed: true });
+
+    expect(screen.getByRole("button", { name: "Expand src/a.py" })).toBeTruthy();
+  });
+});
+
+describe("ReviewFileTree", () => {
+  const files = [changed("docs/a.md"), changed("src/x/b.py"), changed("src/x/c.py", { status: "A" }), changed("README.md")];
+
+  test("nests the files, folds a lone directory and marks the active and viewed ones", () => {
+    const opened: string[] = [];
+    render(
+      <ReviewFileTree
+        files={files}
+        active="src/x/b.py"
+        viewedPaths={new Set(["docs/a.md"])}
+        verdicts={new Map()}
+        onOpen={(path) => opened.push(path)}
+      />,
+    );
+
+    expect(screen.getByText("src/x")).toBeTruthy();
+    expect(document.querySelector('[aria-current="true"]')?.textContent).toContain("b.py");
+    expect(screen.getByTitle("Viewed")).toBeTruthy();
+    fireEvent.click(screen.getByText("c.py"));
+    expect(opened).toEqual(["src/x/c.py"]);
+  });
+
+  test("the header totals the files, and the toggle collapses every folder", () => {
+    render(<ReviewFileTree files={files} active={null} viewedPaths={new Set()} verdicts={new Map()} onOpen={() => undefined} />);
+
+    expect(screen.getByText("+12")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Collapse all folders" }));
+    expect(screen.queryByText("b.py")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Expand all folders" }));
+    expect(screen.getByText("b.py")).toBeTruthy();
+  });
+});

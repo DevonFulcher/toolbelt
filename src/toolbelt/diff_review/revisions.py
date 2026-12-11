@@ -3,10 +3,11 @@ revisions, and a file's text on either side."""
 
 import hashlib
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
-from typing import assert_never
+from typing import Literal, assert_never
 
 from toolbelt import logged_process
 from toolbelt.ui import api_models as api
@@ -93,39 +94,75 @@ class RevisionPair:
                 assert_never(side)
         return out.decode().strip()
 
+    def commits(self) -> tuple[str, str]:
+        """The old and the new side's commit ids."""
+        return self.commit(Side.OLD), self.commit(Side.NEW)
+
     def changed_files(self) -> list[api.ReviewChangedFile]:
+        """The changed files with their line counts. ``blob`` identifies the
+        file's old and new contents, so it is the same while the file's diff is,
+        and the line counts come from a second ``git diff`` run alongside."""
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            raw = pool.submit(self._diff_records, "--raw", "--abbrev=40")
+            counts = pool.submit(self._diff_records, "--numstat")
+            raw_records = raw.result()
+            count_records = counts.result()
+        # numstat: "<added>\t<deleted>\t<path>", or for a rename the path is
+        # empty and the old and new path are the next two records.
+        lines: dict[str, tuple[int, int, bool]] = {}
+        records = iter(count_records)
+        for record in records:
+            added_text, deleted_text, path = record.split("\t", 2)
+            if path == "":
+                next(records)
+                path = next(records)
+            binary = added_text == "-"
+            lines[path] = (
+                0 if binary else int(added_text),
+                0 if binary else int(deleted_text),
+                binary,
+            )
+        files: list[api.ReviewChangedFile] = []
+        records = iter(raw_records)
+        for record in records:
+            # raw: ":<old mode> <new mode> <old blob> <new blob> <status>"
+            _, _, old_blob, new_blob, status = record.removeprefix(":").split(" ")
+            old_path: str | None = None
+            kind = status[0]
+            if kind in ("R", "C"):
+                old_path = next(records)
+            path = next(records)
+            added, deleted, binary = lines.get(path, (0, 0, False))
+            match kind:
+                case "R" | "C":
+                    change: Literal["A", "M", "D", "R"] = "R"
+                case "A" | "D":
+                    change = kind
+                case _:
+                    change = "M"
+            files.append(
+                api.ReviewChangedFile(
+                    status=change,
+                    path=path,
+                    old_path=old_path,
+                    added=added,
+                    deleted=deleted,
+                    binary=binary,
+                    blob=f"{old_blob[:12]}:{new_blob[:12]}",
+                )
+            )
+        return files
+
+    def _diff_records(self, *format_args: str) -> list[str]:
         out = _git(
             self.repo,
             "diff",
-            "--name-status",
+            *format_args,
             "-M",
             "-z",
             f"{self.base}...{self.head}",
         )
-        fields = iter(f for f in out.decode(errors="replace").split("\0") if f)
-        files: list[api.ReviewChangedFile] = []
-        for status in fields:
-            match status[0]:
-                case "R" | "C":
-                    old_path = next(fields)
-                    files.append(
-                        api.ReviewChangedFile(
-                            status="R", path=next(fields), old_path=old_path
-                        )
-                    )
-                case "A" | "D" as kind:
-                    files.append(
-                        api.ReviewChangedFile(
-                            status=kind, path=next(fields), old_path=None
-                        )
-                    )
-                case _:
-                    files.append(
-                        api.ReviewChangedFile(
-                            status="M", path=next(fields), old_path=None
-                        )
-                    )
-        return files
+        return [f for f in out.decode(errors="replace").split("\0") if f]
 
     def file_diffs(self) -> list[FileDiff]:
         """Each changed file with the hash of its diff. The hash covers what the
@@ -169,5 +206,9 @@ class RevisionPair:
         return found
 
     def text(self, side: Side, path: str) -> str:
-        out = _git(self.repo, "show", f"{self.commit(side)}:{path}")
+        return self.text_at(self.commit(side), path)
+
+    def text_at(self, commit: str, path: str) -> str:
+        """``path`` as ``commit`` has it."""
+        out = _git(self.repo, "show", f"{commit}:{path}")
         return out.decode(errors="replace")

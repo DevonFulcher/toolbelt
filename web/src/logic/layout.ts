@@ -1,7 +1,6 @@
 // Which rows show, in what order and at what depth, for each view; pure
 // functions over `Row`s (see rows.ts).
 //
-//   table    the stack table, as a tree or flat (`mode=flat`);
 //   stacked  cards by repo, then stack, in tree order, drawn with rails to
 //            their parents; a branch the filters leave out (and a finished
 //            ancestor of a card) stays in place as a slim stub.
@@ -79,7 +78,7 @@ export function inScope(row: Row, state: ViewState): boolean {
 }
 
 /**
- * The Blockers filter is the Stacked view's own (it has the presets): the other
+ * The Blockers filter is the Branches view's own (it has the presets): the other
  * views ignore it, so a value left in the state cannot hide rows there.
  */
 function blockersFilter(state: ViewState): ViewState["blockers"] {
@@ -124,25 +123,17 @@ export function matches(row: Row, state: ViewState): boolean {
 // ---- layouts --------------------------------------------------------------------
 
 /**
- * The rows to show, in order. Flat table: the matching rows, sorted. Tree
- * (the table's tree mode and the stacked cards): the same rows plus their
+ * The rows to show, in order: the matching rows plus their
  * ancestors (kept for context, flagged `context`; in the stacked view also
  * every other unfinished branch of a stack that has a matching row), depth-first, with the sort
  * applied among siblings; each repo's rows stay together, and the repos
  * themselves are in server (name) order, or by the Repo column when it is
  * the sort. Rows whose parent is missing become roots; cycles do not hang.
  * With a focus root (`state.root`, when it names a row) only its subtree is
- * laid out, so depth counts from it; the flat table ignores it.
+ * laid out, so depth counts from it.
  */
 export function layout(allRows: Row[], state: ViewState): Entry[] {
   const compare = rowComparator(state);
-  if (state.view === "table" && state.mode === "flat") {
-    return allRows
-      .filter((row) => matches(row, state))
-      .sort(compare)
-      .map((row) => ({ id: row.id, depth: 0, context: false }));
-  }
-
   const rows = focusedRows(allRows, state.root);
   const byId = new Map(rows.map((row) => [row.id, row]));
   const matched = new Set<string>();
@@ -208,11 +199,6 @@ export function layout(allRows: Row[], state: ViewState): Entry[] {
   };
   for (const group of repoGroups) {
     for (const row of [...group].sort(compare)) visit(row, 0);
-  }
-  if (state.view === "table") {
-    // A finished ancestor is context in card views, but the table's
-    // Include done toggle should also govern its tree rows.
-    return out.filter((entry) => !entry.context || !hiddenAsDone(byId.get(entry.id) as Row, state));
   }
   return out;
 }

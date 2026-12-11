@@ -161,6 +161,13 @@ These are not new fields; they pin down what the contract left open.
 - **Ref claims** match a tracked branch name exactly, a task ref
   case-insensitively, and a task id exactly. One ref may match several
   branches (a ticket on a whole stack); each is claimed.
+- **Work items**: a ref claim whose ref is a work item id (`w-3`, see
+  `docs/work-items.md`) names that item, case-insensitively, when the item
+  exists. This is the contract for claiming one: writers need nothing new,
+  they write a `ref` claim with the id. `tt task claim w-3` and
+  `tt task release w-3` work for it, `tt task status` lists it, and the Tasks
+  tab shows the item as in progress while the holder is live. A closed
+  item's claims are ignored (closing does not release them).
 - **Timestamps** are ISO 8601 with an explicit offset (`Z` for UTC). A
   timestamp without one makes the file unreadable.
 - **Stale**: a `working` holder that has not written for 90 seconds (three
@@ -214,7 +221,7 @@ not. `release` exits 1 when it released nothing or refused something.
 - `idle` / `blocked` holders do not change the status: the card gets a chip
   ("agent idle", "agent blocked on you") linking the session; a stale working
   holder is flagged.
-- The Stacked view's **With an agent** saved filter (Blockers: agent) lists a
+- The Branches view's **With an agent** saved filter (Blockers: agent) lists a
   claimed branch whatever else blocks it (it matches **Priorities**, Blockers:
   me, too while something of its own is yours); the Next filter has the value; a rolled-up stacked card counts them.
 - **Live**: while `tt ui` runs, with or without a browser (unlike the GitHub

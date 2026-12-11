@@ -24,8 +24,6 @@ function show(branches: Branch[], search = "") {
 
 const cardNames = (): string[] =>
   [...document.querySelectorAll('.card [data-slot="branch"] .branch')].map((el) => el.textContent ?? "");
-const tableNames = (): string[] =>
-  [...document.querySelectorAll("tbody tr[data-id] .col-branch .branch")].map((el) => el.textContent ?? "");
 const crumbs = (): HTMLElement => screen.getByRole("navigation", { name: "Focused stack" });
 
 describe("the depth cap in the stacked view", () => {
@@ -260,30 +258,6 @@ describe("the other views", () => {
     show(linear(20), "?root=1%3Al3&q=l15");
 
     expect(within(crumbs()).getByText("Focused on l3 (1 of 17 branches)")).toBeInTheDocument();
-  });
-
-  test("the table's tree shows the subtree, caps it, and has the same navigation", () => {
-    const { url } = show(linear(20), "?view=table");
-
-    expect(tableNames()).toEqual(["l0", "l1", "l2", "l3", "l4", "l5", "l6"]);
-    const capRow = document.querySelector("tr.cap-row") as HTMLElement;
-    expect(capRow.previousElementSibling).toHaveAttribute("data-id", "1:l6");
-
-    fireEvent.click(within(capRow).getByRole("link", { name: /continue from here/ }));
-
-    expect(url.location.search).toBe("?view=table&root=1%3Al6");
-    expect(tableNames()[0]).toBe("l6");
-    expect(within(crumbs()).getByText("Focused on l6 (14 branches)")).toBeInTheDocument();
-    expect(document.querySelector('tr[data-id="1:l6"]')).toHaveStyle({ "--depth": "0" });
-  });
-
-  test("the flat table is not focused or capped", () => {
-    const { url } = show(linear(20), "?view=table&mode=flat&root=1%3Al3");
-
-    expect(tableNames()).toHaveLength(20);
-    expect(document.querySelector("tr.cap-row")).toBeNull();
-    expect(screen.queryByRole("navigation", { name: "Focused stack" })).toBeNull();
-    expect(url.location.search).toBe("?view=table&mode=flat");
   });
 });
 

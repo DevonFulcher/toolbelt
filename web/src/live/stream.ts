@@ -47,6 +47,7 @@ const EVENT_TYPES = [
   "webhooks",
   "agents",
   "proposals",
+  "work",
   "spend",
   "conversation",
 ] as const;
@@ -120,6 +121,9 @@ export function startLiveUpdates(deps: LiveDeps): LiveUpdates {
         return undefined;
       case "proposals":
         state.proposalsChanged(event.proposals, event.v);
+        return undefined;
+      case "work":
+        state.workChanged(event.items, event.v);
         return undefined;
       case "spend":
         state.spendChanged(event.spend, event.v);

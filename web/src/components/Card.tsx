@@ -211,7 +211,7 @@ export interface CardProps {
   rails: RailSegment[];
 }
 
-function Rails({ rails }: { rails: RailSegment[] }) {
+export function Rails({ rails }: { rails: RailSegment[] }) {
   if (rails.length === 0) return null;
   return (
     <div className="card-rail" aria-hidden="true">
@@ -234,13 +234,13 @@ export const Card = memo(
   function Card(props: CardProps) {
     const { id, depth, rails } = props;
     const store = useAppStore();
-    // Stacked view only: where "focus on this subtree" goes (not offered at
+    // Branches view only: where "focus on this subtree" goes (not offered at
     // the current focus root).
     const focusHref = useApp((s) =>
       s.view.view === "stacked" && s.view.root !== id ? serializeState({ ...s.view, root: id }) : null,
     );
     const branch = useApp((s) => s.branchesById[id]);
-    // Stacked view only: any card can be collapsed into a stub (with what is
+    // Branches view only: any card can be collapsed into a stub (with what is
     // stacked below it).
     const stackedView = useApp((s) => s.view.view === "stacked");
     const descendants = useApp((s) => subtreeIds(s, id).length - 1);
@@ -1213,17 +1213,17 @@ export const Stub = memo(function Stub({
       : "no PR";
   const summary = rolled ? (JSON.parse(rolled) as ReturnType<typeof rollup>) : null;
   return (
-    <div
-      className="card-stub"
-      data-id={id}
-      data-folded={folded ? "true" : undefined}
+    <StubRow
+      id={id}
+      depth={depth}
+      rails={rails}
+      folded={folded}
       title={
         folded
           ? "Collapsed by you"
           : "Not shown as a card: finished, or left out by the filters. Kept so the stack stays whole."
       }
-      style={{ "--depth": depth } as CSSProperties}>
-      <Rails rails={rails} />
+    >
       {folded && <FoldTab id={id} name={branch.name} descendants={descendants} folded />}
       <span>↳</span>
       <span className="repo-chip">{repo.name}</span>
@@ -1254,6 +1254,38 @@ export const Stub = memo(function Stub({
           ))}
         </ul>
       )}
-    </div>
+    </StubRow>
   );
 });
+
+/** The slim stub's box, in place in its tree at `depth` with its rails; the
+ *  Branches and Tasks views fill it with their own text. */
+export function StubRow({
+  id,
+  depth,
+  rails,
+  folded = false,
+  title,
+  children,
+}: {
+  id: string;
+  depth: number;
+  rails: RailSegment[];
+  folded?: boolean;
+  title: string;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      className="card-stub"
+      data-id={id}
+      data-folded={folded ? "true" : undefined}
+      title={title}
+      style={{ "--depth": depth } as CSSProperties}
+    >
+      <Rails rails={rails} />
+      {children}
+    </div>
+  );
+}
+

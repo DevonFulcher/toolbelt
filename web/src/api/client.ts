@@ -8,6 +8,7 @@ import type {
   Agents,
   ProposalInfo,
   ProposalList,
+  WorkList,
   ProposalTag,
   MergeQueueInfo,
   ApproveAllRequest,
@@ -22,6 +23,7 @@ import type {
   ReviewChangedFile,
   ReviewDefinition,
   ReviewFile,
+  ReviewFiles,
   ReviewHover,
   Spend,
 } from "./generated";
@@ -65,6 +67,15 @@ export async function fetchSpend(days: number, fetchImpl: typeof fetch = fetch):
   });
   if (!response.ok) throw new Error(`${SPEND_URL}: HTTP ${response.status}`);
   return (await response.json()) as Spend;
+}
+
+export const WORK_URL = "/api/work";
+
+/** Every work item, open and closed. */
+export async function fetchWork(fetchImpl: typeof fetch = fetch): Promise<WorkList> {
+  const response = await fetchImpl(WORK_URL, { headers: { Accept: "application/json" } });
+  if (!response.ok) throw new Error(`${WORK_URL}: HTTP ${response.status}`);
+  return (await response.json()) as WorkList;
 }
 
 export const PROPOSALS_URL = "/api/proposals";
@@ -335,9 +346,10 @@ async function reviewGet<T>(
   route: string,
   query: Record<string, string | number>,
   fetchImpl: typeof fetch,
+  signal?: AbortSignal,
 ): Promise<T> {
   const params = new URLSearchParams(Object.entries(query).map(([key, value]) => [key, String(value)]));
-  const response = await fetchImpl(`${REVIEW_URL}/${route}?${params}`, { headers: { Accept: "application/json" } });
+  const response = await fetchImpl(`${REVIEW_URL}/${route}?${params}`, { headers: { Accept: "application/json" }, signal });
   if (!response.ok) {
     // The server says why (an unknown revision, a language server that failed).
     const body = (await response.json().catch(() => null)) as { detail?: string } | null;
@@ -347,17 +359,19 @@ async function reviewGet<T>(
 }
 
 export const fetchReviewFiles = (revisions: ReviewRevisions, fetchImpl: typeof fetch = fetch) =>
-  reviewGet<ReviewChangedFile[]>("files", { ...revisions }, fetchImpl);
+  reviewGet<ReviewFiles>("files", { ...revisions }, fetchImpl);
 
 export const fetchReviewFile = (
   revisions: ReviewRevisions,
   file: ReviewChangedFile,
   fetchImpl: typeof fetch = fetch,
+  signal?: AbortSignal,
 ) =>
   reviewGet<ReviewFile>(
     "file",
     { ...revisions, status: file.status, path: file.path, ...(file.old_path === null ? {} : { old_path: file.old_path }) },
     fetchImpl,
+    signal,
   );
 
 export const fetchReviewText = (

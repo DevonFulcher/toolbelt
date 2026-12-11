@@ -5,12 +5,14 @@ worktree: resolved through ``git worktree list --porcelain`` of each
 registered repo (worktrees normally live under
 ``$GIT_PROJECTS_WORKDIR/wt/<repo>/<name>``, but nothing here relies on that
 layout). A ``ref`` claim maps by branch name, task ref (the stored ticket) or
-task id. Claims that match nothing are unresolved: ignored by the UI and
+task id, or names a work item by its id (``w-3``, see ``work_item_named``).
+Claims that match nothing are unresolved: ignored by the UI and
 listed by ``tt task status --verbose``.
 """
 
 import os
-from collections.abc import Callable
+import re
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -121,3 +123,18 @@ def tasks_named(ref: str, tasks: list[TrackedTask]) -> list[TrackedTask]:
         or task.task_id == ref
         or (task.task_ref is not None and task.task_ref.casefold() == folded)
     ]
+
+
+_WORK_ITEM_REF = re.compile(r"^w-[0-9]+$")
+
+
+def work_item_named(claim: Claim, known_ids: Collection[str]) -> str | None:
+    """The work item (``w-3``, docs/work-items.md) a ref claim names, when it
+    is one of ``known_ids``. A worktree claim never names one; the match is
+    case-insensitive and gives the id as stored."""
+    if claim.kind != "ref":
+        return None
+    folded = claim.ref.casefold()
+    if _WORK_ITEM_REF.match(folded) is None or folded not in known_ids:
+        return None
+    return folded

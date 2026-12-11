@@ -21,6 +21,8 @@ class TaskEnvironment:
     now: Callable[[], datetime]
     claims_dir: Callable[[], Path]
     db_path: Callable[[], Path]
+    #: The work items database (docs/work-items.md): a ref claim may name one.
+    work_db_path: Callable[[], Path]
     list_worktrees: Callable[[Path], dict[Path, str]]
     user: Callable[[], str]
     #: Waits briefly between the two reads of ``status`` (see read_claims_settled).
@@ -33,11 +35,13 @@ def _real_environment() -> TaskEnvironment:
     from toolbelt.git.stack.store import default_db_path, state_dir
     from toolbelt.task_claims.claim_file import CLAIMS_DIRNAME
     from toolbelt.task_claims.resolution import git_worktrees
+    from toolbelt.work_items.store import default_work_db_path
 
     return TaskEnvironment(
         now=lambda: datetime.now(UTC).replace(microsecond=0),
         claims_dir=lambda: state_dir() / CLAIMS_DIRNAME,
         db_path=default_db_path,
+        work_db_path=default_work_db_path,
         list_worktrees=git_worktrees,
         user=getpass.getuser,
         pause=lambda: time.sleep(0.2),
@@ -74,7 +78,8 @@ def build_task_typer(environment: Callable[[], TaskEnvironment]) -> typer.Typer:
         ] = None,
     ):
         from toolbelt.task_claims import operations
-        from toolbelt.task_claims.resolution import resolve_claim
+        from toolbelt.task_claims.resolution import resolve_claim, work_item_named
+        from toolbelt.work_items.store import known_item_ids
 
         env = environment()
         now = env.now()
@@ -91,8 +96,13 @@ def build_task_typer(environment: Callable[[], TaskEnvironment]) -> typer.Typer:
             claim_ = operations.make_claim(subject, now=now)
             matches = resolve_claim(claim_, tasks)
             if not matches:
-                typer.echo(f"tt task: {ref!r} is not a tracked task.", err=True)
-                raise typer.Exit(1)
+                work_item = work_item_named(claim_, known_item_ids(env.work_db_path()))
+                if work_item is None:
+                    typer.echo(f"tt task: {ref!r} is not a tracked task.", err=True)
+                    raise typer.Exit(1)
+                claims.append(claim_)
+                typer.echo(f"claimed work item {work_item}")
+                continue
             claims.append(claim_)
             for match in matches:
                 typer.echo(f"claimed {match.repo_name}:{match.branch}")
@@ -192,11 +202,14 @@ def build_task_typer(environment: Callable[[], TaskEnvironment]) -> typer.Typer:
     ):
         from toolbelt.task_claims.reading import read_claims_settled
         from toolbelt.task_claims.status_report import status_document, status_text
+        from toolbelt.work_items.store import known_item_ids
 
         env = environment()
         now = env.now()
         reading = read_claims_settled(env.claims_dir(), now, env.pause)
-        document = status_document(reading, tracked(), now)
+        document = status_document(
+            reading, tracked(), known_item_ids(env.work_db_path()), now
+        )
         if as_json:
             typer.echo(json.dumps(document, indent=2))
         else:

@@ -32,6 +32,15 @@ from toolbelt.tasks.tracker import Stage as TaskStage  # noqa: F401  (a status t
 from toolbelt.ui import timeline_lanes
 from toolbelt.ui.next_action import Blocker, NextKind, Who
 from toolbelt.ui.timeline_lanes import Tone
+from toolbelt.work_items.wire import (  # noqa: F401  (the schema names them)
+    WorkClaim,
+    WorkComment,
+    WorkDependencyRef,
+    WorkEvent,
+    WorkItem,
+    WorkItemDetail,
+    WorkList,
+)
 
 
 class Model(BaseModel):
@@ -2068,6 +2077,7 @@ type ServerEvent = Annotated[
     | AgentsEvent
     | ProposalsEvent
     | SpendEvent
+    | WorkEvent
     | ConversationEvent,
     Field(discriminator="type"),
 ]
@@ -2144,6 +2154,23 @@ class ReviewChangedFile(Model):
     path: str
     #: Where a renamed file was (``None``: it was not renamed).
     old_path: str | None
+    #: Lines added and removed (0 for a binary file).
+    added: int
+    deleted: int
+    binary: bool
+    #: The ids of the file's old and new contents: the same while the file's
+    #: diff is (a viewed mark is kept against it).
+    blob: str
+
+
+class ReviewFiles(Model):
+    """The files changed between two revisions, and the commits those names
+    were resolved to (the old side is the merge base): later requests name
+    these, so what they read cannot move under them."""
+
+    old_commit: str
+    new_commit: str
+    files: list[ReviewChangedFile]
 
 
 class DifftasticModel(Model):
@@ -2157,8 +2184,6 @@ class DifftasticSpan(DifftasticModel):
     #: Columns in UTF-8 bytes from the start of the line.
     start: int
     end: int
-    content: str
-    highlight: str
 
 
 class DifftasticSide(DifftasticModel):
@@ -2224,12 +2249,14 @@ class Wire(Model):
     aggregate: Aggregate
     estimate_breakdown: EstimateBreakdown
     spend: Spend
+    work_list: WorkList
+    work_item_detail: WorkItemDetail
     agents: Agents
     agents_enabled: AgentsEnabled
     agents_launching: AgentsLaunching
     merge_request: MergeRequest
     merge_queue_request: MergeQueueRequest
-    review_files: list[ReviewChangedFile]
+    review_files: ReviewFiles
     review_file: ReviewFile
     review_hover: ReviewHover
     review_definition: ReviewDefinition

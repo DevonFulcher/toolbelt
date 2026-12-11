@@ -33,7 +33,8 @@ function row(
 }
 
 const ids = (entries: { id: string }[]): string[] => entries.map((e) => e.id);
-const flatTable = { view: "table", mode: "flat" } as const;
+// Rows without parents: every stack is one branch.
+const flatTable = { view: "stacked" } as const;
 
 describe("sorting and filtering", () => {
   test("the comments column is sortable and filterable", () => {
@@ -130,7 +131,7 @@ describe("the tree layout", () => {
   ];
 
   test("is depth-first from each stack's first branch", () => {
-    const out = layout(tree, state({ view: "table" }));
+    const out = layout(tree, state({ view: "stacked" }));
     expect(out.map((e) => [e.id, e.depth])).toEqual([
       ["a", 0],
       ["a1", 1],
@@ -140,25 +141,26 @@ describe("the tree layout", () => {
   });
 
   test("applies the sort among siblings, keeping children under parents", () => {
-    expect(ids(layout(tree, state({ view: "table", sort: "pr" })))).toEqual(["b", "a", "a1", "a2"]);
-    expect(ids(layout(tree, state({ view: "table", sort: "pr", dir: "desc" })))).toEqual(["a", "a2", "a1", "b"]);
+    expect(ids(layout(tree, state({ view: "stacked", sort: "pr" })))).toEqual(["b", "a", "a1", "a2"]);
+    expect(ids(layout(tree, state({ view: "stacked", sort: "pr", dir: "desc" })))).toEqual(["a", "a2", "a1", "b"]);
   });
 
-  test("keeps the ancestors of matches for context, flagged", () => {
-    const out = layout(tree, state({ view: "table", pr: "closed" }));
+  test("keeps the ancestors of matches, and the stack's other branches, as context", () => {
+    const out = layout(tree, state({ view: "stacked", pr: "closed" }));
     expect(out.map((e) => [e.id, e.depth, e.context])).toEqual([
       ["a", 0, true],
+      ["a1", 1, true],
       ["a2", 1, false],
     ]);
   });
 
   test("with no matches shows nothing", () => {
-    expect(layout(tree, state({ view: "table", q: "zzz" }))).toEqual([]);
+    expect(layout(tree, state({ view: "stacked", q: "zzz" }))).toEqual([]);
   });
 
   test("makes rows whose parent is missing roots, and does not hang on cycles", () => {
     const rows = [row("x", "gone", 0), row("y", "z", 1), row("z", "y", 2)];
-    expect(ids(layout(rows, state({ view: "table" })))).toEqual(["x"]);
+    expect(ids(layout(rows, state({ view: "stacked" })))).toEqual(["x"]);
   });
 });
 
@@ -170,7 +172,7 @@ describe("several repos", () => {
     row("2:x", null, 4, { repo: "2", pr: { value: "merged", sort: "1" } }),
   ];
   for (const r of multi) r.cells.repo = { value: r.repo, sort: r.repo === "1" ? "alpha" : "beta" };
-  const table = state({ view: "table" });
+  const table = state({ view: "stacked" });
 
   test("each repo's rows stay together in server order", () => {
     const out = layout(multi, table);
@@ -182,9 +184,8 @@ describe("several repos", () => {
     expect(ids(layout(multi, { ...table, sort: "pr" }))).toEqual(["1:y", "1:x", "2:x"]);
   });
 
-  test("sorting by repo orders the repo groups; the flat view sorts across repos", () => {
+  test("sorting by repo orders the repo groups, and a column sorts within each repo", () => {
     expect(ids(layout(multi, { ...table, sort: "repo", dir: "desc" }))).toEqual(["2:x", "1:x", "1:y"]);
-    expect(ids(layout(multi, state({ ...flatTable, sort: "pr" })))).toEqual(["2:x", "1:y", "1:x"]);
   });
 
   test("the repo filter scopes the view to one repo, and combines with value filters", () => {
@@ -211,10 +212,10 @@ describe("done branches", () => {
     expect(view({ next: "you" })).toEqual(["a"]);
   });
 
-  test("the tree table hides a done parent while keeping the child's tree depth", () => {
+  test("a done parent stays as context above its child, at the child's depth", () => {
     const rows = [row("a", null, 1, withNext("none")), row("b", "a", 2, withNext("you"))];
-    const out = layout(rows, state({ view: "table" }));
-    expect(out.map((e) => [e.id, e.depth, e.context])).toEqual([["b", 1, false]]);
+    const out = layout(rows, state({ view: "stacked" }));
+    expect(out.map((e) => [e.id, e.depth, e.context])).toEqual([["a", 0, true], ["b", 1, false]]);
     expect(matches(rows[0], state())).toBe(false);
   });
 });
@@ -299,9 +300,9 @@ describe("the Blockers filter and the stubs of what the filters leave out", () =
     expect(matches(blocked("b", null, 2, ["me"]), state({ view: "stacked", blockers: "none" }))).toBe(false);
   });
 
-  test("only the Stacked view applies it: the table ignores a leftover value", () => {
+  test("only the Branches view applies it: another view ignores a leftover value", () => {
     const row1 = blocked("a", null, 1, ["ci"], "ci");
-    expect(matches(row1, state({ view: "table", blockers: "me" }))).toBe(true);
+    expect(matches(row1, state({ view: "aggregate", blockers: "me" }))).toBe(true);
   });
 
   test("a branch the filter leaves out is a stub in place in its stack", () => {

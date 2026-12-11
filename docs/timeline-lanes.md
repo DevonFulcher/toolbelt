@@ -112,7 +112,7 @@ timeline and as its pill's text on the card. Blocked-on-a-parent is overlaid by
 parent" (the parent's state now is not recorded). The aggregate view draws no
 layer for it (`aggregate_skip`): it counts the lanes the set comes from.
 
-The **Stacked** view's **Blockers** filter reads `LoadedStatus.blockers`
+The **Branches** view's **Blockers** filter reads `LoadedStatus.blockers`
 (`Row.blockers`): it matches the branches whose set includes the chosen kind
 (Me, With an agent, Autonomous agent, CI, Teammates), or, for Done, the
 branches with no blockers. A branch blocked on several things matches each of

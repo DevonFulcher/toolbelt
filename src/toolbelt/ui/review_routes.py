@@ -2,11 +2,16 @@
 tracked repo, a file's structural diff, and a language server's answers about
 its code."""
 
+import asyncio
+import logging
+import re
+import time
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request, Response
 
 from toolbelt.diff_review.difftastic import structural_diff
+from toolbelt.diff_review.file_cache import FileCache, FileKey
 from toolbelt.diff_review.lsp import LspError, LspSessions
 from toolbelt.diff_review.revisions import RevisionError, RevisionPair, Side
 from toolbelt.git.stack.store import StackStore, default_db_path
@@ -14,6 +19,13 @@ from toolbelt.ui import api_models as api
 
 ChangeStatus = Literal["A", "M", "D", "R"]
 SideName = Literal["old", "new"]
+
+_log = logging.getLogger(__name__)
+
+_COMMIT_ID = re.compile(r"[0-9a-f]{40}")
+
+#: What a client gets when it left before its file's diff was started.
+_CLIENT_CLOSED_REQUEST = 499
 
 
 def _pair(repo_id: int, base: str, head: str) -> RevisionPair:
@@ -24,47 +36,144 @@ def _pair(repo_id: int, base: str, head: str) -> RevisionPair:
         store.close()
     if repo_id not in paths:
         raise HTTPException(status_code=404, detail=f"no repo {repo_id}")
+    # Commit ids name their commits exactly (the files list hands them out), so
+    # they need no lookup.
+    if _COMMIT_ID.fullmatch(base) and _COMMIT_ID.fullmatch(head):
+        return RevisionPair(paths[repo_id], base, head)
     try:
         return RevisionPair.resolve(paths[repo_id], base=base, head=head)
     except RevisionError as err:
         raise HTTPException(status_code=400, detail=str(err)) from err
 
 
+def _build_file(
+    pair: RevisionPair,
+    old_commit: str,
+    new_commit: str,
+    status: ChangeStatus,
+    path: str,
+    old_path: str | None,
+    sessions: LspSessions,
+) -> bytes:
+    """The serialized ``ReviewFile`` of ``path`` between the two commits."""
+    git_started = time.perf_counter()
+    old_text = "" if status == "A" else pair.text_at(old_commit, old_path or path)
+    new_text = "" if status == "D" else pair.text_at(new_commit, path)
+    difft_started = time.perf_counter()
+    diff = structural_diff(path, old_text=old_text, new_text=new_text)
+    serialize_started = time.perf_counter()
+    server = sessions.server_for(path)
+    body = (
+        api.ReviewFile(
+            path=path,
+            old_path=old_path,
+            status=status,
+            old_text=old_text,
+            new_text=new_text,
+            difftastic=diff,
+            language_server=server.language if server is not None else None,
+        )
+        .model_dump_json()
+        .encode()
+    )
+    _log.info(
+        "review file %s: git %.0f ms, difftastic %.0f ms, serialize %.0f ms",
+        path,
+        (difft_started - git_started) * 1000,
+        (serialize_started - difft_started) * 1000,
+        (time.perf_counter() - serialize_started) * 1000,
+    )
+    return body
+
+
 def review_router(sessions: LspSessions) -> APIRouter:
     router = APIRouter(prefix="/api/review")
+    cache = FileCache()
 
-    @router.get("/files", response_model=list[api.ReviewChangedFile])
-    def files(repo: int, base: str, head: str) -> list[api.ReviewChangedFile]:
+    @router.get("/files", response_model=api.ReviewFiles)
+    def files(repo: int, base: str, head: str) -> api.ReviewFiles:
+        started = time.perf_counter()
         try:
-            return _pair(repo, base, head).changed_files()
+            pair = _pair(repo, base, head)
+            old_commit, new_commit = pair.commits()
+            changed = pair.changed_files()
         except RevisionError as err:
             raise HTTPException(status_code=400, detail=str(err)) from err
+        _log.info(
+            "review files: %d files in %.0f ms",
+            len(changed),
+            (time.perf_counter() - started) * 1000,
+        )
+        return api.ReviewFiles(
+            old_commit=old_commit, new_commit=new_commit, files=changed
+        )
 
     @router.get("/file", response_model=api.ReviewFile)
-    def file(
+    async def file(
+        request: Request,
         repo: int,
         base: str,
         head: str,
         status: ChangeStatus,
         path: str,
         old_path: str | None = None,
-    ) -> api.ReviewFile:
-        pair = _pair(repo, base, head)
+    ) -> Response:
+        """A file's texts and structural diff, as JSON. Diffs are kept by
+        commit (see ``FileCache``); difftastic runs at most a few at a time,
+        and a request whose client has gone before its turn is dropped."""
+        started = time.perf_counter()
+        pair = await asyncio.to_thread(_pair, repo, base, head)
+        if _COMMIT_ID.fullmatch(base) and _COMMIT_ID.fullmatch(head):
+            old_commit, new_commit = base, head
+        else:
+            try:
+                old_commit, new_commit = await asyncio.to_thread(pair.commits)
+            except RevisionError as err:
+                raise HTTPException(status_code=400, detail=str(err)) from err
+        key = FileKey(repo, old_commit, new_commit, status, path, old_path)
+        cached = cache.get(key)
+        if cached is not None:
+            _log.info(
+                "review file %s: cached, %.0f ms",
+                path,
+                (time.perf_counter() - started) * 1000,
+            )
+            return Response(content=cached, media_type="application/json")
         try:
-            old_text = "" if status == "A" else pair.text(Side.OLD, old_path or path)
-            new_text = "" if status == "D" else pair.text(Side.NEW, path)
-        except RevisionError as err:
-            raise HTTPException(status_code=400, detail=str(err)) from err
-        server = sessions.server_for(path)
-        return api.ReviewFile(
-            path=path,
-            old_path=old_path,
-            status=status,
-            old_text=old_text,
-            new_text=new_text,
-            difftastic=structural_diff(path, old_text=old_text, new_text=new_text),
-            language_server=server.language if server is not None else None,
-        )
+            async with cache.lock(key):
+                cached = cache.get(key)
+                if cached is None:
+                    waiting = time.perf_counter()
+                    async with cache.slots:
+                        if await request.is_disconnected():
+                            return Response(status_code=_CLIENT_CLOSED_REQUEST)
+                        queued_ms = (time.perf_counter() - waiting) * 1000
+                        try:
+                            cached = await asyncio.to_thread(
+                                _build_file,
+                                pair,
+                                old_commit,
+                                new_commit,
+                                status,
+                                path,
+                                old_path,
+                                sessions,
+                            )
+                        except RevisionError as err:
+                            raise HTTPException(
+                                status_code=400, detail=str(err)
+                            ) from err
+                    cache.put(key, cached)
+                    _log.info(
+                        "review file %s: built, %.0f ms (%.0f ms queued), %d bytes",
+                        path,
+                        (time.perf_counter() - started) * 1000,
+                        queued_ms,
+                        len(cached),
+                    )
+        finally:
+            cache.release(key)
+        return Response(content=cached, media_type="application/json")
 
     @router.get("/text", response_model=str)
     def text(repo: int, base: str, head: str, side: SideName, path: str) -> str:

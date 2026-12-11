@@ -13,17 +13,17 @@ import {
 } from "../logic/viewState";
 import type { Counts } from "../store/selectors";
 import { useApp, useAppStore } from "../store/StoreContext";
+import { WORK_KINDS, WORK_PRIORITIES, WORK_STATUSES } from "../logic/workLayout";
 import { StableSelect } from "./StableSelect";
 
 // The default view first.
-const ORDER: View[] = ["stacked", "table", "aggregate", "spend", "agents", "proposals", "review"];
+const ORDER: View[] = ["stacked", "aggregate", "spend", "agents", "proposals", "review", "tasks"];
 
 const VIEW_LABELS: Record<View, { label: string; title: string }> = {
   stacked: {
-    label: "Stacked",
+    label: "Branches",
     title: "Cards by repo and stack, with the stack drawn; what the filters leave out stays as a slim stub",
   },
-  table: { label: "Table", title: "One row per branch" },
   aggregate: {
     label: "Aggregate",
     title: "How work is flowing: throughput, lead time and where tasks wait, over time",
@@ -39,6 +39,10 @@ const VIEW_LABELS: Record<View, { label: string; title: string }> = {
   proposals: {
     label: "Proposals",
     title: "Work agents propose from your connected systems, for you to approve or reject",
+  },
+  tasks: {
+    label: "Tasks",
+    title: "Work items (tt work): priority, kind, what blocks them and who holds them. Read-only here",
   },
   review: {
     label: "Review",
@@ -98,7 +102,7 @@ function RevisionInput({
  * The top controls, in two rows that keep their place across views: the view
  * selector alone first (so it never moves), then the options of the current
  * view: the shared Repo filter, then the view's own (the stack filters, sort,
- * done/compact/clear for the card and table views; the window for the
+ * done/clear for the Branches view; the window for the
  * aggregate, plus whatever it passes as `aggregate`, its refresh and fetch
  * time).
  */
@@ -113,6 +117,7 @@ export function FilterBar({ counts, aggregate }: { counts: Counts; aggregate?: R
   const isAgents = view.view === "agents";
   const isProposals = view.view === "proposals";
   const isReview = view.view === "review";
+  const isTasks = view.view === "tasks";
   const pendingProposals = useApp((s) => s.proposalsView?.proposals.filter((p) => p.status === "pending").length ?? 0);
 
   return (
@@ -135,7 +140,7 @@ export function FilterBar({ counts, aggregate }: { counts: Counts; aggregate?: R
         </span>
       </div>
       <div className="controls-row controls-options">
-        {!isSpend && !isAgents && !isProposals && (
+        {!isSpend && !isAgents && !isProposals && !isTasks && (
           <label>
             Repo
             <StableSelect
@@ -146,7 +151,55 @@ export function FilterBar({ counts, aggregate }: { counts: Counts; aggregate?: R
             />
           </label>
         )}
-        {isAgents || isProposals ? null : isReview ? (
+        {isAgents || isProposals ? null : isTasks ? (
+          <>
+            <label>
+              Filter
+              <input
+                type="search"
+                name="q"
+                placeholder="id, title, description…"
+                autoComplete="off"
+                value={view.q}
+                onChange={(event) => set({ q: event.target.value })}
+              />
+            </label>
+            {(
+              [
+                ["status", "Status", WORK_STATUSES.map((value) => ({ value, label: value[0].toUpperCase() + value.slice(1) }))],
+                ["priority", "Priority", [{ value: "", label: "Any" }, ...WORK_PRIORITIES.map((p) => ({ value: String(p), label: `P${p}` }))]],
+                ["kind", "Kind", [{ value: "", label: "Any" }, ...WORK_KINDS.map((value) => ({ value, label: value }))]],
+                [
+                  "state",
+                  "State",
+                  [
+                    { value: "", label: "Any" },
+                    { value: "ready", label: "Ready" },
+                    { value: "blocked", label: "Blocked" },
+                    { value: "in_progress", label: "In progress" },
+                  ],
+                ],
+              ] as const
+            ).map(([key, label, options]) => (
+              <label key={key}>
+                {label}
+                <StableSelect
+                  name={key}
+                  value={view.work[key]}
+                  options={[...options]}
+                  onChange={(value) => set({ work: { ...view.work, [key]: value } })}
+                />
+              </label>
+            ))}
+            <button
+              type="button"
+              id="clear"
+              onClick={() => store.getState().setView({ ...DEFAULT_STATE, view: view.view })}
+            >
+              Clear
+            </button>
+          </>
+        ) : isReview ? (
           <>
             <RevisionInput label="Base" value={view.base} placeholder="main" onCommit={(base) => set({ base, file: "" })} />
             <RevisionInput label="Head" value={view.head} placeholder="branch" onCommit={(head) => set({ head, file: "" })} />
@@ -219,32 +272,15 @@ export function FilterBar({ counts, aggregate }: { counts: Counts; aggregate?: R
                 />
               </label>
             )}
-            {view.view === "table" && (
-              <span className="seg" role="group" aria-label="Table layout">
-                {(["tree", "flat"] as const).map((mode) => (
-                  <button
-                    key={mode}
-                    type="button"
-                    data-mode={mode}
-                    aria-pressed={view.mode === mode}
-                    onClick={() => set({ mode })}
-                  >
-                    {mode === "tree" ? "Tree" : "Flat"}
-                  </button>
-                ))}
-              </span>
-            )}
-            {view.view !== "table" && (
-              <label>
-                Sort
-                <StableSelect
-                  name="sort"
-                  value={view.sort}
-                  options={[{ value: "", label: "Stack order" }, ...COLUMNS.map((column) => ({ value: column, label: COLUMN_LABELS[column] }))]}
-                  onChange={(sort) => set({ sort: sort as Column | "", dir: "asc" })}
-                />
-              </label>
-            )}
+            <label>
+              Sort
+              <StableSelect
+                name="sort"
+                value={view.sort}
+                options={[{ value: "", label: "Stack order" }, ...COLUMNS.map((column) => ({ value: column, label: COLUMN_LABELS[column] }))]}
+                onChange={(sort) => set({ sort: sort as Column | "", dir: "asc" })}
+              />
+            </label>
             <button
               type="button"
               id="done"
@@ -254,17 +290,6 @@ export function FilterBar({ counts, aggregate }: { counts: Counts; aggregate?: R
             >
               Include done
             </button>
-            {view.view === "table" && (
-              <button
-                type="button"
-                id="compact"
-                aria-pressed={view.compact === "1"}
-                title="Combine the PR, CI, review, comments and merge columns"
-                onClick={() => set({ compact: view.compact ? "" : "1" })}
-              >
-                Compact
-              </button>
-            )}
             <button
               type="button"
               id="clear"
@@ -272,8 +297,6 @@ export function FilterBar({ counts, aggregate }: { counts: Counts; aggregate?: R
                 store.getState().setView({
                   ...DEFAULT_STATE,
                   view: view.view,
-                  mode: view.mode,
-                  compact: view.compact,
                   root: view.root,
                 })
               }

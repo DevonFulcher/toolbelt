@@ -1,35 +1,10 @@
-// Small shared pieces of the table and the cards: pills, the task value and
+// Small shared pieces of the cards: pills, the task value and
 // the age text. The tone of each state is a `Record` over the generated
 // union, so a state added on the server does not compile here until it has
 // one.
-import type { CiState, Link, PrState, ReviewState, TaskLive, Tone, Who } from "../api/generated";
-import { CopyButton } from "./CopyButton";
+import type { Tone, Who } from "../api/generated";
 import { useNow } from "./useNow";
 import { formatElapsed } from "../logic/format";
-
-export const PR_TONE: Record<PrState, Tone> = {
-  open: "green",
-  merged: "purple",
-  closed: "red",
-  draft: "gray",
-  none: "gray",
-};
-
-export const CI_TONE: Record<CiState, Tone> = {
-  success: "green",
-  failed: "red",
-  running: "amber",
-  waiting_for_approval: "amber",
-  not_run: "amber",
-  none: "gray",
-};
-
-export const REVIEW_TONE: Record<ReviewState, Tone> = {
-  approved: "green",
-  requested: "amber",
-  reviewed: "amber",
-  none: "gray",
-};
 
 /** Who a branch's next action is waiting on, in words. */
 export const WHO_TEXT: Record<Who, string> = {
@@ -91,31 +66,6 @@ export function ExternalLink({ href, className, children }: { href: string; clas
     <a className={className} href={href} target="_blank" rel="noopener">
       {children}
     </a>
-  );
-}
-
-/** The task ref (linked when the tracker can), plus its title/status once fetched. */
-export function TaskValue({ link, task }: { link: Link | null; task: TaskLive | null }) {
-  if (!link) return null;
-  return (
-    <>
-      {link.href ? <ExternalLink href={link.href}>{link.label}</ExternalLink> : link.label}
-      <CopyButton text={link.label} what="task key" />
-      {task?.state === "unavailable" && (
-        <span className="task-warn" title={task.reason}>
-          ⚠
-        </span>
-      )}
-      {task?.state === "info" && (
-        <>
-          {" "}
-          <span className="task-title" title={task.title}>
-            {task.title}
-          </span>{" "}
-          <span className="pill task-status">{task.status}</span>
-        </>
-      )}
-    </>
   );
 }
 

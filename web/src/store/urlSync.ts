@@ -38,9 +38,7 @@ export function syncUrl(store: AppStore, target: UrlTarget): () => void {
     write(state.view.root !== previous.view.root && wasKnown);
   });
   const onPopState = (): void => {
-    const current = store.getState().view;
-    // The compact table is a remembered preference, not part of a history entry.
-    const next = { ...parseState(target.location.search), compact: current.compact };
+    const next = parseState(target.location.search);
     const { ready, branchesById } = store.getState();
     if (ready && !(next.root in branchesById)) next.root = "";
     fromHistory = true;

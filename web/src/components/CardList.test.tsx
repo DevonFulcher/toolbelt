@@ -59,7 +59,7 @@ describe("the stacked view as the default", () => {
 
     expect(sectionKeys()).toEqual(["repo:1"]);
     expect(namesIn("repo:1")).toEqual(["devon/a", "devon/b", "devon/c", "devon/d"]);
-    expect(screen.getByRole("button", { name: "Stacked" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Branches" })).toHaveAttribute("aria-pressed", "true");
     expect(document.querySelectorAll(".card-stub")).toHaveLength(0);
   });
 
@@ -161,7 +161,7 @@ describe("the stacked view", () => {
     expect(b.querySelector(".rail-seg")).toHaveAttribute("data-kind", "tee");
     expect(c.querySelector(".rail-seg")).toHaveAttribute("data-kind", "corner");
     expect(document.querySelector('article[data-id="1:devon/a"] .card-rail')).toBeNull();
-    expect(screen.getByRole("button", { name: "Stacked" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Branches" })).toHaveAttribute("aria-pressed", "true");
   });
 
   test("shows separate ancestor and descendant counts", () => {

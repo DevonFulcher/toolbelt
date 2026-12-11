@@ -49,26 +49,6 @@ main { padding: 16px 20px; display: grid; gap: 16px; grid-template-columns: minm
 #controls .controls-row > button[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: #fff; }
 #count { color: var(--muted); font-size: 12px; align-self: center; }
 
-/* One scrolling card: the table scrolls inside, never the page. */
-.table-wrap { overflow: auto; max-height: calc(100vh - 9rem);
-              background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
-table.stacks { border-collapse: separate; border-spacing: 0; width: 100%; min-width: 56rem; }
-.stacks th, .stacks td { padding: 3px 12px; text-align: left; white-space: nowrap;
-                         vertical-align: middle; }
-.stacks thead th { position: sticky; top: var(--focus-h, 0px); z-index: 1; background: var(--card);
-                   border-bottom: 1px solid var(--line); font-size: 12px; font-weight: 600;
-                   color: var(--muted); padding: 0; }
-.stacks thead th button { all: unset; box-sizing: border-box; display: block; width: 100%;
-                          padding: 6px 12px; cursor: pointer; }
-.stacks thead th button:hover, .stacks thead th button:focus-visible { color: var(--fg); }
-.stacks th .arrow { display: inline-block; width: 1em; margin-left: 4px; font-size: 10px; }
-.stacks th[aria-sort=ascending] .arrow::after { content: "▲"; }
-.stacks th[aria-sort=descending] .arrow::after { content: "▼"; }
-.stacks th[aria-sort=ascending], .stacks th[aria-sort=descending] { color: var(--fg); }
-.stacks tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--line) 25%, transparent); }
-.stacks tr[hidden] { display: none; }
-.col-task { max-width: 28rem; overflow: hidden; text-overflow: ellipsis; }
-.task-title { color: var(--muted); margin: 0 4px; }
 
 .branch { display: inline-block; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
           font-size: 13px; margin-left: calc(var(--depth, 0) * 1.25rem); }
@@ -76,7 +56,6 @@ table.stacks { border-collapse: separate; border-spacing: 0; width: 100%; min-wi
 .current { font-weight: 600; }
 .current::after { content: " ●"; color: var(--accent); }
 .muted { color: var(--muted); }
-.col-repo { color: var(--muted); }
 .pill { color: var(--tone, inherit); display: inline-block; padding: 0 7px; border: 1px solid currentColor;
         border-radius: 10px; font-size: 12px; white-space: nowrap; }
 a.pill:hover { text-decoration: none; background: color-mix(in srgb, currentColor 12%, transparent); }
@@ -96,7 +75,6 @@ a.pill:focus-visible, .pill-button:focus-visible { outline: 2px solid var(--acce
 .next-agent, .next-auto { color: var(--purple); font-weight: 600; }
 .next-none { color: var(--gray); }
 .ci-failed, .error { color: var(--red); }
-.task-status { color: var(--gray); }
 /* A long name wraps inside the group, so the button stays beside it. */
 .name-copy { display: inline-flex; align-items: baseline; max-width: 100%; }
 .name-copy .branch { min-width: 0; overflow-wrap: anywhere; }
@@ -108,7 +86,6 @@ a.pill:focus-visible, .pill-button:focus-visible { outline: 2px solid var(--acce
 .copy-button:hover, .copy-button:focus-visible, .copy-button.copied { opacity: 1; }
 .copy-button.copied { color: var(--green); }
 .copy-button.failed { color: var(--red); opacity: 1; }
-.task-warn { color: var(--amber); cursor: help; margin-left: 4px; }
 
 /* Live connection indicator, and a brief highlight of cells that just changed. */
 #live { font-size: 12px; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; }
@@ -120,18 +97,6 @@ a.pill:focus-visible, .pill-button:focus-visible { outline: 2px solid var(--acce
 @keyframes flash { from { background: color-mix(in srgb, var(--accent) 30%, transparent); } }
 .flash { animation: flash 1.5s ease-out; }
 .notice { padding: 6px 12px; color: var(--amber); font-size: 12px; }
-/* Compact table: one combined status cell instead of five columns. */
-.stacks .col-status, .stacks th[data-col=status] { display: none; }
-.stacks.compact .col-status, .stacks.compact th[data-col=status] { display: table-cell; }
-.stacks.compact .col-pr, .stacks.compact .col-ci, .stacks.compact .col-review,
-.stacks.compact .col-comments, .stacks.compact .col-merge,
-.stacks.compact th[data-col=pr], .stacks.compact th[data-col=ci],
-.stacks.compact th[data-col=review], .stacks.compact th[data-col=comments],
-.stacks.compact th[data-col=merge] { display: none; }
-.stacks th[data-col=status] { padding: 6px 12px; font-size: 12px; font-weight: 600; color: var(--muted); }
-.stacks tr.context td { opacity: .55; }
-.stacks .col-status .pill { margin-right: 4px; }
-
 /* Cards: vertical, dense, table-like rows. Every datum is a labelled slot
    in a fixed grid position, so rows align; empty values say why. */
 .cards-wrap { display: grid; gap: 8px; }
@@ -152,7 +117,7 @@ a.pill:focus-visible, .pill-button:focus-visible { outline: 2px solid var(--acce
 .cards-section[data-tone=you] .cg-label { color: var(--accent); }
 .cards-section[data-tone=ci] .cg-label { color: var(--amber); }
 .cards-section[data-tone=agent] .cg-label, .cards-section[data-tone=auto] .cg-label { color: var(--purple); }
-/* Stacked view: indentation by stack depth, a rail from each card up to its parent. */
+/* Branches view: indentation by stack depth, a rail from each card up to its parent. */
 .cards { --step: 1.5rem; --rail: color-mix(in srgb, var(--muted) 65%, transparent); }
 .cards-stacked .card, .cards-stacked .card-stub { margin-left: calc(var(--depth, 0) * var(--step)); }
 .card, .card-stub { position: relative; }
@@ -360,10 +325,8 @@ main:has(.focus-bar) { --focus-h: 2.6rem; }
 .cap { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; padding: 4px 12px; font-size: 13px;
        border: 1px dashed var(--accent); border-radius: 6px; width: fit-content; }
 .cards-stacked .cap { margin-left: calc(var(--depth, 0) * var(--step)); }
-.stacks .cap { margin-left: calc(var(--depth, 0) * 1.25rem); }
 .cap-continue { color: var(--accent); font-weight: 600; }
 .cap-count { color: var(--muted); font-size: 12px; }
-.stacks .cap-row td { padding-top: 2px; padding-bottom: 6px; }
 .stack-open { font-size: 12px; color: var(--accent); }
 /* Stacked cards: roll a card and everything below it up into one line. The control
    lives in a gutter to the right of the list, beside its card. */
@@ -453,3 +416,20 @@ main:has(.focus-bar) { --focus-h: 2.6rem; }
                           border: 1px solid var(--line); border-radius: 6px; resize: vertical; }
 /* The branch's action buttons, one under the other. */
 .branch-actions { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 6px; }
+
+/* Tasks view: cards by parent, reusing the Branches cards' indentation and rails. */
+.tasks-count { color: var(--muted); font-size: 12px; margin: 0 0 6px; }
+.work-card { display: grid; gap: 6px; padding: 10px 14px; }
+.work-card:focus { outline: 2px solid var(--accent); }
+.work-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; }
+.work-id { font-family: var(--mono, monospace); color: var(--muted); }
+.work-title { margin: 0; font-size: 14px; flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.work-kind, .work-status { color: var(--muted); font-size: 12px; }
+.work-description p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
+.work-description p.clamped { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.work-more { font: inherit; font-size: 12px; background: none; border: 0; color: var(--accent); cursor: pointer; padding: 0; }
+.work-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--muted); font-size: 12px; align-items: center; }
+.work-deps { display: inline-flex; gap: 4px; align-items: center; }
+.work-dep { font: inherit; font-size: 12px; border: 1px solid var(--line); border-radius: 10px; background: transparent;
+            color: inherit; padding: 0 8px; cursor: pointer; }
+.work-dep:hover { border-color: var(--accent); }

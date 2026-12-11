@@ -2197,6 +2197,14 @@
       ],
       "type": "string"
     },
+    "DependencyKind": {
+      "enum": [
+        "blocks",
+        "discovered_from",
+        "related"
+      ],
+      "type": "string"
+    },
     "DifftasticFile": {
       "properties": {
         "aligned_lines": {
@@ -2327,14 +2335,8 @@
     },
     "DifftasticSpan": {
       "properties": {
-        "content": {
-          "type": "string"
-        },
         "end": {
           "type": "integer"
-        },
-        "highlight": {
-          "type": "string"
         },
         "start": {
           "type": "integer"
@@ -2342,9 +2344,7 @@
       },
       "required": [
         "start",
-        "end",
-        "content",
-        "highlight"
+        "end"
       ],
       "title": "DifftasticSpan",
       "type": "object"
@@ -5164,6 +5164,18 @@
     "ReviewChangedFile": {
       "additionalProperties": false,
       "properties": {
+        "added": {
+          "type": "integer"
+        },
+        "binary": {
+          "type": "boolean"
+        },
+        "blob": {
+          "type": "string"
+        },
+        "deleted": {
+          "type": "integer"
+        },
         "old_path": {
           "anyOf": [
             {
@@ -5190,7 +5202,11 @@
       "required": [
         "status",
         "path",
-        "old_path"
+        "old_path",
+        "added",
+        "deleted",
+        "binary",
+        "blob"
       ],
       "title": "ReviewChangedFile",
       "type": "object"
@@ -5334,6 +5350,31 @@
       "title": "ReviewFile",
       "type": "object"
     },
+    "ReviewFiles": {
+      "additionalProperties": false,
+      "description": "The files changed between two revisions, and the commits those names\nwere resolved to (the old side is the merge base): later requests name\nthese, so what they read cannot move under them.",
+      "properties": {
+        "files": {
+          "items": {
+            "$ref": "#/$defs/ReviewChangedFile"
+          },
+          "type": "array"
+        },
+        "new_commit": {
+          "type": "string"
+        },
+        "old_commit": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "old_commit",
+        "new_commit",
+        "files"
+      ],
+      "title": "ReviewFiles",
+      "type": "object"
+    },
     "ReviewHover": {
       "additionalProperties": false,
       "properties": {
@@ -5400,7 +5441,8 @@
           "structure": "#/$defs/StructureEvent",
           "task": "#/$defs/TaskEvent",
           "untracked": "#/$defs/UntrackedEvent",
-          "webhooks": "#/$defs/WebhooksEvent"
+          "webhooks": "#/$defs/WebhooksEvent",
+          "work": "#/$defs/WorkEvent"
         },
         "propertyName": "type"
       },
@@ -5440,6 +5482,9 @@
         },
         {
           "$ref": "#/$defs/SpendEvent"
+        },
+        {
+          "$ref": "#/$defs/WorkEvent"
         },
         {
           "$ref": "#/$defs/ConversationEvent"
@@ -7150,6 +7195,405 @@
       ],
       "type": "string"
     },
+    "WorkClaim": {
+      "additionalProperties": false,
+      "description": "A live holder whose claim names the item. Only holders of open items\nare sent.",
+      "properties": {
+        "holder": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/HolderKind"
+        },
+        "link": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "state": {
+          "$ref": "#/$defs/HolderState"
+        }
+      },
+      "required": [
+        "holder",
+        "kind",
+        "state",
+        "link"
+      ],
+      "title": "WorkClaim",
+      "type": "object"
+    },
+    "WorkComment": {
+      "additionalProperties": false,
+      "properties": {
+        "author": {
+          "type": "string"
+        },
+        "body": {
+          "type": "string"
+        },
+        "created_at": {
+          "type": "string"
+        },
+        "id": {
+          "type": "integer"
+        },
+        "item_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "item_id",
+        "author",
+        "body",
+        "created_at"
+      ],
+      "title": "WorkComment",
+      "type": "object"
+    },
+    "WorkDependencyRef": {
+      "additionalProperties": false,
+      "description": "The item on the far side of a dependency edge.",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/DependencyKind"
+        }
+      },
+      "required": [
+        "id",
+        "kind"
+      ],
+      "title": "WorkDependencyRef",
+      "type": "object"
+    },
+    "WorkEvent": {
+      "additionalProperties": false,
+      "description": "The items or their claims changed: every item as it now stands.",
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/WorkItem"
+          },
+          "type": "array"
+        },
+        "type": {
+          "const": "work",
+          "type": "string"
+        },
+        "v": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "type",
+        "v",
+        "items"
+      ],
+      "title": "WorkEvent",
+      "type": "object"
+    },
+    "WorkItem": {
+      "additionalProperties": false,
+      "description": "An item of the Tasks tab. Times are ISO strings.",
+      "properties": {
+        "blocked": {
+          "type": "boolean"
+        },
+        "blocks": {
+          "items": {
+            "$ref": "#/$defs/WorkDependencyRef"
+          },
+          "type": "array"
+        },
+        "claims": {
+          "items": {
+            "$ref": "#/$defs/WorkClaim"
+          },
+          "type": "array"
+        },
+        "close_reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "closed_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "comment_count": {
+          "type": "integer"
+        },
+        "created_at": {
+          "type": "string"
+        },
+        "created_by": {
+          "type": "string"
+        },
+        "depends_on": {
+          "items": {
+            "$ref": "#/$defs/WorkDependencyRef"
+          },
+          "type": "array"
+        },
+        "description": {
+          "type": "string"
+        },
+        "external_ref": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/WorkKind"
+        },
+        "notes": {
+          "type": "string"
+        },
+        "parent_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "priority": {
+          "type": "integer"
+        },
+        "ready": {
+          "type": "boolean"
+        },
+        "status": {
+          "$ref": "#/$defs/WorkStatus"
+        },
+        "title": {
+          "type": "string"
+        },
+        "updated_at": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "description",
+        "notes",
+        "status",
+        "priority",
+        "kind",
+        "parent_id",
+        "external_ref",
+        "created_at",
+        "updated_at",
+        "closed_at",
+        "close_reason",
+        "created_by",
+        "depends_on",
+        "blocks",
+        "comment_count",
+        "ready",
+        "blocked",
+        "claims"
+      ],
+      "title": "WorkItem",
+      "type": "object"
+    },
+    "WorkItemDetail": {
+      "additionalProperties": false,
+      "properties": {
+        "blocked": {
+          "type": "boolean"
+        },
+        "blocks": {
+          "items": {
+            "$ref": "#/$defs/WorkDependencyRef"
+          },
+          "type": "array"
+        },
+        "claims": {
+          "items": {
+            "$ref": "#/$defs/WorkClaim"
+          },
+          "type": "array"
+        },
+        "close_reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "closed_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "comment_count": {
+          "type": "integer"
+        },
+        "comments": {
+          "items": {
+            "$ref": "#/$defs/WorkComment"
+          },
+          "type": "array"
+        },
+        "created_at": {
+          "type": "string"
+        },
+        "created_by": {
+          "type": "string"
+        },
+        "depends_on": {
+          "items": {
+            "$ref": "#/$defs/WorkDependencyRef"
+          },
+          "type": "array"
+        },
+        "description": {
+          "type": "string"
+        },
+        "external_ref": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/WorkKind"
+        },
+        "notes": {
+          "type": "string"
+        },
+        "parent_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "priority": {
+          "type": "integer"
+        },
+        "ready": {
+          "type": "boolean"
+        },
+        "status": {
+          "$ref": "#/$defs/WorkStatus"
+        },
+        "title": {
+          "type": "string"
+        },
+        "updated_at": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "description",
+        "notes",
+        "status",
+        "priority",
+        "kind",
+        "parent_id",
+        "external_ref",
+        "created_at",
+        "updated_at",
+        "closed_at",
+        "close_reason",
+        "created_by",
+        "depends_on",
+        "blocks",
+        "comment_count",
+        "ready",
+        "blocked",
+        "claims",
+        "comments"
+      ],
+      "title": "WorkItemDetail",
+      "type": "object"
+    },
+    "WorkKind": {
+      "enum": [
+        "task",
+        "bug",
+        "feature",
+        "chore",
+        "epic"
+      ],
+      "type": "string"
+    },
+    "WorkList": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/WorkItem"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "title": "WorkList",
+      "type": "object"
+    },
+    "WorkStatus": {
+      "enum": [
+        "open",
+        "closed"
+      ],
+      "type": "string"
+    },
     "WouldBeAction": {
       "additionalProperties": false,
       "description": "What a claimed branch's next action would be without the claim.",
@@ -7237,10 +7681,7 @@
       "$ref": "#/$defs/ReviewFile"
     },
     "review_files": {
-      "items": {
-        "$ref": "#/$defs/ReviewChangedFile"
-      },
-      "type": "array"
+      "$ref": "#/$defs/ReviewFiles"
     },
     "review_hover": {
       "$ref": "#/$defs/ReviewHover"
@@ -7265,6 +7706,12 @@
     },
     "spend": {
       "$ref": "#/$defs/Spend"
+    },
+    "work_item_detail": {
+      "$ref": "#/$defs/WorkItemDetail"
+    },
+    "work_list": {
+      "$ref": "#/$defs/WorkList"
     }
   },
   "required": [
@@ -7273,6 +7720,8 @@
     "aggregate",
     "estimate_breakdown",
     "spend",
+    "work_list",
+    "work_item_detail",
     "agents",
     "agents_enabled",
     "agents_launching",

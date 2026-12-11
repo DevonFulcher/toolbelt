@@ -66,11 +66,6 @@ describe("the focus root", () => {
     expect(ids(layout(rows, state({ view: "stacked" })))).toEqual(["r", "a", "a1", "b", "other", "o1"]);
   });
 
-  test("the flat table ignores it", () => {
-    const entries = layout(rows, state({ view: "table", mode: "flat", root: "a" }));
-    expect(ids(entries)).toEqual(["r", "a", "a1", "b", "other", "o1"]);
-  });
-
   test("filters still apply inside the focus", () => {
     const found = layout(rows, state({ view: "stacked", root: "r", q: "a1" }));
 

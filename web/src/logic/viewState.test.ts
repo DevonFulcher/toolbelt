@@ -2,11 +2,9 @@ import { describe, expect, test } from "vitest";
 import {
   COLUMNS,
   DEFAULT_STATE,
-  initialState,
   parseState,
   PRESETS,
   serializeState,
-  toggleSort,
   VALUE_FILTERS,
   VIEWS,
   type ViewState,
@@ -18,8 +16,6 @@ describe("the URL state", () => {
   test("round-trips through the query string and omits defaults", () => {
     expect(serializeState(DEFAULT_STATE)).toBe("");
     const full = state({
-      view: "table",
-      mode: "flat",
       sort: "ci",
       dir: "desc",
       q: "fix login",
@@ -30,7 +26,6 @@ describe("the URL state", () => {
       comments: "has comments",
       merge: "conflicts",
       done: "1",
-      compact: "1",
     });
     expect(parseState(serializeState(full))).toEqual(full);
     // Direction is only meaningful with a sort column.
@@ -40,20 +35,11 @@ describe("the URL state", () => {
   test("stacked is the default view, so it is the bare URL", () => {
     expect(DEFAULT_STATE.view).toBe("stacked");
     expect(serializeState(state({ view: "stacked" }))).toBe("");
-    expect(serializeState(state({ view: "table" }))).toBe("?view=table");
   });
 
-  test("table-only parameters are not written for the card views", () => {
-    expect(serializeState(state({ view: "stacked", mode: "flat", compact: "1" }))).toBe("");
-    expect(serializeState(state({ view: "table", mode: "flat" }))).toBe("?view=table&mode=flat");
-    expect(serializeState(state({ view: "table", compact: "1" }))).toBe("?view=table&compact=1");
-  });
-
-  test("the focus root is written only for the views that draw a tree", () => {
+  test("the focus root is written only for the Branches view", () => {
     const root = "1:devon/a";
     expect(serializeState(state({ view: "stacked", root }))).toBe("?root=1%3Adevon%2Fa");
-    expect(serializeState(state({ view: "table", root }))).toBe("?view=table&root=1%3Adevon%2Fa");
-    expect(serializeState(state({ view: "table", mode: "flat", root }))).toBe("?view=table&mode=flat");
     expect(serializeState(state({ view: "aggregate", root }))).toBe("?view=aggregate");
     expect(parseState("?view=stacked&root=1%3Adevon%2Fa").root).toBe(root);
     expect(parseState("?view=stacked").root).toBe("");
@@ -68,33 +54,29 @@ describe("the URL state", () => {
     const parsed = parseState("?view=timeline&kind=review&order=oldest&next=you");
     expect(parsed).toEqual({ ...DEFAULT_STATE, next: "you" });
     expect(serializeState(parsed)).toBe("?next=you");
-    expect(VIEWS).toEqual(["stacked", "table", "aggregate", "spend", "agents", "proposals", "review"]);
+    expect(VIEWS).toEqual(["stacked", "aggregate", "spend", "agents", "proposals", "review", "tasks"]);
   });
 
   test("the review view's revisions and open file are in the URL only on that view", () => {
     const review = state({ view: "review", repo: "3", base: "main", head: "feature", file: "src/a.py" });
     expect(serializeState(review)).toBe("?view=review&repo=3&base=main&head=feature&file=src%2Fa.py");
     expect(parseState(serializeState(review))).toEqual(review);
-    expect(serializeState({ ...review, view: "table" })).toBe("?view=table&repo=3");
+    expect(serializeState({ ...review, view: "aggregate" })).toBe("?view=aggregate&repo=3");
   });
 
   test("old links map onto the current views", () => {
     // view=cards and view=grouped are the stacked view, view=priorities the
-    // stacked view with the Priorities preset; view=tree|flat the table; group
-    // is ignored.
+    // stacked view with the Priorities preset; the retired
+    // view=table|tree|flat open the stacked view; group is ignored.
     expect(parseState("?view=cards")).toEqual(state({ view: "stacked" }));
     expect(parseState("?view=cards&group=repo")).toEqual(state({ view: "stacked" }));
     expect(parseState("?view=grouped")).toEqual(state({ view: "stacked" }));
     expect(parseState("?view=priorities")).toEqual(state({ view: "stacked", blockers: "me" }));
     expect(serializeState(parseState("?view=priorities"))).toBe("?blockers=me");
-    expect(parseState("?view=tree")).toEqual(state({ view: "table", mode: "tree" }));
-    expect(parseState("?view=flat")).toEqual(state({ view: "table", mode: "flat" }));
-    // A bare mode or compact (which only the table has) meant the table when
-    // the table was the default view.
-    expect(parseState("?mode=flat")).toEqual(state({ view: "table", mode: "flat" }));
-    expect(parseState("?compact=1")).toEqual(state({ view: "table", compact: "1" }));
-    // ...but not next to a view that says otherwise.
-    expect(parseState("?view=stacked&mode=flat").view).toBe("stacked");
+    for (const legacy of ["table", "tree", "flat"]) {
+      expect(parseState(`?view=${legacy}`)).toEqual(state({ view: "stacked" }));
+    }
+    expect(parseState("?view=table&mode=flat&compact=1")).toEqual(state({ view: "stacked" }));
   });
 
   test("the Blockers filter is in the URL only on the stacked view, and unknown values are ignored", () => {
@@ -103,7 +85,7 @@ describe("the URL state", () => {
       expect(serializeState(stacked)).toBe(`?blockers=${blockers}`);
       expect(parseState(serializeState(stacked))).toEqual(stacked);
     }
-    expect(serializeState(state({ view: "table", blockers: "me" }))).toBe("?view=table");
+    expect(serializeState(state({ view: "aggregate", blockers: "me" }))).toBe("?view=aggregate");
     expect(parseState("?blockers=bogus").blockers).toBe("");
   });
 
@@ -120,20 +102,9 @@ describe("the URL state", () => {
     expect(new Set(PRESETS.map((preset) => preset.blockers)).size).toBe(PRESETS.length);
   });
 
-  test("the card views live in the URL", () => {
-    for (const view of ["stacked", "table"] as const) {
-      expect(parseState(serializeState(state({ view }))).view).toBe(view);
-    }
+  test("the Branches view lives in the URL", () => {
     const full = state({ view: "stacked", q: "auth", next: "you", done: "1", sort: "ci", dir: "desc" });
     expect(parseState(serializeState(full))).toEqual(full);
-  });
-
-  test("compact comes from the URL, else from the remembered choice", () => {
-    expect(initialState("", null).compact).toBe("");
-    expect(initialState("", "1").compact).toBe("1");
-    expect(initialState("?view=table&compact=1", null).compact).toBe("1");
-    expect(initialState("?view=table", "1").compact).toBe("1");
-    expect(initialState("?view=table", "0").compact).toBe("");
   });
 
   test("the comments, repo and next columns are sortable and filterable", () => {
@@ -143,15 +114,6 @@ describe("the URL state", () => {
     expect(VALUE_FILTERS).toEqual(["next", "pr", "ci", "review", "comments", "merge"]);
     expect(parseState("?next=you").next).toBe("you");
   });
-});
-
-test("toggleSort starts ascending and flips on the same column", () => {
-  let s = toggleSort(state(), "pr");
-  expect([s.sort, s.dir]).toEqual(["pr", "asc"]);
-  s = toggleSort(s, "pr");
-  expect([s.sort, s.dir]).toEqual(["pr", "desc"]);
-  s = toggleSort(s, "ci");
-  expect([s.sort, s.dir]).toEqual(["ci", "asc"]);
 });
 
 describe("the aggregate view's state", () => {
@@ -171,9 +133,9 @@ describe("the aggregate view's state", () => {
       "?view=aggregate&weekends=exclude",
     );
     // Only for the aggregate view.
-    expect(serializeState(state({ view: "table", weekends: "exclude" }))).toBe("?view=table");
+    expect(serializeState(state({ view: "stacked", weekends: "exclude" }))).toBe("");
     // Another view's URL does not keep it.
-    expect(serializeState(state({ view: "table", weeks: 26 }))).toBe("?view=table");
+    expect(serializeState(state({ view: "stacked", weeks: 26 }))).toBe("");
   });
 
   test("ignores a window that is not offered", () => {
@@ -187,7 +149,7 @@ describe("the spend view's window", () => {
     expect(parseState("?view=spend")).toMatchObject({ view: "spend", days: 7 });
     expect(serializeState(state({ view: "spend" }))).toBe("?view=spend");
     expect(serializeState(state({ view: "spend", days: 30 }))).toBe("?view=spend&days=30");
-    expect(serializeState(state({ view: "table", days: 30 }))).toBe("?view=table");
+    expect(serializeState(state({ view: "stacked", days: 30 }))).toBe("");
   });
 
   test("reads 1 and 30, and ignores anything else", () => {
@@ -195,5 +157,17 @@ describe("the spend view's window", () => {
     expect(parseState("?view=spend&days=30").days).toBe(30);
     expect(parseState("?view=spend&days=3").days).toBe(7);
     expect(parseState("?view=spend&days=abc").days).toBe(7);
+  });
+});
+
+describe("the tasks view's filters", () => {
+  test("default to open and are written only for that view", () => {
+    expect(parseState("?view=tasks").work).toEqual({ status: "open", priority: "", kind: "", state: "" });
+    expect(serializeState(state({ view: "tasks" }))).toBe("?view=tasks");
+    const filtered = state({ view: "tasks", work: { status: "all", priority: "1", kind: "bug", state: "ready" } });
+    expect(serializeState(filtered)).toBe("?view=tasks&status=all&priority=1&kind=bug&state=ready");
+    expect(parseState(serializeState(filtered))).toEqual(filtered);
+    expect(serializeState({ ...filtered, view: "stacked" })).toBe("");
+    expect(parseState("?view=tasks&status=bogus").work.status).toBe("open");
   });
 });

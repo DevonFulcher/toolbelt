@@ -531,6 +531,7 @@ def task_cli(tmp_path: Path):
         now=lambda: clock["now"],
         claims_dir=lambda: claims,
         db_path=lambda: tmp_path / "stacks.db",
+        work_db_path=lambda: tmp_path / "work.db",
         list_worktrees=lister,
         user=lambda: "devon",
         pause=lambda: None,
@@ -1014,7 +1015,7 @@ def test_status_json_reports_the_process_and_why_a_holder_is_dead(tmp_path: Path
     write_process_holder(claims, "dead", 100)
     reading = read_claims(claims, NOW, FakeProcesses({}).liveness())
 
-    document = status_document(reading, [], NOW)
+    document = status_document(reading, [], set(), NOW)
 
     (holder,) = document["holders"]
     assert (holder["pid"], holder["process_gone"], holder["live"]) == (100, True, False)

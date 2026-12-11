@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { EVENTS_URL, fetchSnapshot } from "./api/client";
 import { App } from "./components/App";
 import { startLiveUpdates, type EventSourceLike } from "./live/stream";
-import { initialState } from "./logic/viewState";
+import { parseState } from "./logic/viewState";
 import { createAppStore } from "./store/appStore";
 import { browserStorage, localPreferences } from "./store/localPreferences";
 import { StoreProvider } from "./store/StoreContext";
@@ -12,7 +12,7 @@ import "./styles.css";
 
 const preferences = localPreferences(browserStorage());
 const store = createAppStore({
-  view: initialState(window.location.search, preferences.loadCompact()),
+  view: parseState(window.location.search),
   preferences,
 });
 syncUrl(store, window);

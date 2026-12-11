@@ -1,5 +1,4 @@
-// Focus-root navigation for the tree views (stacked cards and the table's
-// tree): show one branch's subtree with depth counted from it, cap how deep
+// Focus-root navigation for the tree views (the Branches view): show one branch's subtree with depth counted from it, cap how deep
 // it indents, and let the user travel a stack of any length by re-rooting.
 // Pure functions over `Row`s and layout entries; the components draw them.
 import type { Entry } from "./layout";

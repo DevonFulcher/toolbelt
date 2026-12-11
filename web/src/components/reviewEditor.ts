@@ -3,7 +3,7 @@
 import { python } from "@codemirror/lang-python";
 import { EditorState, type Extension } from "@codemirror/state";
 import { oneDark } from "@codemirror/theme-one-dark";
-import { EditorView, hoverTooltip } from "@codemirror/view";
+import { EditorView, hoverTooltip, lineNumbers } from "@codemirror/view";
 import { fetchReviewDefinition, fetchReviewHover, type ReviewRevisions, type ReviewSide } from "../api/client";
 import type { ReviewDefinitionTarget } from "../api/generated";
 
@@ -16,6 +16,7 @@ export function readOnlyExtensions(path: string): Extension[] {
     EditorState.readOnly.of(true),
     EditorView.editable.of(false),
     EditorView.lineWrapping,
+    lineNumbers(),
     isPython(path) ? python() : [],
     prefersDark() ? oneDark : [],
   ];

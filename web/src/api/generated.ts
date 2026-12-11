@@ -160,6 +160,7 @@ export type ServerEvent =
   | AgentsEvent
   | ProposalsEvent
   | SpendEvent
+  | WorkEvent
   | ConversationEvent;
 export type SiblingConflictState = "conflict" | "inherited" | "unknown";
 export type SlackPostKind = "post" | "bump" | "reassign";
@@ -198,6 +199,9 @@ export type HolderState = "working" | "idle" | "blocked";
 export type UntrackedPrs = UntrackedLoading | UntrackedLoaded | UntrackedFailed;
 export type ProposalTag = "not_relevant" | "too_big" | "already_done" | "wrong_repo" | "low_value" | "unclear";
 export type ProposalStatus = "pending" | "approved" | "rejected";
+export type DependencyKind = "blocks" | "discovered_from" | "related";
+export type WorkKind = "task" | "bug" | "feature" | "chore" | "epic";
+export type WorkStatus = "open" | "closed";
 export type FileApprovalState = "approved" | "changes_requested";
 export type Tone = "green" | "red" | "amber" | "gray" | "purple" | "accent" | "teal" | "orange" | "pink";
 export type FilterKey = "next" | "pr" | "ci" | "review" | "comments" | "merge";
@@ -227,7 +231,7 @@ export interface Wire {
   personal_review_state: PersonalReviewState;
   review_definition: ReviewDefinition;
   review_file: ReviewFile;
-  review_files: ReviewChangedFile[];
+  review_files: ReviewFiles;
   review_hover: ReviewHover;
   slack_accepted: SlackAccepted;
   slack_draft: SlackDraft;
@@ -236,6 +240,8 @@ export interface Wire {
   slack_send_request: SlackSendRequest;
   snapshot: Snapshot;
   spend: Spend;
+  work_item_detail: WorkItemDetail;
+  work_list: WorkList;
 }
 /**
  * What a run has said and done so far.
@@ -1385,6 +1391,56 @@ export interface SpendWindow {
   unpriced_calls: number;
 }
 /**
+ * The items or their claims changed: every item as it now stands.
+ */
+export interface WorkEvent {
+  items: WorkItem[];
+  type: "work";
+  v: number;
+}
+/**
+ * An item of the Tasks tab. Times are ISO strings.
+ */
+export interface WorkItem {
+  blocked: boolean;
+  blocks: WorkDependencyRef[];
+  claims: WorkClaim[];
+  close_reason: string | null;
+  closed_at: string | null;
+  comment_count: number;
+  created_at: string;
+  created_by: string;
+  depends_on: WorkDependencyRef[];
+  description: string;
+  external_ref: string | null;
+  id: string;
+  kind: WorkKind;
+  notes: string;
+  parent_id: string | null;
+  priority: number;
+  ready: boolean;
+  status: WorkStatus;
+  title: string;
+  updated_at: string;
+}
+/**
+ * The item on the far side of a dependency edge.
+ */
+export interface WorkDependencyRef {
+  id: string;
+  kind: DependencyKind;
+}
+/**
+ * A live holder whose claim names the item. Only holders of open items
+ * are sent.
+ */
+export interface WorkClaim {
+  holder: string;
+  kind: HolderKind;
+  link: string | null;
+  state: HolderState;
+}
+/**
  * A run that is working said or did something: its conversation so far.
  */
 export interface ConversationEvent {
@@ -1475,12 +1531,24 @@ export interface DifftasticSide {
   line_number: number;
 }
 export interface DifftasticSpan {
-  content: string;
   end: number;
-  highlight: string;
   start: number;
 }
+/**
+ * The files changed between two revisions, and the commits those names
+ * were resolved to (the old side is the merge base): later requests name
+ * these, so what they read cannot move under them.
+ */
+export interface ReviewFiles {
+  files: ReviewChangedFile[];
+  new_commit: string;
+  old_commit: string;
+}
 export interface ReviewChangedFile {
+  added: number;
+  binary: boolean;
+  blob: string;
+  deleted: number;
   old_path: string | null;
   path: string;
   status: "A" | "M" | "D" | "R";
@@ -1809,4 +1877,37 @@ export interface Repo {
   name: string;
   path: string;
   path_missing: boolean;
+}
+export interface WorkItemDetail {
+  blocked: boolean;
+  blocks: WorkDependencyRef[];
+  claims: WorkClaim[];
+  close_reason: string | null;
+  closed_at: string | null;
+  comment_count: number;
+  comments: WorkComment[];
+  created_at: string;
+  created_by: string;
+  depends_on: WorkDependencyRef[];
+  description: string;
+  external_ref: string | null;
+  id: string;
+  kind: WorkKind;
+  notes: string;
+  parent_id: string | null;
+  priority: number;
+  ready: boolean;
+  status: WorkStatus;
+  title: string;
+  updated_at: string;
+}
+export interface WorkComment {
+  author: string;
+  body: string;
+  created_at: string;
+  id: number;
+  item_id: string;
+}
+export interface WorkList {
+  items: WorkItem[];
 }

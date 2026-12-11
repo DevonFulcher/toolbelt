@@ -261,6 +261,9 @@ from toolbelt.ui.untracked_prs import (
     search_runner,
 )
 from toolbelt.ui.webhook_forwarders import GithubHooks, WebhookForwarders
+from toolbelt.ui.work_feed import WorkFeed
+from toolbelt.work_items.board import WorkBoard
+from toolbelt.work_items.store import default_work_db_path
 
 # Sent when no event has gone out for this long, so intermediaries keep the
 # stream open and a dead client is noticed.
@@ -685,6 +688,7 @@ def create_app(
     claim_tasks: Callable[[], list[TrackedTask]] = _claim_tasks,
     record_claim: Callable[[ClaimObservation], None] = _record_claim,
     claims_tick: float | None = None,
+    work_db_path: Callable[[], Path] = default_work_db_path,
     transcripts_dir: Callable[[], Path] = projects_dir,
     spend_interval: float = spend_module.DEFAULT_INTERVAL_SECONDS,
     dispatcher: Dispatcher | None = None,
@@ -753,6 +757,8 @@ def create_app(
     ``claims_tick`` seconds, browser or not; default: ``tick``),
     ``claim_tasks`` lists the tracked branches a claim can resolve to, and
     ``record_claim`` stores each claim read: see ``claims_feed.py``.
+    ``work_db_path`` is the work items database, re-read every ``claims_tick``
+    seconds with the claims that name its items: see ``work_feed.py``.
     ``transcripts_dir`` is where Claude Code's session transcripts are, read
     every ``spend_interval`` seconds for the spend view: see
     ``spend_feed.py``. ``dispatcher`` decides which tasks an autonomous agent
@@ -959,6 +965,13 @@ def create_app(
         tick=min(tick, CLAIMS_TICK_SECONDS) if claims_tick is None else claims_tick,
         deciding=lambda repo_id, branch: (repo_id, branch) in deciding_keys,
         validated=lambda repo_id, branch: (repo_id, branch) in validated_keys,
+    )
+
+    work_board = WorkBoard(db_path=work_db_path, claims_dir=claims_dir, now=wall_clock)
+    work = WorkFeed(
+        board=work_board,
+        hub=hub,
+        tick=min(tick, CLAIMS_TICK_SECONDS) if claims_tick is None else claims_tick,
     )
 
     activity = ActivityIngest(
@@ -1747,6 +1760,7 @@ def create_app(
             asyncio.create_task(refresher.run()),
             asyncio.create_task(task_feed.run()),
             asyncio.create_task(claims.run()),
+            asyncio.create_task(work.run()),
             asyncio.create_task(activity.run()),
             asyncio.create_task(run_transcripts.run()),
             asyncio.create_task(spend.run()),
@@ -1789,6 +1803,7 @@ def create_app(
     app.state.refresher = refresher
     app.state.task_feed = task_feed
     app.state.claims_feed = claims
+    app.state.work_feed = work
     app.state.untracked_feed = untracked_feed
     app.state.landed_feed = landed_feed
     app.state.structure_watcher = watcher
@@ -1916,6 +1931,17 @@ def create_app(
                 detail=f"days must be one of {list(spend_module.BREAKDOWN_DAYS)}",
             )
         return await asyncio.to_thread(spend.spend, days)
+
+    @app.get("/api/work", response_model=api.WorkList)
+    async def work_items() -> api.WorkList:
+        return api.WorkList(items=await asyncio.to_thread(work_board.items))
+
+    @app.get("/api/work/{item_id}", response_model=api.WorkItemDetail)
+    async def work_item(item_id: str) -> api.WorkItemDetail:
+        detail = await asyncio.to_thread(work_board.detail, item_id)
+        if detail is None:
+            raise HTTPException(status_code=404, detail=f"no work item {item_id}")
+        return detail
 
     @app.get("/api/agents", response_model=api.Agents)
     async def agents_view() -> api.Agents:

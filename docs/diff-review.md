@@ -2,9 +2,38 @@
 
 The **Review** view of `tt ui` shows what changed between two revisions of a
 tracked repo (`base...head`: from where `head` forked off `base`, to `head`).
-Each file is [difftastic](https://difftastic.wilfred.dev)'s structural diff in a
-read-only merge view. A branch card's **review changes →** opens it for that
-branch against its parent.
+The page is laid out like Crit: a top bar (the branch, `N / M files viewed`, a
+Split | Unified toggle, a button that opens the branch in Crit), a file tree on
+the left (directories nested, each file's `+added -deleted`, a mark on the one
+in view and on viewed ones), and one card per file with its path, kind of
+change and a **Viewed** checkbox. Each file is
+[difftastic](https://difftastic.wilfred.dev)'s structural diff in a read-only
+merge view. The view only reads: to comment or approve a branch, open it in
+Crit. A branch card's **review changes →** opens the view for that branch
+against its parent.
+
+**Viewed** marks are kept in the browser, per repo and per file *contents*: a
+new commit that changes the file clears its mark, an unrelated commit or a
+rebase keeps it.
+
+## Speed
+
+Opening the view lists the changed files (`git diff --raw` and `--numstat`,
+one request that also resolves `base` and `head` to commits; later requests name
+those commits). A file's diff is fetched, and its editor built, only when its
+card is within about a screen and a half of the viewport, at most four at a time
+and the newest wish first; a card scrolled past before its turn is cancelled,
+and the server drops a request whose client has left before difftastic starts.
+A collapsed or viewed card builds no editor. Language servers and their
+checkouts start on the first hover or Cmd/Ctrl-click, never on opening.
+
+The server keeps each file's serialized diff by (repo, old commit, new commit,
+status, paths), which never changes, so scrolling back, reopening and
+reloading cost a lookup (`FileCache`, 256 MB, least recently used first).
+difftastic is the slow part (a large file takes about a second), so at most
+four run at once and two requests for the same file build it once. The log
+shows `review file <path>: git .. ms, difftastic .. ms, serialize .. ms`,
+`built .. ms (.. ms queued)` or `cached`, and `review files: N files in .. ms`.
 
 Hover shows what a language server says about the code under the pointer;
 Cmd/Ctrl-click opens its definition below.

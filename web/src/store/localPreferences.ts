@@ -1,8 +1,7 @@
 import type { Preferences } from "./appStore";
 
-// Where the compact-table choice and the collapsed card sections are
+// Where the collapsed card sections are
 // remembered between visits (the same keys as before the React client).
-const COMPACT_KEY = "tt-ui-compact";
 const COLLAPSED_KEY = "tt-ui-collapsed";
 // The stacked cards (by id) whose descendants are collapsed.
 const FOLDED_KEY = "tt-ui-folded";
@@ -35,8 +34,6 @@ export function localPreferences(storage: Storage | null): Preferences {
     }
   };
   return {
-    loadCompact: () => read(COMPACT_KEY),
-    saveCompact: (value) => write(COMPACT_KEY, value ? "1" : "0"),
     loadCollapsed: () => readList(COLLAPSED_KEY),
     saveCollapsed: (keys) => write(COLLAPSED_KEY, JSON.stringify(keys)),
     loadFolded: () => readList(FOLDED_KEY),

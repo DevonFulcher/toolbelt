@@ -108,15 +108,13 @@ describe("preferences", () => {
     };
   };
 
-  test("remember the compact choice and the collapsed sections", () => {
+  test("remember the collapsed sections", () => {
     const storage = memory();
     const prefs = localPreferences(storage);
     const store = createAppStore({ preferences: prefs });
 
-    store.getState().setView({ ...DEFAULT_STATE, compact: "1" });
     store.getState().toggleSection("ci");
 
-    expect(storage.getItem("tt-ui-compact")).toBe("1");
     expect(localPreferences(storage).loadCollapsed()).toEqual(["ci"]);
     expect(createAppStore({ preferences: localPreferences(storage) }).getState().collapsed).toEqual(["ci"]);
   });
@@ -132,16 +130,14 @@ describe("preferences", () => {
     } as unknown as Storage;
     const prefs = localPreferences(blocked);
 
-    expect(prefs.loadCompact()).toBeNull();
     expect(prefs.loadCollapsed()).toEqual([]);
     expect(prefs.loadFolded()).toEqual([]);
-    expect(() => prefs.saveCompact("1")).not.toThrow();
     expect(() => prefs.saveFolded(["1:devon/a"])).not.toThrow();
 
     const garbled = memory();
     garbled.setItem("tt-ui-collapsed", "{not json");
     expect(localPreferences(garbled).loadCollapsed()).toEqual([]);
-    expect(localPreferences(null).loadCompact()).toBeNull();
+    expect(localPreferences(null).loadCollapsed()).toEqual([]);
   });
 });
 

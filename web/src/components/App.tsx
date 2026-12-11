@@ -9,7 +9,7 @@ import { LiveIndicator } from "./LiveIndicator";
 import { AgentsPage } from "./AgentsView";
 import { ProposalsPage } from "./ProposalsView";
 import { SpendPage } from "./SpendView";
-import { TableView } from "./TableView";
+import { TasksPage } from "./TasksView";
 import { TooltipProvider } from "./Tooltip";
 import { UntrackedCallout } from "./UntrackedCallout";
 import { UpdateNotice } from "./UpdateNotice";
@@ -50,7 +50,6 @@ function Content() {
   const error = useApp((s) => s.error);
   const repos = useApp((s) => s.repos);
   const view = useApp((s) => s.view.view);
-  const mode = useApp((s) => s.view.mode);
   const rows = useRows();
   const counts = useCounts(rows);
 
@@ -76,6 +75,10 @@ function Content() {
   }
   if (view === "proposals") {
     return <ProposalsPage counts={counts} />;
+  }
+  if (view === "tasks") {
+    // Tasks are `tt work` items, not tracked stacks.
+    return <TasksPage counts={counts} />;
   }
   if (view === "review") {
     // Review reads git directly: it does not need tracked stacks either.
@@ -105,9 +108,9 @@ function Content() {
           ))}
       </div>
       <UntrackedCallout />
-      {/* The views that draw the stack as a tree can be focused on a branch. */}
-      {(view === "stacked" || (view === "table" && mode === "tree")) && <FocusBar rows={rows} />}
-      {view === "table" ? <TableView rows={rows} /> : <CardList rows={rows} />}
+      {/* The Branches view draws the stack as a tree and can be focused on a branch. */}
+      <FocusBar rows={rows} />
+      <CardList rows={rows} />
       {counts.visible === 0 && counts.inRepo > 0 && (
         <div id="no-match" className="empty">
           No branches match the current filters.

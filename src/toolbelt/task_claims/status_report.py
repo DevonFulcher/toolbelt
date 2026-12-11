@@ -1,10 +1,15 @@
 """``tt task status``: who holds what, as a JSON-able document and as text."""
 
+from collections.abc import Collection
 from datetime import datetime, timedelta
 
 from toolbelt.task_claims.claim_file import Claim, iso
 from toolbelt.task_claims.reading import Holder, Reading
-from toolbelt.task_claims.resolution import TrackedTask, resolve_claim
+from toolbelt.task_claims.resolution import (
+    TrackedTask,
+    resolve_claim,
+    work_item_named,
+)
 
 
 def short_duration(duration: timedelta) -> str:
@@ -18,7 +23,14 @@ def short_duration(duration: timedelta) -> str:
     return f"{minutes // 60}h{minutes % 60:02d}m"
 
 
-def _claim_document(claim: Claim, tasks: list[TrackedTask], *, revoked: bool) -> dict:
+def _claim_document(
+    claim: Claim,
+    tasks: list[TrackedTask],
+    work_item_ids: Collection[str],
+    *,
+    revoked: bool,
+) -> dict:
+    work_item = work_item_named(claim, work_item_ids)
     return {
         "kind": claim.kind,
         "path" if claim.kind == "worktree" else "ref": (
@@ -30,10 +42,16 @@ def _claim_document(claim: Claim, tasks: list[TrackedTask], *, revoked: bool) ->
             {"repo": task.repo_name, "repo_id": task.repo_id, "branch": task.branch}
             for task in resolve_claim(claim, tasks)
         ],
+        "work_items": [] if work_item is None else [work_item],
     }
 
 
-def holder_document(holder: Holder, tasks: list[TrackedTask], now: datetime) -> dict:
+def holder_document(
+    holder: Holder,
+    tasks: list[TrackedTask],
+    work_item_ids: Collection[str],
+    now: datetime,
+) -> dict:
     file = holder.file
     return {
         "holder": holder.holder,
@@ -56,22 +74,35 @@ def holder_document(holder: Holder, tasks: list[TrackedTask], now: datetime) -> 
         "ttl_seconds": file.ttl_seconds,
         "ttl_left_seconds": int(holder.ttl_left(now).total_seconds()),
         "claims": [
-            *(_claim_document(c, tasks, revoked=False) for c in holder.claims),
-            *(_claim_document(c, tasks, revoked=True) for c in holder.revoked),
+            *(
+                _claim_document(c, tasks, work_item_ids, revoked=False)
+                for c in holder.claims
+            ),
+            *(
+                _claim_document(c, tasks, work_item_ids, revoked=True)
+                for c in holder.revoked
+            ),
         ],
     }
 
 
-def status_document(reading: Reading, tasks: list[TrackedTask], now: datetime) -> dict:
+def status_document(
+    reading: Reading,
+    tasks: list[TrackedTask],
+    work_item_ids: Collection[str],
+    now: datetime,
+) -> dict:
     return {
         "now": iso(now),
-        "holders": [holder_document(h, tasks, now) for h in reading.holders],
+        "holders": [
+            holder_document(h, tasks, work_item_ids, now) for h in reading.holders
+        ],
         "unreadable": [{"file": s.name, "reason": s.reason} for s in reading.skipped],
     }
 
 
 def status_text(document: dict, *, verbose: bool) -> str:
-    """Live holders with the claims that resolve to a task. ``verbose`` adds
+    """Live holders with the claims that resolve to a task or work item. ``verbose`` adds
     expired holders, revoked and unresolved claims and ignored files."""
     lines: list[str] = []
     hidden_unresolved = 0
@@ -104,7 +135,7 @@ def status_text(document: dict, *, verbose: bool) -> str:
                 if verbose:
                     lines.append(f"    {claim['kind']} {subject}  (revoked)")
                 continue
-            if not claim["resolved"]:
+            if not claim["resolved"] and not claim["work_items"]:
                 if verbose:
                     lines.append(f"    {claim['kind']} {subject}  (unresolved)")
                 else:
@@ -114,6 +145,8 @@ def status_text(document: dict, *, verbose: bool) -> str:
                 lines.append(
                     f"    {task['repo']}:{task['branch']}  ({claim['kind']} {subject})"
                 )
+            for work_item in claim["work_items"]:
+                lines.append(f"    work item {work_item}  ({claim['kind']} {subject})")
         if not holder["claims"]:
             lines.append("    (no claims)")
     if not lines and not document["unreadable"]:
@@ -122,7 +155,7 @@ def status_text(document: dict, *, verbose: bool) -> str:
         lines.append(f"{expired} expired holder(s): `tt task gc` removes them.")
     if not verbose and hidden_unresolved:
         lines.append(
-            f"{hidden_unresolved} claim(s) match no tracked task (--verbose lists them)."
+            f"{hidden_unresolved} claim(s) match no tracked task or work item (--verbose lists them)."
         )
     if verbose and document["unreadable"]:
         lines.append("Ignored files:")

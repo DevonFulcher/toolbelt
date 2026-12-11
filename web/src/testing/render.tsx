@@ -1,7 +1,7 @@
 import { render } from "@testing-library/react";
 import type { ReactElement } from "react";
 import type { Snapshot } from "../api/generated";
-import { initialState } from "../logic/viewState";
+import { parseState } from "../logic/viewState";
 import { createAppStore, type AppStore, type Preferences } from "../store/appStore";
 import { StoreProvider } from "../store/StoreContext";
 import { syncUrl, type UrlTarget } from "../store/urlSync";
@@ -68,7 +68,6 @@ export function renderWith(
   snapshot: Snapshot | null,
   options: {
     search?: string;
-    storedCompact?: string | null;
     collapsed?: string[];
     folded?: string[];
   } = {},
@@ -76,10 +75,6 @@ export function renderWith(
   const saved: Record<string, unknown> = {};
   const preferences = {
     saved,
-    loadCompact: () => options.storedCompact ?? null,
-    saveCompact: (value: string) => {
-      saved.compact = value;
-    },
     loadCollapsed: () => options.collapsed ?? [],
     saveCollapsed: (keys: string[]) => {
       saved.collapsed = keys;
@@ -91,7 +86,7 @@ export function renderWith(
   };
   const search = options.search ?? "";
   const store = createAppStore({
-    view: initialState(search, preferences.loadCompact()),
+    view: parseState(search),
     preferences,
     clock: () => NOW,
   });
