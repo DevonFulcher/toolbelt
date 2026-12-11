@@ -205,7 +205,7 @@ def ui_open(
         DEFAULT_UI_PORT, "--port", "-p", help="The port `tt ui` listens on."
     ),
     view: str = typer.Option(
-        "", "--view", help="Open this view (e.g. spend, aggregate, priorities)."
+        "", "--view", help="Open this view (e.g. spend, aggregate, stacked)."
     ),
 ):
     """Open the running `tt ui` in the browser"""

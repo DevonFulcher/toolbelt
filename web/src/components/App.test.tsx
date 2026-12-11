@@ -185,7 +185,7 @@ describe("the view selector", () => {
   test("sits in the same place, first in the controls, in every view", () => {
     vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
     const placements: string[] = [];
-    for (const search of ["", "?view=stacked", "?view=table", "?view=aggregate"]) {
+    for (const search of ["", "?view=table", "?view=aggregate"]) {
       const { unmount } = show(stack(), search);
       placements.push(placement());
       // The selector is the first thing to tab to in the controls.
@@ -213,27 +213,107 @@ describe("the view selector", () => {
   });
 });
 
-test("the Priorities view shows only the first task needing me on each stack path", () => {
-  const rows = [
+describe("the saved filters of the stacked view", () => {
+  const rows = () => [
     branch(1, "devon/root", { status: needsMe }),
     branch(1, "devon/middle", { parent: "devon/root", status: waiting }),
     branch(1, "devon/child", { parent: "devon/middle", status: needsMe }),
     branch(1, "devon/other", { status: waiting }),
     branch(1, "devon/other-child", { parent: "devon/other", status: needsMe }),
   ];
-  const { url } = show(rows, "?view=priorities");
-  expect(screen.getByRole("button", { name: "Priorities" })).toHaveAttribute("aria-pressed", "true");
-  expect([...document.querySelectorAll<HTMLElement>(".card[data-id]")].map((card) => card.dataset.id)).toEqual([
-    "1:devon/root", "1:devon/other-child",
-  ]);
-  expect(url.location.search).toBe("?view=priorities");
+  const cardIds = () => [...document.querySelectorAll<HTMLElement>("article.card[data-id]")].map((card) => card.dataset.id);
+  const stubIds = () => [...document.querySelectorAll<HTMLElement>(".card-stub[data-id]")].map((stub) => stub.dataset.id);
+  const presets = () =>
+    [...within(screen.getByRole("group", { name: "Saved filters" })).getAllByRole("button")].map((b) => b.textContent);
+
+  test("are buttons after All, the active one pressed", () => {
+    show(rows());
+
+    expect(presets()).toEqual([
+      "All",
+      "Priorities",
+      "With an agent",
+      "Autonomous agent",
+      "Waiting on CI",
+      "Waiting on teammates",
+      "Done",
+    ]);
+    expect(screen.getByRole("button", { name: "All" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Priorities" })).toHaveAttribute("aria-pressed", "false");
+  });
+
+  test("Priorities sets the Blockers filter to Me and writes it to the URL; the rest stay as stubs", () => {
+    const { url } = show(rows());
+
+    fireEvent.click(screen.getByRole("button", { name: "Priorities" }));
+
+    expect(url.location.search).toBe("?blockers=me");
+    expect(screen.getByRole("button", { name: "Priorities" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByLabelText("Blockers")).toHaveValue("me");
+    expect(cardIds()).toEqual(["1:devon/root", "1:devon/child", "1:devon/other-child"]);
+    expect(stubIds()).toEqual(["1:devon/middle", "1:devon/other"]);
+    fireEvent.click(screen.getByRole("button", { name: "All" }));
+    expect(url.location.search).toBe("");
+    expect(stubIds()).toEqual([]);
+  });
+
+  test("the Blockers select and the presets are the same filter", () => {
+    const { url } = show(rows());
+
+    fireEvent.change(screen.getByLabelText("Blockers"), { target: { value: "teammates" } });
+
+    expect(url.location.search).toBe("?blockers=teammates");
+    expect(screen.getByRole("button", { name: "Waiting on teammates" })).toHaveAttribute("aria-pressed", "true");
+    expect(cardIds()).toEqual(["1:devon/middle", "1:devon/other"]);
+  });
+
+  test("Clear drops the preset", () => {
+    const { url } = show(rows(), "?blockers=me");
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+
+    expect(url.location.search).toBe("");
+  });
+
+  test("the table has neither the presets nor the Blockers filter, and ignores one in the URL", () => {
+    show(rows(), "?view=table&blockers=me");
+
+    expect(screen.queryByRole("group", { name: "Saved filters" })).toBeNull();
+    expect(screen.queryByLabelText("Blockers")).toBeNull();
+    expect(tableRows()).toHaveLength(5);
+  });
+
+  test("an old Priorities link opens the stacked view with the Priorities preset", () => {
+    const { url } = show(rows(), "?view=priorities");
+
+    expect(screen.getByRole("button", { name: "Stacked" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Priorities" })).toHaveAttribute("aria-pressed", "true");
+    expect(url.location.search).toBe("?blockers=me");
+  });
+
+  test("an old Grouped link opens the stacked view with every branch", () => {
+    const { url } = show(rows(), "?view=grouped");
+
+    expect(screen.getByRole("button", { name: "All" })).toHaveAttribute("aria-pressed", "true");
+    expect(url.location.search).toBe("");
+    expect(cardIds()).toHaveLength(5);
+  });
+
+  test("the Grouped and Priorities tabs are gone", () => {
+    show(rows());
+
+    const tabs = within(screen.getByRole("group", { name: "View" })).getAllByRole("button").map((b) => b.textContent);
+    expect(tabs[0]).toBe("Stacked");
+    expect(tabs).not.toContain("Grouped");
+    expect(tabs.filter((t) => t === "Priorities")).toEqual([]);
+  });
 });
 
 describe("the controls and the address bar", () => {
-  test("a bare URL is the grouped view and writes nothing", () => {
+  test("a bare URL is the stacked view and writes nothing", () => {
     const { url } = show(stack());
 
-    expect(screen.getByRole("button", { name: "Grouped" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Stacked" })).toHaveAttribute("aria-pressed", "true");
     expect(url.writes).toEqual([]);
   });
 
@@ -252,17 +332,17 @@ describe("the controls and the address bar", () => {
     expect(url.location.search).toBe("?view=table&mode=flat&next=you&done=1");
     fireEvent.click(screen.getByRole("button", { name: "Stacked" }));
     // Table-only parameters stay out of a card view's URL.
-    expect(url.location.search).toBe("?view=stacked&next=you&done=1");
-    fireEvent.click(screen.getByRole("button", { name: "Grouped" }));
     expect(url.location.search).toBe("?next=you&done=1");
+    fireEvent.click(screen.getByRole("button", { name: "Priorities" }));
+    expect(url.location.search).toBe("?next=you&blockers=me&done=1");
   });
 
   test("Clear resets the filters but keeps the view", () => {
-    const { url } = show(stack(), "?view=stacked&next=you&q=abc&done=1&sort=ci");
+    const { url } = show(stack(), "?next=you&q=abc&done=1&sort=ci&blockers=me");
 
     fireEvent.click(screen.getByRole("button", { name: "Clear" }));
 
-    expect(url.location.search).toBe("?view=stacked");
+    expect(url.location.search).toBe("");
     expect(screen.getByRole("searchbox")).toHaveValue("");
   });
 

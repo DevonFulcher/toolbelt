@@ -1,8 +1,10 @@
 import type { ReactNode } from "react";
 import type { FilterKey } from "../api/generated";
 import {
+  BLOCKERS_FILTERS,
   COLUMNS,
   DEFAULT_STATE,
+  PRESETS,
   SPEND_DAYS,
   WINDOWS,
   type Column,
@@ -14,12 +16,13 @@ import { useApp, useAppStore } from "../store/StoreContext";
 import { StableSelect } from "./StableSelect";
 
 // The default view first.
-const ORDER: View[] = ["priorities", "grouped", "stacked", "table", "aggregate", "spend", "agents", "proposals", "review"];
+const ORDER: View[] = ["stacked", "table", "aggregate", "spend", "agents", "proposals", "review"];
 
 const VIEW_LABELS: Record<View, { label: string; title: string }> = {
-  priorities: { label: "Priorities", title: "Tasks that need me without a parent task that needs me" },
-  grouped: { label: "Grouped", title: "Cards grouped by what happens next" },
-  stacked: { label: "Stacked", title: "Cards by repo and stack, with the stack drawn" },
+  stacked: {
+    label: "Stacked",
+    title: "Cards by repo and stack, with the stack drawn; what the filters leave out stays as a slim stub",
+  },
   table: { label: "Table", title: "One row per branch" },
   aggregate: {
     label: "Aggregate",
@@ -42,6 +45,15 @@ const VIEW_LABELS: Record<View, { label: string; title: string }> = {
     title: "The changes between two revisions of a repo, as a structural diff with hover and go to definition",
   },
 };
+
+const BLOCKER_OPTIONS = [
+  { value: "", label: "Any" },
+  ...BLOCKERS_FILTERS.map((blocker) => ({
+    value: blocker,
+    label: PRESETS.find((preset) => preset.blockers === blocker)?.label ?? blocker,
+  })),
+  { value: "none", label: "Done" },
+];
 
 const COLUMN_LABELS: Record<Column, string> = {
   repo: "Repo",
@@ -196,6 +208,17 @@ export function FilterBar({ counts, aggregate }: { counts: Counts; aggregate?: R
                 />
               </label>
             ))}
+            {view.view === "stacked" && (
+              <label>
+                Blockers
+                <StableSelect
+                  name="blockers"
+                  value={view.blockers}
+                  options={BLOCKER_OPTIONS}
+                  onChange={(blockers) => set({ blockers: blockers as ViewState["blockers"] })}
+                />
+              </label>
+            )}
             {view.view === "table" && (
               <span className="seg" role="group" aria-label="Table layout">
                 {(["tree", "flat"] as const).map((mode) => (
@@ -264,6 +287,27 @@ export function FilterBar({ counts, aggregate }: { counts: Counts; aggregate?: R
           </>
         )}
       </div>
+      {view.view === "stacked" && (
+        <div className="controls-row controls-presets">
+          <span className="seg" role="group" aria-label="Saved filters">
+            <button type="button" data-preset="all" aria-pressed={view.blockers === ""} title="Every branch" onClick={() => set({ blockers: "" })}>
+              All
+            </button>
+            {PRESETS.map((preset) => (
+              <button
+                key={preset.key}
+                type="button"
+                data-preset={preset.key}
+                aria-pressed={view.blockers === preset.blockers}
+                title={preset.title}
+                onClick={() => set({ blockers: preset.blockers })}
+              >
+                {preset.label}
+              </button>
+            ))}
+          </span>
+        </div>
+      )}
     </form>
   );
 }

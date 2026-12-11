@@ -172,7 +172,6 @@ describe("a card's labelled slots", () => {
     expect(document.querySelector('article[data-id="1:devon/b"] [data-slot="ci_failures"] .pill')).toHaveClass("tone-red");
     expect(b.ancestors[2]).toBe("1");
     expect(b.descendants[2]).toBe("0");
-    expect(within(document.querySelector('article[data-id="1:devon/b"]') as HTMLElement).getByRole("link", { name: "open in stacked view →" })).toBeInTheDocument();
     // The title is text, never markup.
     expect(b.title[2]).toBe("Add <b>the</b> thing");
     expect(b.task[1]).toBe("gap");
@@ -741,7 +740,6 @@ describe("claims", () => {
     });
 
     expect(slotsOf("devon/a").next[2]).toContain("With an agent");
-    expect(screen.getByText("With an agent", { selector: ".cg-label" })).toBeInTheDocument();
   });
 });
 

@@ -152,11 +152,11 @@ describe("syncUrl", () => {
     const stop = syncUrl(store, url);
 
     store.getState().setView({ ...DEFAULT_STATE, view: "stacked", q: "auth" });
-    expect(url.location.search).toBe("?view=stacked&q=auth");
+    expect(url.location.search).toBe("?q=auth");
 
     stop();
     store.getState().setView({ ...DEFAULT_STATE });
-    expect(url.location.search).toBe("?view=stacked&q=auth");
+    expect(url.location.search).toBe("?q=auth");
   });
 });
 

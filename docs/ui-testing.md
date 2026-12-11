@@ -164,7 +164,7 @@ a `pr(...)` entry to `SCENARIOS` in `tools/ui-demo/gh` and a row to `STACKS` in
 
 1. Run the demo, open the page in a real browser tab (a background tab is
    deliberately paused: "paused (tab hidden)"; bring it to the front).
-2. Look at **all four views** (Grouped, Stacked, Table, Aggregate) at several
+2. Look at **all three views** (Stacked, Table, Aggregate; in Stacked also a saved filter such as Priorities, to see the stubs) at several
    widths (the view selector is its own row and must not move between views:
    compare its `getBoundingClientRect()` in each): about 400, 830, 1200, 1500 and 1700px, in light and dark. The card
    has no breakpoint: its Git/PR/Task boxes wrap onto further rows as the width

@@ -20,7 +20,6 @@ import type {
 import { acknowledgeComments } from "../api/client";
 import { sessionLink } from "../logic/claimSession";
 import type { RailSegment } from "../logic/layout";
-import { stackViewRoot } from "../logic/focus";
 import { serializeState, type ViewState } from "../logic/viewState";
 import { rollup, youText } from "../logic/rollup";
 import { LOADING, subtreeIds } from "../store/selectors";
@@ -210,20 +209,6 @@ export interface CardProps {
   /** Stack depth to indent by (stacked view only). */
   depth: number;
   rails: RailSegment[];
-  /** The card just moved to this section. */
-  moved: boolean;
-  /**
-   * Grouped view: the other sections this same branch is listed in (it is
-   * blocked on more than one thing); empty elsewhere.
-   */
-  also?: readonly string[];
-  /** Scrolled to by a stack link: highlighted for a moment. */
-  highlighted: boolean;
-  /**
-   * Grouped view, a leaf card: open the stacked view rooted at `root` (its
-   * stack's root) and bring this card (`id`) into view.
-   */
-  onOpenInStack(id: string, root: string): void;
 }
 
 function Rails({ rails }: { rails: RailSegment[] }) {
@@ -247,20 +232,8 @@ const sameRails = (a: RailSegment[], b: RailSegment[]): boolean =>
 
 export const Card = memo(
   function Card(props: CardProps) {
-    const { id, depth, rails, moved, highlighted, onOpenInStack } = props;
-    const also = props.also ?? NO_SECTIONS;
+    const { id, depth, rails } = props;
     const store = useAppStore();
-    // Card views without stack rails: where to show this card in its stack.
-    // A branch with children: at itself (it and what is stacked on it). A
-    // leaf: at its stack's root, so the whole stack is drawn around it.
-    const stackedRoot = useApp((s) => {
-      if (s.view.view !== "grouped" && s.view.view !== "priorities") return null;
-      if ((s.branchesById[id]?.children.length ?? 0) > 0) return id;
-      return stackViewRoot(id, (parent) => s.branchesById[parent]?.parent_id ?? null);
-    });
-    const stackedHref = useApp((s) =>
-      stackedRoot === null ? null : serializeState({ ...s.view, view: "stacked", root: stackedRoot }),
-    );
     // Stacked view only: where "focus on this subtree" goes (not offered at
     // the current focus root).
     const focusHref = useApp((s) =>
@@ -297,8 +270,7 @@ export const Card = memo(
     if (!branch || !repo || !catalog) return null;
 
     const classes = ["card"];
-    if (flashed || moved) classes.push("flash");
-    if (highlighted) classes.push("highlight");
+    if (flashed) classes.push("flash");
     const hasChildren = branch.children.length > 0;
     // A merged PR means the task is done: its age stops being interesting.
     const taskDone = status.load === "loaded" && status.pr === "merged";
@@ -383,38 +355,7 @@ export const Card = memo(
               <span className={`branch${branch.current ? " current" : ""}`}>{branch.name}</span>
               <CopyButton text={branch.name} what="branch name" />
             </span>{" "}
-            {also.length > 0 && (
-              <span
-                className="blocker-also"
-                title="This branch is blocked on more than one thing, so it is listed in each of those sections: the same branch, not another one."
-              >
-                also in{" "}
-                {also.map((label) => (
-                  <span key={label} className="blocker-chip">
-                    {label}
-                  </span>
-                ))}
-              </span>
-            )}{" "}
             {/* Not for a lone branch: there is no stack to see. */}
-            {stackedHref !== null && stackedRoot !== null && (stackedRoot !== id || hasChildren) && (
-              <a
-                className="stack-open"
-                href={stackedHref}
-                title={
-                  stackedRoot === id
-                    ? "Open the Stacked view focused on this branch and what is stacked on it"
-                    : "Open the Stacked view showing this branch in its stack"
-                }
-                onClick={(event) => {
-                  event.preventDefault();
-                  if (stackedRoot === id) store.getState().focusRoot(id, "stacked");
-                  else onOpenInStack(id, stackedRoot);
-                }}
-              >
-                open in stacked view →
-              </a>
-            )}{" "}
             {focusHref !== null && hasChildren && (
               <a
                 className="stack-open"
@@ -620,14 +561,8 @@ export const Card = memo(
   (a, b) =>
     a.id === b.id &&
     a.depth === b.depth &&
-    a.moved === b.moved &&
-    (a.also ?? NO_SECTIONS).join("\u0000") === (b.also ?? NO_SECTIONS).join("\u0000") &&
-    a.highlighted === b.highlighted &&
-    a.onOpenInStack === b.onOpenInStack &&
     sameRails(a.rails, b.rails),
 );
-
-const NO_SECTIONS: readonly string[] = [];
 
 /** What a removed branch's card says where a git or worktree fact would be. */
 const NO_BRANCH = "n/a (branch removed)";
@@ -1255,18 +1190,16 @@ function UnavailableSlots({ note }: { note: ReactNode }) {
   );
 }
 
-/** A slim stand-in for a branch that is not a card of its own but gives the
- *  stack below it its context (a finished or filtered-out parent). */
+/** A slim stand-in, in place in its stack, for a branch that is not a card:
+ *  one the filters leave out, or a finished ancestor of a card. */
 export const Stub = memo(function Stub({
   id,
   depth,
   rails,
-  highlighted,
 }: {
   id: string;
   depth: number;
   rails: RailSegment[];
-  highlighted: boolean;
 }) {
   const branch = useApp((s) => s.branchesById[id]);
   const repo = useApp((s) => (branch ? s.reposById[branch.repo_id] : undefined));
@@ -1277,12 +1210,16 @@ export const Stub = memo(function Stub({
       ? `${status.pr_number !== null ? `#${status.pr_number} ` : ""}${status.pr}`
       : "no PR";
   return (
-    <div className={`card-stub${highlighted ? " highlight" : ""}`} data-id={id} style={{ "--depth": depth } as CSSProperties}>
+    <div
+      className="card-stub"
+      data-id={id}
+      title="Not shown as a card: finished, or left out by the filters. Kept so the stack stays whole."
+      style={{ "--depth": depth } as CSSProperties}>
       <Rails rails={rails} />
       <span>↳</span>
       <span className="repo-chip">{repo.name}</span>
       <span className="branch">{branch.name}</span>
-      <span>{`${text} · kept as context for the stack below`}</span>
+      <span>{text}</span>
     </div>
   );
 });

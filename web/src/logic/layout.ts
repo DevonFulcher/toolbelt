@@ -3,14 +3,8 @@
 //
 //   table    the stack table, as a tree or flat (`mode=flat`);
 //   stacked  cards by repo, then stack, in tree order, drawn with rails to
-//            their parents and slim stubs for the finished (or filtered-out)
-//            parents kept as context;
-//   grouped  cards in sections by what they are blocked on (Needs me / With
-//            an agent / Autonomous agent / Waiting on CI / Waiting on
-//            teammates / Done), a branch in every section one of its blockers
-//            names, flat within a section but ordered by stack so related
-//            branches are adjacent; a finished parent is a slim stub above its
-//            children there too.
+//            their parents; a branch the filters leave out (and a finished
+//            ancestor of a card) stays in place as a slim stub.
 import { capEntries, foldEntries, focusedRows } from "./focus";
 import type { Row } from "./rows";
 import { type Column, type ViewState, VALUE_FILTERS } from "./viewState";
@@ -18,7 +12,7 @@ import { type Column, type ViewState, VALUE_FILTERS } from "./viewState";
 export interface Entry {
   id: string;
   depth: number;
-  /** Kept only as context for the stack below (a stub, not a card). */
+  /** Left out by the filters, or a finished ancestor: drawn as a slim stub, not a card. */
   context: boolean;
   /**
    * Set by `capEntries` on an entry at the depth cap with branches below it
@@ -30,12 +24,6 @@ export interface Entry {
    * are not shown under it.
    */
   folded?: { branches: number };
-  /**
-   * Grouped view: the labels of the other sections the same branch is in too
-   * (it is blocked on more than one thing), so the card can say it is not a
-   * second branch.
-   */
-  also?: string[];
 }
 
 const NOTHING_FOLDED: ReadonlySet<string> = new Set();
@@ -91,12 +79,27 @@ export function inScope(row: Row, state: ViewState): boolean {
 }
 
 /**
+ * The Blockers filter is the Stacked view's own (it has the presets): the other
+ * views ignore it, so a value left in the state cannot hide rows there.
+ */
+function blockersFilter(state: ViewState): ViewState["blockers"] {
+  return state.view === "stacked" ? state.blockers : "";
+}
+
+/** Whether a row passes the Blockers filter: it is blocked on that kind, or ("none") it is done. */
+function blockedOn(row: Row, filter: ViewState["blockers"]): boolean {
+  if (filter === "") return true;
+  if (filter === "none") return row.cells.next?.value === "none";
+  return row.blockers.includes(filter);
+}
+
+/**
  * A merged/closed branch ("done": its next action's who is "none") is hidden
  * unless the Include done toggle is on or the Next filter asks for done
  * branches.
  */
 export function hiddenAsDone(row: Row, state: ViewState): boolean {
-  if (state.done === "1" || state.next === "none") return false;
+  if (state.done === "1" || state.next === "none" || blockersFilter(state) === "none") return false;
   return row.cells.next?.value === "none";
 }
 
@@ -109,6 +112,7 @@ export function matches(row: Row, state: ViewState): boolean {
   for (const key of VALUE_FILTERS) {
     if (state[key] && (row.cells[key]?.value ?? "") !== state[key]) return false;
   }
+  if (!blockedOn(row, blockersFilter(state))) return false;
   const haystack = row.search.toLowerCase();
   return state.q
     .toLowerCase()
@@ -122,7 +126,8 @@ export function matches(row: Row, state: ViewState): boolean {
 /**
  * The rows to show, in order. Flat table: the matching rows, sorted. Tree
  * (the table's tree mode and the stacked cards): the same rows plus their
- * ancestors (kept for context, flagged `context`), depth-first, with the sort
+ * ancestors (kept for context, flagged `context`; in the stacked view also
+ * every other unfinished branch of a stack that has a matching row), depth-first, with the sort
  * applied among siblings; each repo's rows stay together, and the repos
  * themselves are in server (name) order, or by the Repo column when it is
  * the sort. Rows whose parent is missing become roots; cycles do not hang.
@@ -147,6 +152,28 @@ export function layout(allRows: Row[], state: ViewState): Entry[] {
     matched.add(row.id);
     for (let r: Row | undefined = row; r && !keep.has(r.id); r = r.parent ? byId.get(r.parent) : undefined) {
       keep.add(r.id);
+    }
+  }
+  if (state.view === "stacked") {
+    // Every branch the filters leave out stays in its stack as a stub (except
+    // the finished ones, which the Include done toggle governs), but only in
+    // a stack with a card to show: a stack with none is left out whole.
+    const rootOf = (row: Row): string => {
+      const seen = new Set<string>([row.id]);
+      let r = row;
+      for (let p = r.parent ? byId.get(r.parent) : undefined; p && !seen.has(p.id); p = r.parent ? byId.get(r.parent) : undefined) {
+        seen.add(p.id);
+        r = p;
+      }
+      return r.id;
+    };
+    const shownStacks = new Set<string>([...matched].map((id) => rootOf(byId.get(id) as Row)));
+    for (const row of rows) {
+      if (keep.has(row.id) || !inScope(row, state) || hiddenAsDone(row, state)) continue;
+      if (!shownStacks.has(rootOf(row))) continue;
+      for (let r: Row | undefined = row; r && !keep.has(r.id); r = r.parent ? byId.get(r.parent) : undefined) {
+        keep.add(r.id);
+      }
     }
   }
 
@@ -190,41 +217,12 @@ export function layout(allRows: Row[], state: ViewState): Entry[] {
   return out;
 }
 
-/** The first task that needs me in each stack path. */
-export function prioritiesLayout(rows: Row[], state: ViewState): Section[] {
-  const byId = new Map(rows.map((row) => [row.id, row]));
-  const selected = rows.filter((row) => {
-    if (row.cells.next?.value !== "you" || !matches(row, state)) return false;
-    const seen = new Set<string>([row.id]);
-    for (let parent = row.parent; parent && !seen.has(parent); ) {
-      seen.add(parent);
-      const ancestor = byId.get(parent);
-      if (!ancestor) break;
-      if (ancestor.cells.next?.value === "you") return false;
-      parent = ancestor.parent;
-    }
-    return true;
-  });
-  const sections: Section[] = [];
-  if (selected.length) {
-    sections.push({
-      key: "priorities",
-      label: "Priorities",
-      tone: "you",
-      meaning: "Tasks that need me, with no task below them in the stack that needs me.",
-      entries: selected.sort(rowComparator(state)).map((row) => ({ id: row.id, depth: 0, context: false })),
-    });
-  }
-  return sections;
-}
-
 // ---- card views --------------------------------------------------------------------
 
 /**
  * The sections of who a task in flight is waiting on, in order, keyed by the
  * Next cell's value (who the branch is waiting on): "needs my action first".
- * The aggregate view's labels come from here; the grouped view's sections are
- * `BLOCKER_SECTIONS`.
+ * The aggregate view's labels come from here.
  */
 export const NEXT_SECTIONS = [
   {
@@ -270,127 +268,6 @@ export const NEXT_SECTIONS = [
     meaning: "Status not fetched yet.",
   },
 ] as const;
-
-/**
- * The sections of the grouped view, in order, keyed by what a branch is
- * blocked on (`Row.blockers`; "needs my action first"). A branch is in every
- * section one of its blockers names, so the counts need not add up to the
- * number of branches.
- */
-export const BLOCKER_SECTIONS = [
-  {
-    key: "me",
-    blocker: "me",
-    label: "Needs me",
-    tone: "you",
-    meaning: "Your move: fix, resolve, publish, request review or merge.",
-  },
-  {
-    key: "agent",
-    blocker: "agent",
-    label: "With an agent",
-    tone: "agent",
-    meaning: "An agent session (or a person) has claimed it and is working on it.",
-  },
-  {
-    key: "autonomous",
-    blocker: "autonomous",
-    label: "Autonomous agent",
-    tone: "auto",
-    meaning: "One of toolbelt's autonomous agents is working on it.",
-  },
-  {
-    key: "ci",
-    blocker: "ci",
-    label: "Waiting on CI",
-    tone: "ci",
-    meaning: "Checks are running.",
-  },
-  {
-    key: "teammates",
-    blocker: "teammates",
-    label: "Waiting on teammates",
-    tone: "others",
-    meaning: "A reviewer, a Slack post, or a parent PR that is waiting on one has the ball.",
-  },
-  {
-    key: "none",
-    blocker: null,
-    label: "Done",
-    tone: "none",
-    meaning: "Merged or closed: blocked on nothing.",
-  },
-  {
-    key: "loading",
-    blocker: null,
-    label: "Loading",
-    tone: "loading",
-    meaning: "Status not fetched yet.",
-  },
-] as const;
-
-/** The grouped sections a row is in: one per blocker, Done when it has none, Loading before its status is in. */
-function sectionKeysOf(row: Row): string[] {
-  if ((row.cells.next?.value ?? "") === "") return ["loading"];
-  if (row.blockers.length === 0) return ["none"];
-  return BLOCKER_SECTIONS.filter((section) => section.blocker && row.blockers.includes(section.blocker)).map(
-    (section) => section.key,
-  );
-}
-
-/**
- * The grouped view: the sections that have cards. A branch is in every
- * section one of its blockers names (its entries there list the other
- * sections as `also`). Within a section the cards follow the tree layout (so
- * a stack's branches are adjacent, parents first, with the sort applied among
- * siblings). A card whose parent is not a card of its own (finished, or
- * filtered out) follows a stub for it.
- */
-export function groupedLayout(rows: Row[], state: ViewState): Section[] {
-  const byId = new Map(rows.map((row) => [row.id, row]));
-  const contextIds = new Set<string>();
-  // Flat sections: neither the focus root nor the depth cap applies.
-  const entries = layout(rows, { ...state, view: "stacked", root: "" });
-  for (const entry of entries) if (entry.context) contextIds.add(entry.id);
-
-  const labels = new Map<string, string>(BLOCKER_SECTIONS.map((section) => [section.key, section.label]));
-  const buckets = new Map<string, Entry[]>(BLOCKER_SECTIONS.map((section) => [section.key, []]));
-  const stubbed = new Map<string, Set<string>>(
-    BLOCKER_SECTIONS.map((section) => [section.key, new Set<string>()]),
-  );
-  for (const entry of entries) {
-    if (entry.context) continue;
-    const row = byId.get(entry.id);
-    if (!row) continue;
-    const keys = sectionKeysOf(row);
-    const chain: string[] = [];
-    for (
-      let parent = row.parent ? byId.get(row.parent) : undefined;
-      parent && contextIds.has(parent.id);
-      parent = parent.parent ? byId.get(parent.parent) : undefined
-    ) {
-      chain.unshift(parent.id);
-    }
-    for (const key of keys) {
-      const bucket = buckets.get(key) as Entry[];
-      const shown = stubbed.get(key) as Set<string>;
-      for (const id of chain) {
-        if (shown.has(id)) continue;
-        shown.add(id);
-        bucket.push({ id, depth: 0, context: true });
-      }
-      const also = keys.filter((other) => other !== key).map((other) => labels.get(other) as string);
-      bucket.push({ id: entry.id, depth: 0, context: false, ...(also.length ? { also } : {}) });
-    }
-  }
-  return BLOCKER_SECTIONS.filter((section) => (buckets.get(section.key) as Entry[]).length).map((section) => ({
-    key: section.key,
-    label: section.label,
-    tone: section.tone,
-    meaning: section.meaning,
-    entries: buckets.get(section.key) as Entry[],
-  }));
-}
 
 /**
  * The stacked view: one section per repo (in the tree layout's order), with

@@ -140,28 +140,6 @@ export function branchCountText({ shown, total }: { shown: number; total: number
 }
 
 /**
- * The root for "show this branch in its stack": the stack's root, so the
- * whole stack is drawn with the branch in it. When the branch is deeper than
- * the depth cap from there, the nearest root that still draws it (it sits at
- * the cap, not behind "continue from here"). `parentOf` looks a branch's
- * parent up (null for a stack root); cycle-safe.
- */
-export function stackViewRoot(
-  id: string,
-  parentOf: (id: string) => string | null,
-  max: number = MAX_VISIBLE_DEPTH,
-): string {
-  const chain: string[] = []; // the ancestors, parent first
-  const seen = new Set<string>([id]);
-  for (let p = parentOf(id); p && !seen.has(p); p = parentOf(p)) {
-    chain.push(p);
-    seen.add(p);
-  }
-  if (chain.length === 0) return id;
-  return chain[Math.min(chain.length, max) - 1];
-}
-
-/**
  * Drops the entries deeper than `max` and marks each entry at depth `max`
  * that has some below it (`hidden`: how many more levels, and how many
  * branches). Entries are in depth-first order.

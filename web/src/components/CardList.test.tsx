@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, within } from "@testing-library/react";
+import { act, fireEvent, screen } from "@testing-library/react";
 import { describe, expect, test } from "vitest";
 import type { Branch, LiveStatus } from "../api/generated";
 import { branch, noPr, pr, repo, snapshot, NOW } from "../testing/fixtures";
@@ -38,7 +38,7 @@ const namesIn = (key: string): string[] => {
   );
 };
 
-describe("the grouped view", () => {
+describe("the stacked view as the default", () => {
   const branches = () => [
     branch(1, "devon/a", { status: waiting }),
     branch(1, "devon/b", { status: needsMe }),
@@ -46,32 +46,38 @@ describe("the grouped view", () => {
     branch(1, "devon/d", { status: needsMe }),
   ];
 
-  test("is the default and puts what needs me first", () => {
+  // Like branches(), as a stack: a is the root, the others are stacked on it.
+  const stackOf = () => [
+    branch(1, "devon/a", { status: waiting }),
+    branch(1, "devon/b", { parent: "devon/a", status: needsMe }),
+    branch(1, "devon/c", { parent: "devon/a", status: running }),
+    branch(1, "devon/d", { parent: "devon/a", status: needsMe }),
+  ];
+
+  test("is the default, one section per repo with every branch a card", () => {
     show(branches());
 
-    expect(sectionKeys()).toEqual(["me", "ci", "teammates"]);
-    expect(namesIn("me")).toEqual(["devon/b", "devon/d"]);
-    expect(screen.getByRole("button", { name: /Needs me/ })).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByRole("button", { name: "Grouped" })).toHaveAttribute("aria-pressed", "true");
+    expect(sectionKeys()).toEqual(["repo:1"]);
+    expect(namesIn("repo:1")).toEqual(["devon/a", "devon/b", "devon/c", "devon/d"]);
+    expect(screen.getByRole("button", { name: "Stacked" })).toHaveAttribute("aria-pressed", "true");
+    expect(document.querySelectorAll(".card-stub")).toHaveLength(0);
   });
 
   test("sections collapse, and the choice is remembered", () => {
     const { preferences } = show(branches());
 
-    fireEvent.click(screen.getByRole("button", { name: /Needs me/ }));
+    fireEvent.click(document.querySelector(".cards-group button") as HTMLElement);
 
-    expect(namesIn("me")).toEqual([]);
-    expect(screen.getByRole("button", { name: /Needs me/ })).toHaveAttribute("aria-expanded", "false");
-    expect(preferences.saved.collapsed).toEqual(["me"]);
-    fireEvent.click(screen.getByRole("button", { name: /Needs me/ }));
-    expect(namesIn("me")).toEqual(["devon/b", "devon/d"]);
+    expect(namesIn("repo:1")).toEqual([]);
+    expect(preferences.saved.collapsed).toEqual(["repo:1"]);
+    fireEvent.click(document.querySelector(".cards-group button") as HTMLElement);
+    expect(namesIn("repo:1")).toHaveLength(4);
   });
 
   test("a remembered collapsed section starts collapsed", () => {
-    show(branches(), "", { collapsed: ["ci"] });
+    show(branches(), "", { collapsed: ["repo:1"] });
 
-    expect(namesIn("ci")).toEqual([]);
-    expect(namesIn("me")).toHaveLength(2);
+    expect(namesIn("repo:1")).toEqual([]);
   });
 
   test("shows a slim stub for a finished parent above its children", () => {
@@ -80,44 +86,33 @@ describe("the grouped view", () => {
       branch(1, "devon/b", { parent: "devon/a", status: needsMe }),
     ]);
 
-    expect(namesIn("me")).toEqual(["devon/a", "devon/b"]);
+    expect(namesIn("repo:1")).toEqual(["devon/a", "devon/b"]);
     const stub = document.querySelector(".card-stub") as HTMLElement;
     expect(stub).toHaveTextContent("devon/a");
     expect(stub).toHaveTextContent("#4 merged");
-    expect(stub).toHaveTextContent("kept as context for the stack below");
     // The stub is not a card and not counted.
     expect(document.querySelectorAll("article.card")).toHaveLength(1);
-    expect(screen.getByRole("button", { name: /Needs me/ })).toHaveTextContent("1");
   });
 
-  test("a card whose next action changed moves to its new section and flashes", () => {
-    const { store } = show(branches());
-    expect(namesIn("me")).toContain("devon/b");
+  test("a branch the Blockers filter leaves out is a slim stub in place", () => {
+    show(stackOf(), "?blockers=me");
 
-    act(() => {
-      store.getState().statusChanged("1:devon/b", running, 1);
-    });
-
-    expect(namesIn("me")).not.toContain("devon/b");
-    expect(namesIn("ci")).toContain("devon/b");
-    const card = document.querySelector<HTMLElement>('article[data-id="1:devon/b"]');
-    expect(card).toHaveClass("flash");
-    // Cards that did not move do not flash.
-    expect(document.querySelector('article[data-id="1:devon/d"]')).not.toHaveClass("flash");
-  });
-
-  test("a child can open its stack from the branch slot", () => {
-    const { url } = show([
-      branch(1, "devon/a", { status: waiting }),
-      branch(1, "devon/b", { parent: "devon/a", status: needsMe }),
+    expect(namesIn("repo:1")).toEqual(["devon/a", "devon/b", "devon/c", "devon/d"]);
+    expect([...document.querySelectorAll(".card-stub .branch")].map((el) => el.textContent)).toEqual([
+      "devon/a",
+      "devon/c",
     ]);
-    const card = document.querySelector('article[data-id="1:devon/b"]') as HTMLElement;
-    fireEvent.click(within(card).getByRole("link", { name: "open in stacked view →" }));
-    expect(url.location.search).toBe("?view=stacked&root=1%3Adevon%2Fa");
-    expect(document.querySelector('article[data-id="1:devon/b"]')).toHaveClass("highlight");
+    expect(document.querySelectorAll("article.card")).toHaveLength(2);
   });
 
-  test("a branch blocked on several things is a card in each section, saying it is the same branch", () => {
+  test("a stack with nothing to show under the filter is left out, with its repo", () => {
+    show([branch(1, "devon/a", { status: waiting }), branch(1, "devon/b", { parent: "devon/a", status: running })], "?blockers=me");
+
+    expect(sectionKeys()).toEqual([]);
+    expect(screen.getByText("No branches match the current filters.")).toBeInTheDocument();
+  });
+
+  test("a branch blocked on several things is one card, found by each of its blockers", () => {
     const both = pr({
       pr_number: 6,
       ci: "failed",
@@ -125,24 +120,26 @@ describe("the grouped view", () => {
       next: { label: "Fix / re-run CI", who: "you", kind: "fix_ci", would_be: null },
       blockers: ["me", "teammates"],
     });
-    show([branch(1, "devon/a", { status: both }), branch(1, "devon/b", { status: needsMe })]);
+    show(
+      [branch(1, "devon/a", { status: needsMe }), branch(1, "devon/b", { parent: "devon/a", status: both })],
+      "?blockers=teammates",
+    );
 
-    expect(sectionKeys()).toEqual(["me", "teammates"]);
-    expect(namesIn("me")).toEqual(["devon/a", "devon/b"]);
-    expect(namesIn("teammates")).toEqual(["devon/a"]);
-    const chips = (key: string) =>
-      [...document.querySelectorAll(`.cards-section[data-key="${key}"] .blocker-also`)].map((el) => el.textContent);
-    expect(chips("me")).toEqual(["also in Waiting on teammates"]);
-    expect(chips("teammates")).toEqual(["also in Needs me"]);
-    // Counted once per section: the counts need not add up to the branches.
-    expect(screen.getByRole("button", { name: /Needs me/ })).toHaveTextContent("2");
-    expect(screen.getByRole("button", { name: /Waiting on teammates/ })).toHaveTextContent("1");
+    expect(document.querySelectorAll("article.card")).toHaveLength(1);
+    expect(document.querySelector("article.card")).toHaveAttribute("data-id", "1:devon/b");
+    expect(document.querySelectorAll(".card-stub")).toHaveLength(1);
   });
 
-  test("a branch whose status is not in yet is under Loading", () => {
-    show([branch(1, "devon/a"), branch(1, "devon/b", { status: needsMe })]);
+  test("a card whose next action changed leaves a filtered view and becomes a stub", () => {
+    const { store } = show(stackOf(), "?blockers=me");
+    expect(document.querySelector('article[data-id="1:devon/b"]')).not.toBeNull();
 
-    expect(sectionKeys()).toEqual(["me", "loading"]);
+    act(() => {
+      store.getState().statusChanged("1:devon/b", running, 1);
+    });
+
+    expect(document.querySelector('article[data-id="1:devon/b"]')).toBeNull();
+    expect(document.querySelector('.card-stub[data-id="1:devon/b"]')).not.toBeNull();
   });
 });
 
@@ -154,7 +151,7 @@ describe("the stacked view", () => {
   ];
 
   test("groups by repo, indents by depth and draws rails to the parents", () => {
-    show(stack(), "?view=stacked");
+    show(stack());
 
     expect(sectionKeys()).toEqual(["repo:1"]);
     expect(document.querySelector(".cards")).toHaveClass("cards-stacked");
@@ -168,7 +165,7 @@ describe("the stacked view", () => {
   });
 
   test("shows separate ancestor and descendant counts", () => {
-    show(stack(), "?view=stacked");
+    show(stack());
 
     const a = document.querySelector('article[data-id="1:devon/a"]') as HTMLElement;
     expect(a.querySelector('[data-slot="ancestors"]')).toHaveTextContent("0");
@@ -184,7 +181,7 @@ describe("the stacked view", () => {
         branch(1, "devon/a", { status: merged }),
         branch(1, "devon/b", { parent: "devon/a", status: needsMe, depth: 1 }),
       ],
-      "?view=stacked",
+      "",
     );
 
     expect(namesIn("repo:1")).toEqual(["devon/a", "devon/b"]);
@@ -206,7 +203,7 @@ test("repos are sections in the stacked view, named", () => {
       repo(1, "alpha"),
       repo(2, "beta"),
     ]),
-    { search: "?view=stacked" },
+    { search: "" },
   );
 
   expect(screen.getByRole("button", { name: /alpha/ })).toBeInTheDocument();

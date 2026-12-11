@@ -116,8 +116,8 @@ export function useAggregate(
   return { load: current ? load : null, refresh: () => run(true), refreshing };
 }
 
-/** The coarse classes: the sections of the grouped view, so the legend reads
- * as the cards do. */
+/** The coarse classes: the "Next" values (Needs me, With an agent, ...), so
+ * the legend reads as the Next pills on the cards do. */
 const WHO_TONE: Record<WaitingOnKey, Tone> = { you: "accent", agent: "purple", auto: "purple", ci: "amber", others: "gray" };
 
 /** What a category of agent call is called, and the palette tone it uses. */

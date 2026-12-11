@@ -112,12 +112,14 @@ timeline and as its pill's text on the card. Blocked-on-a-parent is overlaid by
 parent" (the parent's state now is not recorded). The aggregate view draws no
 layer for it (`aggregate_skip`): it counts the lanes the set comes from.
 
-The **Grouped** view reads `LoadedStatus.blockers` (`Row.blockers`): its
-sections are Needs me, With an agent, Autonomous agent, Waiting on CI, Waiting
-on teammates, Done (no blockers) and Loading, and a branch is in every section
-one of its blockers names. Section counts therefore need not add up to the
-number of branches; a duplicated card says "also in <section>" in its Branch
-slot so it reads as the same branch.
+The **Stacked** view's **Blockers** filter reads `LoadedStatus.blockers`
+(`Row.blockers`): it matches the branches whose set includes the chosen kind
+(Me, With an agent, Autonomous agent, CI, Teammates), or, for Done, the
+branches with no blockers. A branch blocked on several things matches each of
+those. The saved filters above the cards (Priorities = Me, With an agent,
+Autonomous agent, Waiting on CI, Waiting on teammates, Done, and All to clear)
+just set that filter, which is in the URL (`?blockers=me`). A branch the
+filters leave out stays in its stack as a slim stub.
 
 The aggregate view is an aggregation of the lanes:
 
