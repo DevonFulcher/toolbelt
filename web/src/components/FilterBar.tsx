@@ -53,7 +53,6 @@ const COLUMN_LABELS: Record<Column, string> = {
   comments: "Comments",
   merge: "Merge",
   task: "Task",
-  session: "Session",
 };
 
 /** A text field that applies its value on Enter or blur: changing a revision loads a whole diff. */

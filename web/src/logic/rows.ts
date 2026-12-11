@@ -80,7 +80,7 @@ function statusCells(status: LiveStatus): Partial<Record<Column, Cell>> {
 }
 
 export function rowOf(
-  branch: Pick<Branch, "id" | "repo_id" | "name" | "parent_id" | "order" | "task" | "agent">,
+  branch: Pick<Branch, "id" | "repo_id" | "name" | "parent_id" | "order" | "task">,
   repo: Pick<Repo, "name"> | undefined,
   status: LiveStatus,
   task: TaskLive | null,
@@ -110,10 +110,6 @@ export function rowOf(
       branch: { value: branch.name, sort: branch.name },
       ...statusCells(status),
       task: { value: taskLabel, sort: taskLabel },
-      session: {
-        value: branch.agent ? "linked" : "",
-        sort: branch.agent?.label ?? "",
-      },
     },
   };
 }

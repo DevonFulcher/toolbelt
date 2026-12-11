@@ -182,7 +182,6 @@ export function branch(
     task: null,
     task_fetchable: false,
     task_live: null,
-    agent: null,
     claim: { holders: [] },
     slack: null,
     merge_queue: null,

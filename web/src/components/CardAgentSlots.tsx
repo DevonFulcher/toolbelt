@@ -1,9 +1,9 @@
-// The Agent and Spend groups of a task card: the branch's interactive
-// session, what the autonomous agents would do or why none is on it, its
-// latest run, and what the task has cost (interactive and autonomous).
+// The Agent group of a task card: what the autonomous agents would do or why
+// none is on it, its latest run, and what the task has cost (interactive and
+// autonomous).
 import { useCallback, useState } from "react";
 import { startAgentRun, stopAgentRun, validateTask } from "../api/client";
-import type { AgentRunInfo, Branch, BranchExtras, CardValidation } from "../api/generated";
+import type { AgentRunInfo, BranchExtras, CardValidation } from "../api/generated";
 import { formatUsd } from "../logic/spendFormat";
 import { TRIGGER_LABEL, reasonText, runCost, when } from "./AgentsView";
 import { RunsDialog } from "./RunsDialog";
@@ -36,13 +36,11 @@ export function RunDetail({ run }: { run: AgentRunInfo }) {
 export function AgentSlots({
   extras,
   branchId,
-  session,
   Slot,
   runState,
 }: {
   extras: BranchExtras | undefined;
   branchId: string;
-  session: Branch["agent"];
   Slot: (props: SlotProps) => React.ReactElement;
   runState: React.ReactNode;
 }) {
@@ -66,9 +64,6 @@ export function AgentSlots({
 
   return (
     <>
-      <Slot id="session" label="Interactive session" state={session ? "ok" : "gap"}>
-        {session ? session.href ? <a href={session.href}>{session.label}</a> : session.label : "no session linked"}
-      </Slot>
       <Slot id="agent_status" label="Autonomous agent" state={agent ? "ok" : "na"}>
         {agent === undefined ? (
           "loading agent info…"

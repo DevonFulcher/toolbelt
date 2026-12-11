@@ -1,15 +1,13 @@
 // The geometry of a card's timeline: one uniform row per lane on a single
 // time axis that runs from when the task started (when known; else from the
 // PR's creation or the earliest lane item) to now (or to the PR's merge/close),
-// with axis ticks, an end cap whose tooltip lists each lane's current state,
-// hover tooltips and the legend.
+// with axis ticks, an end cap whose tooltip lists each lane's current state and
+// hover tooltips.
 //
-// Everything the rows draw (glyphs, labels, tones, the legend) comes from the
-// catalog the server sends, so a lane's state cannot exist without a timeline
-// representation and the legend cannot drift from what is drawn. Pure
-// functions; the components draw their result.
-import type { Catalog, LaneEventKind, LanePhaseKind, LaneState, PrState, TimelineLane } from "../api/generated";
-import { laneLegend, type LaneLegend } from "./lanes";
+// Everything the rows draw (labels, tones) comes from the catalog the server
+// sends, so a lane's state cannot exist without a timeline representation.
+// Pure functions; the components draw their result.
+import type { Catalog, LanePhaseKind, LaneState, PrState, TimelineLane } from "../api/generated";
 import { DAY, formatAbsolute, formatAge, formatSpan, HOUR, MINUTE, relative } from "./format";
 
 /**
@@ -83,13 +81,6 @@ export function axisTicks(start: number, end: number, now: number, maxTicks = 6)
 
 /** What a hover tooltip is built from (see `tooltipContent`). */
 export type Tip =
-  | {
-      type: "event";
-      kind: LaneEventKind;
-      label: string;
-      detail: string;
-      ms: number;
-    }
   /** The track's end cap: each lane's current state at that moment. */
   | { type: "state"; title: string; ms: number; items: string[] }
   | {
@@ -183,7 +174,7 @@ export interface TooltipContent {
 }
 
 /**
- * What a marker's / span's tooltip says, with the absolute time (viewer's
+ * What a span's / the end cap's tooltip says, with the absolute time (viewer's
  * timezone) and the relative one.
  */
 export function tooltipContent(
@@ -193,17 +184,6 @@ export function tooltipContent(
 ): TooltipContent {
   const abs = (ms: number): string => formatAbsolute(ms, options);
   const both = (ms: number): string => `${abs(ms)} (${relative(ms, now)})`;
-  if (tip.type === "event") {
-    return {
-      title: tip.label,
-      subtitle: tip.detail && tip.detail !== tip.label ? tip.detail : "",
-      rows: [
-        ["When", abs(tip.ms)],
-        ["Ago", relative(tip.ms, now)],
-      ],
-      items: [],
-    };
-  }
   if (tip.type === "state") {
     return {
       title: tip.title,
@@ -259,16 +239,4 @@ export function positionTip(
   }
   top = Math.max(margin, Math.min(top, viewport.height - size.height - margin));
   return { left, top, placement };
-}
-
-// ---- legend ----------------------------------------------------------------------------------
-
-export interface LegendModel {
-  notRepresented: Catalog["not_represented"];
-  lanes: LaneLegend[];
-}
-
-/** Everything the rows and the end-cap tooltip can show, from the catalog. */
-export function legendModel(catalog: Catalog): LegendModel {
-  return { notRepresented: catalog.not_represented, lanes: laneLegend(catalog) };
 }

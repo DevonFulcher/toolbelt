@@ -545,7 +545,6 @@ def build_snapshot(
                 task = branch_links.task_link(
                     links.task if links else None, tracker=owner
                 )
-                agent = branch_links.agent_link(links.agent_link if links else None)
                 holders = claims.holders(repo.id, name)
                 slack_info = slack.info(repo.id, name, looked_up, now)
                 queue_info = merge_queue.info(repo.id, name)
@@ -572,7 +571,6 @@ def build_snapshot(
                         task=_link(task),
                         task_fetchable=fetchable,
                         task_live=task_feed.get(repo.id, name) if fetchable else None,
-                        agent=_link(agent),
                         claim=branch_claim(holders, now),
                         slack=slack_info,
                         merge_queue=queue_info,
@@ -670,7 +668,6 @@ def landed_branch(
         task=_link(task),
         task_fetchable=False,
         task_live=None,
-        agent=None,
         claim=branch_claim((), now),
         slack=None,
         merge_queue=None,

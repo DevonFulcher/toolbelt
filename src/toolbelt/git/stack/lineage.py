@@ -134,7 +134,6 @@ def set_parent(
     root: Path,
     task: str | None = None,
     task_tracker: str | None = None,
-    agent_link: str | None = None,
 ) -> None:
     """Record ``parent`` as ``branch``'s parent, and its links if given."""
     with _repo_store(root) as (store, repo_id):
@@ -144,12 +143,11 @@ def set_parent(
             parent,
             task=task,
             task_tracker=task_tracker,
-            agent_link=agent_link,
         )
 
 
 def get_links(branch: str, *, root: Path) -> BranchLinks | None:
-    """``branch``'s task / agent-session links, or ``None`` if untracked."""
+    """``branch``'s task links, or ``None`` if untracked."""
     with _repo_store(root) as (store, repo_id):
         return store.get_links(repo_id, branch)
 
@@ -160,7 +158,6 @@ def set_links(
     root: Path,
     task: str | None = None,
     task_tracker: str | None = None,
-    agent_link: str | None = None,
 ) -> None:
     """Set the given links on a tracked ``branch`` (omitted ones are kept).
 
@@ -171,7 +168,6 @@ def set_links(
             branch,
             task=task,
             task_tracker=task_tracker,
-            agent_link=agent_link,
         ):
             raise LookupError(f"'{branch}' is not a tracked stack branch")
 

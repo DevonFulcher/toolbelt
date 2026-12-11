@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, within } from "@testing-library/react";
+import { act, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, test } from "vitest";
 import type { LaneState, TimelineLane } from "../api/generated";
 import {
@@ -31,6 +31,11 @@ const mark = (agoMs: number, kind: TimelineLane["events"][number]["kind"], text 
   t: ago(agoMs),
   kind,
   detail: text,
+});
+const agentRun = (start: number, end: number | null): TimelineLane => ({
+  lane: "agent",
+  events: [],
+  phases: [phase(start, end, "agent_succeeded", "fix ci")],
 });
 
 // What the server records for a PR opened 10 days ago, with a review and CI.
@@ -83,7 +88,7 @@ describe("a card's timeline", () => {
     expect(screen.getByText("started 10d ago")).toBeInTheDocument();
   });
 
-  test("draws a lane's spans and markers from the catalog, as focusable, labelled items", () => {
+  test("draws a lane's spans from the catalog, as focusable items and no markers", () => {
     show();
     const review = rows()[1]!;
 
@@ -93,21 +98,20 @@ describe("a card's timeline", () => {
       "review_is_approved",
     ]);
     expect(spans[0]).toHaveClass(`tone-${catalog.lane_phases.review_waiting.tone}`);
-    const marks = [...review.querySelectorAll<HTMLElement>(".tl-mark")];
-    expect(marks.map((m) => m.textContent)).toEqual([
-      catalog.lane_events.review_requested.glyph,
-      catalog.lane_events.review_approved.glyph,
-    ]);
-    for (const item of [...spans, ...marks]) expect(item).toHaveAttribute("tabindex", "0");
-    // 10 days on the axis: the review request 6 days ago is 40% along.
-    expect(Number.parseFloat(marks[0]!.style.left)).toBeCloseTo(40);
+    for (const span of spans) expect(span).toHaveAttribute("tabindex", "0");
+    // 10 days on the axis: the review wait starting 6 days ago is 40% along.
+    expect(Number.parseFloat(spans[0]!.style.left)).toBeCloseTo(40);
+    // The lane's events are history only: nothing is drawn for them.
+    expect(document.querySelector(".tl-mark")).toBeNull();
+    expect(document.querySelector("[class*='tl-k-']")).toBeNull();
   });
 
-  test("has no commit dots, commit markers, force pushes, Expand or Hide commits", () => {
+  test("has no commit dots, force pushes, Expand or Hide commits, and no legend toggle", () => {
     show();
 
     expect(document.querySelector(".tl-faint")).toBeNull();
-    expect(document.querySelector(".tl-k-commit, .tl-k-commits, .tl-k-commit_failed, .tl-k-force_push")).toBeNull();
+    expect(screen.queryByRole("button", { name: "?" })).toBeNull();
+    expect(document.querySelector(".tl-legend")).toBeNull();
     expect(screen.queryByRole("button", { name: /commits/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /Expand|Collapse/ })).toBeNull();
     expect(document.querySelector(".tl-list")).toBeNull();
@@ -180,7 +184,7 @@ describe("a card's timeline", () => {
         ], undefined, {
           extras: cardExtras(
             branchExtras("1:devon/a", {
-              lanes: [{ lane: "slack", events: [mark(laneAgo, "slack_post", "Pat")], phases: [] }],
+              lanes: [agentRun(laneAgo, laneAgo - HOUR)],
             }),
           ),
         }),
@@ -197,36 +201,23 @@ describe("a card's timeline", () => {
     }
   });
 
-  test("hovering or focusing a marker shows its tooltip, Escape hides it", () => {
-    show();
-    const approval = rows()[1]!.querySelector(".tl-k-review_approved") as HTMLElement;
-    expect(approval).toHaveAttribute("aria-label", catalog.lane_events.review_approved.label);
-
-    fireEvent.mouseEnter(approval);
-
-    const tip = screen.getByRole("tooltip");
-    expect(tip).toHaveTextContent("approved");
-    expect(tip).toHaveTextContent("sam");
-    expect(tip).toHaveTextContent("2d ago");
-    expect(approval).toHaveAttribute("aria-describedby", "tl-tip");
-
-    fireEvent.mouseLeave(approval);
-    expect(screen.queryByRole("tooltip")).toBeNull();
-
-    fireEvent.focus(approval);
-    expect(screen.getByRole("tooltip")).toBeInTheDocument();
-    fireEvent.keyDown(document, { key: "Escape" });
-    expect(screen.queryByRole("tooltip")).toBeNull();
-  });
-
-  test("a shaded span has a tooltip with its duration", () => {
+  test("a span has a tooltip with its duration, on hover or focus, and Escape hides it", () => {
     show();
 
     const span = rows()[1]!.querySelector(".tl-lane-phase-review_is_approved") as HTMLElement;
-    fireEvent.focus(span);
-
+    expect(span).toHaveAttribute("aria-label");
+    fireEvent.mouseEnter(span);
     expect(screen.getByRole("tooltip")).toHaveTextContent("Approved");
     expect(screen.getByRole("tooltip")).toHaveTextContent("Duration");
+    expect(span).toHaveAttribute("aria-describedby", "tl-tip");
+
+    fireEvent.mouseLeave(span);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+
+    fireEvent.focus(span);
+    expect(screen.getByRole("tooltip")).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("tooltip")).toBeNull();
   });
 
   test("a live update of the card redraws its rows", () => {
@@ -237,39 +228,13 @@ describe("a card's timeline", () => {
       store.getState().extrasChanged(
         cardExtras(
           branchExtras("1:devon/a", {
-            lanes: [...lanes, { lane: "slack", events: [mark(HOUR, "slack_post", "Pat")], phases: [] }],
+            lanes: [...lanes, agentRun(2 * HOUR, HOUR)],
           }),
         ),
       );
     });
 
-    expect(rows().map(label)).toEqual(["PR", "Review", "CI", "Slack"]);
-  });
-
-  test("the legend is built from the catalog's lanes and toggles with ?", () => {
-    show();
-    expect(document.querySelector(".tl-legend")).toBeNull();
-
-    fireEvent.click(screen.getByRole("button", { name: "?" }));
-
-    const legend = within(document.querySelector(".tl-legend") as HTMLElement);
-    for (const spec of catalog.lanes.filter((lane) => lane.recorded)) {
-      expect(legend.getAllByText(spec.label).length, spec.id).toBeGreaterThan(0);
-      for (const kind of spec.events) {
-        expect(legend.getAllByText(catalog.lane_events[kind].label).length, kind).toBeGreaterThan(0);
-      }
-      for (const kind of spec.phases) {
-        expect(legend.getAllByText(catalog.lane_phases[kind].label).length, kind).toBeGreaterThan(0);
-      }
-    }
-    for (const item of catalog.not_represented) {
-      expect(legend.getAllByText(item.label).length).toBeGreaterThan(0);
-    }
-    // Resting states are drawn as nothing, so they are not in it.
-    for (const text of ["No review", "Not queued", "No unresolved threads"]) {
-      expect(legend.queryByText(text), text).toBeNull();
-    }
-    expect(screen.getByRole("button", { name: "?" })).toHaveAttribute("aria-pressed", "true");
+    expect(rows().map(label)).toEqual(["PR", "Review", "CI", "Agent runs"]);
   });
 
   test("a minute-old PR still lays out", () => {
@@ -328,9 +293,9 @@ describe("a merged PR", () => {
     fireEvent.mouseEnter(cap);
     expect(screen.getByRole("tooltip")).toHaveTextContent("Merged");
     expect(screen.getByRole("tooltip")).toHaveTextContent("PR: Merged");
-    // The merge is the last thing on the axis: 100% along.
-    const merged = rows()[0]!.querySelector(".tl-k-pr_merged") as HTMLElement;
-    expect(Number.parseFloat(merged.style.left)).toBeCloseTo(100);
+    // The PR's span ends at the merge, the last thing on the axis.
+    const open = rows()[0]!.querySelector<HTMLElement>(".tl-lane-phase-pr_open") as HTMLElement;
+    expect(Number.parseFloat(open.style.left) + Number.parseFloat(open.style.width)).toBeCloseTo(100);
   });
 });
 
@@ -421,7 +386,7 @@ describe("the weekday lines and weekend bands", () => {
 
     expect(grid).toHaveAttribute("aria-hidden", "true");
     expect(grid.closest(".tl-track")).not.toBeNull();
-    // The markers and phases are siblings drawn after it, so they stay on top.
+    // The spans are siblings drawn after it, so they stay on top.
     expect(grid.nextElementSibling).toHaveClass("tl-axis");
   });
 
@@ -452,32 +417,16 @@ describe("the weekday lines and weekend bands", () => {
     }
   });
 
-  test("the legend explains them as plain decoration", () => {
-    showDays(10);
-    fireEvent.click(screen.getByRole("button", { name: "?" }));
-
-    const legend = within(document.querySelector(".tl-legend") as HTMLElement);
-    expect(legend.getByText("Days (decoration)")).toBeInTheDocument();
-    expect(legend.getByText("Weekday line")).toBeInTheDocument();
-    expect(legend.getByText("Weekend")).toBeInTheDocument();
-  });
 });
 
 describe("a card's lanes", () => {
-  test("draw under the axis, one row per source with history, and are in the legend", () => {
+  test("draw under the axis, one row per source with history", () => {
     renderWith(
       <App clock={() => NOW} />,
       snapshot([branch(1, "devon/a", { status: approved() })], undefined, {
         extras: cardExtras(
           branchExtras("1:devon/a", {
-            lanes: [
-              ...lanes,
-              {
-                lane: "agent",
-                events: [],
-                phases: [phase(3 * DAY, 3 * DAY - HOUR, "agent_succeeded", "fix ci")],
-              },
-            ],
+            lanes: [...lanes, agentRun(3 * DAY, 3 * DAY - HOUR)],
           }),
         ),
       }),
@@ -485,8 +434,6 @@ describe("a card's lanes", () => {
 
     expect(rows().map(label)).toEqual(["PR", "Review", "CI", "Agent runs"]);
     expect(rows()[3]!.querySelectorAll(".tl-lane-phase")).toHaveLength(1);
-    fireEvent.click(screen.getByTitle("What do the glyphs, colours and spans mean?"));
-    expect(within(document.querySelector(".tl-legend") as HTMLElement).getByText("Agent runs")).toBeInTheDocument();
   });
 
   test("a lane whose older history was cut off says so in its label", () => {

@@ -94,7 +94,7 @@ def seed_repo(
     name: str,
     parents: dict[str, str],
     *,
-    links: dict[str, tuple[str | None, str | None]] | None = None,
+    links: dict[str, str] | None = None,
     task_tracker: str | None = "fake",
     started: dict[str, datetime] | None = None,
     exists: bool = True,
@@ -108,14 +108,13 @@ def seed_repo(
             RepoIdentity(git_common_dir=path / ".git", path=path, remote_url=None)
         )
         for branch, parent in parents.items():
-            task, agent = (links or {}).get(branch, (None, None))
+            task = (links or {}).get(branch)
             store.set_parent(
                 repo_id,
                 branch,
                 parent,
                 task=task,
                 task_tracker=task_tracker if task else None,
-                agent_link=agent,
                 started_at=(started or {}).get(branch),
             )
         return repo_id
@@ -747,10 +746,9 @@ def test_links_go_through_the_tracker(tmp_path, make_client, tracker):
     seed_repo(
         tmp_path,
         "api",
-        {"devon/key": "main", "devon/deeplink": "main", "devon/blank": "main"},
+        {"devon/key": "main", "devon/blank": "main"},
         links={
-            "devon/key": ("abc-1", None),
-            "devon/deeplink": (None, AGENT_LINK),
+            "devon/key": "abc-1",
         },
     )
 
@@ -761,12 +759,7 @@ def test_links_go_through_the_tracker(tmp_path, make_client, tracker):
         "href": "https://tasks.example/abc-1",
     }
     assert got["devon/key"]["task_fetchable"] is True
-    # The custom scheme is untouched.
-    assert got["devon/deeplink"]["agent"] == {
-        "label": "Open session",
-        "href": AGENT_LINK,
-    }
-    assert got["devon/blank"]["task"] is None and got["devon/blank"]["agent"] is None
+    assert got["devon/blank"]["task"] is None
     # The title/status are fetched by the task feed, never on a request.
     assert tracker.fetches == []
 
@@ -774,7 +767,7 @@ def test_links_go_through_the_tracker(tmp_path, make_client, tracker):
 def test_without_a_tracker_a_task_is_plain_text_and_not_fetchable(
     tmp_path, make_client
 ):
-    seed_repo(tmp_path, "api", {"devon/a": "main"}, links={"devon/a": ("abc-1", None)})
+    seed_repo(tmp_path, "api", {"devon/a": "main"}, links={"devon/a": "abc-1"})
 
     branch = branches(make_client())["devon/a"]
 
@@ -790,7 +783,7 @@ def test_task_of_another_tracker_is_plain_text_and_never_fetched(
         tmp_path,
         "api",
         {"devon/a": "main"},
-        links={"devon/a": ("LIN-5", None)},
+        links={"devon/a": "LIN-5"},
         task_tracker="linear",
     )
     client = make_client(tracker)
@@ -806,7 +799,7 @@ def test_task_of_another_tracker_is_plain_text_and_never_fetched(
 class TestTaskFeed:
     def seed(self, tmp_path):
         return seed_repo(
-            tmp_path, "api", {"devon/a": "main"}, links={"devon/a": ("abc-1", None)}
+            tmp_path, "api", {"devon/a": "main"}, links={"devon/a": "abc-1"}
         )
 
     def test_a_task_is_loading_until_the_feed_has_looked_it_up(

@@ -165,7 +165,7 @@ def test_a_merge_moves_the_branchs_task_to_done_once_github_has_merged_it(
 
     gh = Gh(merge_stderr="", api_responses=[])
     _install(monkeypatch, gh, worktree)
-    links = BranchLinks(task="RD-1", task_tracker="jira", agent_link=None)
+    links = BranchLinks(task="RD-1", task_tracker="jira")
     monkeypatch.setattr(lineage, "get_links", lambda *a, **k: links)
     finished = []
     monkeypatch.setattr(workflow, "_finish_task", finished.append)

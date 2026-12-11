@@ -1,8 +1,8 @@
 import { describe, expect, test } from "vitest";
 import type { LaneState, TimelineLane } from "../api/generated";
-import { ago, catalog, DAY, HOUR, laneState, MIN, NOW } from "../testing/fixtures";
+import { ago, catalog, DAY, laneState, MIN, NOW } from "../testing/fixtures";
 import { formatAbsolute, formatAge, formatSpan } from "./format";
-import { endTip, legendModel, nowStates, positionTip, tooltipContent, trackLayout, trackStart, type Track } from "./timeline";
+import { endTip, nowStates, positionTip, tooltipContent, trackLayout, trackStart, type Track } from "./timeline";
 
 const lane = (id: TimelineLane["lane"], agoMs: number): TimelineLane => ({
   lane: id,
@@ -164,27 +164,6 @@ describe("time formatting", () => {
 });
 
 describe("tooltips", () => {
-  test("an event tooltip has kind, detail, absolute and relative time", () => {
-    const content = tooltipContent(
-      {
-        type: "event",
-        kind: "review_approved",
-        label: "approved",
-        detail: "sam",
-        ms: NOW - (2 * DAY + 4 * HOUR),
-      },
-      NOW,
-      { timeZone: "UTC" },
-    );
-
-    expect(content.title).toBe("approved");
-    expect(content.subtitle).toBe("sam");
-    expect(content.rows).toEqual([
-      ["When", "Oct 18, 2026, 8:00 AM"],
-      ["Ago", "2d 4h ago"],
-    ]);
-  });
-
   test("a phase tooltip has its start, end and duration", () => {
     const phase = {
       type: "phase",
@@ -223,41 +202,5 @@ describe("tooltips", () => {
 
     expect(positionTip(rect(0, 100), size, viewport).left).toBe(4);
     expect(positionTip(rect(795, 100), size, viewport).left).toBe(800 - 200 - 4);
-  });
-});
-
-describe("the legend", () => {
-  test("lists each lane that has a row with its markers and spans, and what is not shown", () => {
-    const model = legendModel(catalog);
-
-    expect(model.lanes.map((l) => l.lane)).toEqual(catalog.lanes.filter((l) => l.recorded).map((l) => l.id));
-    expect(model.lanes.map((l) => l.label)).toContain("PR");
-    expect(model.lanes.map((l) => l.label)).toContain("CI");
-    const pr = model.lanes.find((l) => l.lane === "pr")!;
-    expect(pr.events.map((e) => e.kind)).toContain("pr_merged");
-    expect(pr.phases.map((p) => p.kind)).toEqual(["pr_working", "pr_draft", "pr_open", "pr_merged", "pr_closed"]);
-    expect(model.notRepresented).toBe(catalog.not_represented);
-  });
-
-  test("leaves out the resting states, which are drawn as nothing", () => {
-    const kinds = legendModel(catalog).lanes.flatMap((l) => l.phases.map((p) => p.kind));
-
-    for (const spec of catalog.lanes) {
-      for (const resting of spec.resting) expect(kinds, resting).not.toContain(resting);
-    }
-  });
-
-  test("has no entry for a lane that has no row (Next, Other tasks)", () => {
-    const lanes = legendModel(catalog).lanes.map((l) => l.lane);
-
-    expect(lanes).not.toContain("next");
-    expect(lanes).not.toContain("siblings");
-  });
-
-  test("every lane's kinds exist in the catalog's vocabulary", () => {
-    for (const spec of catalog.lanes) {
-      for (const kind of spec.events) expect(catalog.lane_events[kind], kind).toBeTruthy();
-      for (const kind of [...spec.phases, ...spec.resting]) expect(catalog.lane_phases[kind], kind).toBeTruthy();
-    }
   });
 });

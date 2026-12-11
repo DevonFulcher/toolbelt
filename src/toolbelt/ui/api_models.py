@@ -397,7 +397,6 @@ class Branch(Model):
     #: kept current.
     task_fetchable: bool
     task_live: TaskLive | None
-    agent: Link | None
     #: Who holds a claim on it right now (empty: nobody).
     claim: BranchClaim
     #: Where its PR stands in Slack (``None``: Slack is off, or no PR yet).

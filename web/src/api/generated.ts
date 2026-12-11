@@ -1621,7 +1621,6 @@ export interface Snapshot {
   webhooks: RepoWebhook[];
 }
 export interface Branch {
-  agent: Link | null;
   children: ChildRef[];
   claim: BranchClaim;
   current: boolean;

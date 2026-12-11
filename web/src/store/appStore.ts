@@ -37,11 +37,6 @@ import { runningBuild } from "../live/build";
 /** A branch without its live parts (those are patched separately). */
 export type StaticBranch = Omit<Branch, "status" | "task_live" | "claim" | "slack" | "merge_queue" | "sibling_conflicts">;
 
-/** Per-card timeline UI state, kept across live updates. */
-export interface CardUi {
-  legend?: boolean;
-}
-
 /** Remembered between visits (a convenience only: the URL is the state). */
 export interface Preferences {
   loadCompact(): string | null;
@@ -108,7 +103,6 @@ export interface AppState {
   outOfDate: boolean;
 
   view: ViewState;
-  cardUi: Record<string, CardUi>;
   /** Keys of the collapsed card sections. */
   collapsed: string[];
   /** Stacked view: cards whose descendants are hidden. */
@@ -147,7 +141,6 @@ export interface AppState {
    * whole stack), optionally switching to another view at the same time.
    */
   focusRoot(root: string, view?: View): void;
-  patchCardUi(id: string, patch: CardUi): void;
   toggleFold(id: string): void;
   toggleSection(key: string): void;
   expandSection(key: string): void;
@@ -241,7 +234,6 @@ export function createAppStore(init: StoreInit = {}): AppStore {
     connection: "connecting",
     outOfDate: false,
     view: init.view ?? DEFAULT_STATE,
-    cardUi: {},
     collapsed: preferences.loadCollapsed(),
     folded: preferences.loadFolded(),
 
@@ -447,9 +439,6 @@ export function createAppStore(init: StoreInit = {}): AppStore {
       get().setView({ ...current, root, ...(view ? { view } : {}) });
     },
 
-    patchCardUi(id, patch) {
-      set((state) => ({ cardUi: { ...state.cardUi, [id]: { ...state.cardUi[id], ...patch } } }));
-    },
 
     toggleFold(id) {
       const folded = get().folded;

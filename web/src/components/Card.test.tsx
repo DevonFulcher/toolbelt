@@ -37,7 +37,6 @@ const SLOT_LABELS: Record<string, string> = {
   task_title: "Task title",
   slack_age: "Post age",
   assigned_review: "Assigned Review",
-  session: "Interactive session",
   agent_status: "Autonomous agent",
   agent: "Agent runs",
   agent_runs: "Number of Autonomous Runs",
@@ -131,7 +130,6 @@ describe("a card's labelled slots", () => {
         stack_pos: 1,
         stack_height: 2,
         task: { label: "ABC-1", href: "https://tasks.example/abc-1" },
-        agent: { label: "Open session", href: "claude://x" },
       }),
       branch(1, "devon/b", { parent: "devon/a", status: full }),
     ]);
@@ -180,7 +178,6 @@ describe("a card's labelled slots", () => {
     expect(b.task[2]).toBe("no task linked");
 
     expect(a.task).toEqual(["Task", "ok", "ABC-1"]);
-    expect(a.session[1]).toBe("ok");
     expect(a.in_draft[2]).toBe("5d");
     expect(a.ancestors[2]).toBe("0");
     expect(a.descendants[2]).toBe("1");
@@ -288,7 +285,6 @@ describe("a card's labelled slots", () => {
     expect(found.timeline[2]).not.toContain("Open PR");
     // Missing but settable reads as a gap, not as "not applicable".
     expect(found.task).toEqual(["Task", "gap", "no task linked"]);
-    expect(found.session).toEqual(["Interactive session", "gap", "no session linked"]);
     expect(found.ancestors[2]).toBe("0");
     expect(found.descendants[2]).toBe("0");
   });
@@ -343,15 +339,14 @@ describe("a card's labelled slots", () => {
 
     for (const card of document.querySelectorAll<HTMLElement>("article.card")) {
       const groups = [...card.querySelectorAll<HTMLElement>(":scope > .group")];
-      expect(groups.map((g) => g.getAttribute("aria-label"))).toEqual(["Git", "PR", "Task", "Agent", "Spend"]);
-      expect(groups.map((g) => g.querySelector(".group-title > span")?.textContent)).toEqual(["Git", "PR", "Task", "Agent", "Spend"]);
+      expect(groups.map((g) => g.getAttribute("aria-label"))).toEqual(["Git", "PR", "Task", "Agent"]);
+      expect(groups.map((g) => g.querySelector(".group-title > span")?.textContent)).toEqual(["Git", "PR", "Task", "Agent"]);
       const keys = groups.map((g) => [...g.querySelectorAll<HTMLElement>(".slot")].map((s) => s.dataset.slot));
       expect(keys).toEqual([
         ["repo", "branch", "ancestors", "descendants"],
         ["title", "pr", "review", "ci", "git", "comments", "conflict_commit", "lines", "pr_age", "in_draft", "review_requested", "ci_failures"],
         ["next", "task_age", "estimate", "task", "task_title", "slack_age", "assigned_review"],
-        ["session", "agent_status", "agent_runs", "agent", "agent_run_summary"],
-        ["cost", "agent_cost"],
+        ["agent_status", "agent_runs", "agent", "agent_run_summary", "cost", "agent_cost"],
       ]);
       // The timeline is its own box, the last child, not one of the groups.
       const timeline = card.lastElementChild as HTMLElement;
@@ -1432,7 +1427,7 @@ describe("a card's agent and spend slots", () => {
     spend: { interactive_usd: 1.5, interactive_unpriced_calls: 0, autonomous_usd: 0.05, autonomous_runs: 2, ...spend },
   });
   const show = (data: BranchExtras | null, status = pr({ pr_number: 8, ci: "failed" })) => {
-    const { store } = showCards([branch(1, "devon/a", { status, agent: { label: "Open session", href: "claude://x" } })]);
+    const { store } = showCards([branch(1, "devon/a", { status })]);
     if (data) {
       act(() => store.getState().extrasChanged(cardExtras(data)));
     }
@@ -1478,12 +1473,6 @@ describe("a card's agent and spend slots", () => {
     });
 
     expect(found.estimate).toEqual(["Estimated finish", "na", "unknown: not enough history Models"]);
-  });
-
-  test("the session moved into the Agent group as the interactive session", () => {
-    const found = show(extras());
-
-    expect(found.session).toEqual(["Interactive session", "ok", "Open session"]);
   });
 
   test("a branch an agent may take says what it would do, with a button to run one", () => {
@@ -1951,10 +1940,11 @@ describe("a card says how old its data is", () => {
 
     expect(pill("pr")).toHaveTextContent("updated 40s ago");
     expect(pill("pr")).not.toHaveClass("stale");
-    // The Agent box is as old as the agents' last decision, the Spend box as the
-    // last read of the transcripts: not as old as the page's last request.
-    expect(pill("agent")).toHaveTextContent("updated 3s ago");
-    expect(pill("spend")).toHaveTextContent("updated 45s ago");
+    // The Agent box shows two: the agents' last decision, and the last read of
+    // the transcripts for spend; neither is as old as the page's last request.
+    const [decided, spend] = document.querySelectorAll(`article[data-id="1:devon/a"] .g-agent .fresh`);
+    expect(decided).toHaveTextContent("updated 3s ago");
+    expect(spend).toHaveTextContent("updated 45s ago");
   });
 
   test("it goes amber when the lookup is overdue, and says so before the first one", () => {
@@ -2411,7 +2401,6 @@ describe("the card of a removed branch's merged PR", () => {
     expect(screen.getByText("Back off on retry.")).toBeInTheDocument();
     expect(screen.getAllByText("n/a (branch removed)").length).toBeGreaterThanOrEqual(3);
     expect(screen.queryByRole("button", { name: "Refresh" })).toBeNull();
-    expect(screen.queryByText("Interactive session")).toBeNull();
     expect(screen.queryByRole("button", { name: "Remove branch" })).toBeNull();
   });
 

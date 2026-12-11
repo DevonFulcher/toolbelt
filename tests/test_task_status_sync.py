@@ -316,9 +316,7 @@ class TestMergeFinishesTheTask:
             "toolbelt.tasks.config.configured_tracker", lambda _: recording
         )
 
-        workflow._finish_task(
-            BranchLinks(task=KEY, task_tracker="jira", agent_link=None)
-        )
+        workflow._finish_task(BranchLinks(task=KEY, task_tracker="jira"))
 
         assert recording.calls == [(KEY, "done")]
 
@@ -328,12 +326,8 @@ class TestMergeFinishesTheTask:
             "toolbelt.tasks.config.configured_tracker", lambda _: recording
         )
 
-        workflow._finish_task(
-            BranchLinks(task=KEY, task_tracker="linear", agent_link=None)
-        )
-        workflow._finish_task(
-            BranchLinks(task=None, task_tracker=None, agent_link=None)
-        )
+        workflow._finish_task(BranchLinks(task=KEY, task_tracker="linear"))
+        workflow._finish_task(BranchLinks(task=None, task_tracker=None))
         workflow._finish_task(None)
 
         assert recording.calls == []

@@ -2,17 +2,11 @@
 // CI, merge conflicts, review threads, agent runs, claims, Slack, the merge
 // queue, decisions, personal review, the task tracker), all on the same time
 // axis and all labelled with the lane's own label, the one its card slot
-// carries. Which lanes and kinds exist, and how each looks, comes from the
-// catalog the server sends (`catalog.lanes`, `lane_events`, `lane_phases`), so
+// carries. Each row is the lane's coloured spans (its status over time). Which
+// lanes and kinds exist, and how each looks, comes from the catalog the server
+// sends (`catalog.lanes`, `lane_phases`), so
 // a status added on the server is drawn here without per-kind code.
-import type {
-  Catalog,
-  LaneEventKind,
-  LaneId,
-  LanePhaseKind,
-  TimelineLane,
-  Tone,
-} from "../api/generated";
+import type { Catalog, LaneId, LanePhaseKind, TimelineLane, Tone } from "../api/generated";
 import type { Tip } from "./timeline";
 
 export interface LanePhaseDraw {
@@ -24,22 +18,12 @@ export interface LanePhaseDraw {
   tip: Tip;
 }
 
-export interface LaneEventDraw {
-  kind: LaneEventKind;
-  x: number;
-  glyph: string;
-  tone: Tone;
-  title: string;
-  tip: Tip;
-}
-
 export interface LaneRow {
   lane: LaneId;
   label: string;
   /** History older than the axis's start was left out. */
   clipped: boolean;
   phases: LanePhaseDraw[];
-  events: LaneEventDraw[];
 }
 
 /**
@@ -88,56 +72,19 @@ export function laneRows(
         },
       });
     }
-    const events: LaneEventDraw[] = [];
+    // Events are not drawn, but a Jira history cut off at its start is noted
+    // on the lane's label.
     for (const event of lane.events) {
-      const ms = Date.parse(event.t);
-      if (ms < start) {
-        truncatedStart ||= event.kind === "jira_history_truncated";
-        continue;
-      }
-      if (ms > end) continue;
-      const info = catalog.lane_events[event.kind];
-      events.push({
-        kind: event.kind,
-        x: x(ms),
-        glyph: info.glyph,
-        tone: info.tone,
-        title: info.label,
-        tip: {
-          type: "event",
-          kind: event.kind,
-          label: info.label,
-          detail: event.detail,
-          ms,
-        },
-      });
+      if (Date.parse(event.t) < start && event.kind === "jira_history_truncated") truncatedStart = true;
     }
-    if (phases.length || events.length || truncatedStart) {
+    if (phases.length || truncatedStart) {
       rows.push({
         lane: spec.id,
         label: spec.label,
         clipped: truncatedStart,
         phases,
-        events,
       });
     }
   }
   return rows;
-}
-
-export interface LaneLegend {
-  lane: LaneId;
-  label: string;
-  events: { kind: LaneEventKind; glyph: string; tone: Tone; label: string; legend: string }[];
-  phases: { kind: LanePhaseKind; tone: Tone; label: string; legend: string }[];
-}
-
-/** Each lane's markers and spans, for the legend (a lane without a row has none). */
-export function laneLegend(catalog: Catalog): LaneLegend[] {
-  return catalog.lanes.filter((spec) => spec.recorded).map((spec) => ({
-    lane: spec.id,
-    label: spec.label,
-    events: spec.events.map((kind) => ({ kind, ...catalog.lane_events[kind] })),
-    phases: spec.phases.map((kind) => ({ kind, ...catalog.lane_phases[kind] })),
-  }));
 }

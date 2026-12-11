@@ -33,7 +33,6 @@ export const COLUMNS = [
   "comments",
   "merge",
   "task",
-  "session",
 ] as const;
 export type Column = (typeof COLUMNS)[number];
 

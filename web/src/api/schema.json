@@ -1080,16 +1080,6 @@
     "Branch": {
       "additionalProperties": false,
       "properties": {
-        "agent": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Link"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
         "children": {
           "items": {
             "$ref": "#/$defs/ChildRef"
@@ -1229,7 +1219,6 @@
         "task",
         "task_fetchable",
         "task_live",
-        "agent",
         "claim",
         "slack",
         "merge_queue",

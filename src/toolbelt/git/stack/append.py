@@ -75,7 +75,6 @@ def create_stacked_branch(
     wt_path: Path,
     task: str | None = None,
     task_tracker: str | None = None,
-    agent_link: str | None = None,
 ) -> str:
     """Create a child branch off the current branch and a worktree for it.
 
@@ -87,7 +86,7 @@ def create_stacked_branch(
     remote branch (see ``_bring_up_to_date``), so the new branch forks from the
     latest commit of that branch (of the base, when forking from the stack
     base) and logs which branch and commit that is. Records the new branch's
-    parent (and ``task`` / ``task_tracker`` / ``agent_link``, when given) in
+    parent (and ``task`` / ``task_tracker``, when given) in
     lineage. Returns the new branch name. Does not run repo setup
     or open an editor.
     """
@@ -120,7 +119,6 @@ def create_stacked_branch(
         root=root,
         task=task,
         task_tracker=task_tracker,
-        agent_link=agent_link,
     )
     run(["git", "checkout", parent], cwd=root, exit_on_error=True)
     run(

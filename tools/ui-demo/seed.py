@@ -900,13 +900,12 @@ def seed(dest: Path, deep: int) -> None:
 
     started: dict[tuple[str, str], float] = {}
     for name, branches in STACKS.items():
-        for branch, parent, task, session, days in branches:
+        for branch, parent, task, _session, days in branches:
             lineage.set_parent(
                 branch,
                 parent,
                 root=repos / name,
                 task=task,
-                agent_link=SESSION.format(n=session) if session else None,
             )
             started[(name, branch)] = days
     for name, branches in STACKS.items():

@@ -81,7 +81,6 @@ describe("the table", () => {
       "Comments",
       "Merge",
       "Task",
-      "Session",
     ]);
     const row = document.querySelector('tr[data-id="1:devon/b"]') as HTMLElement;
     expect(within(row).getByText("Waiting for review")).toBeInTheDocument();
@@ -97,7 +96,7 @@ describe("the table", () => {
     show(stack(), "?view=table&compact=1");
 
     const headings = [...document.querySelectorAll("thead th")].map((th) => th.textContent);
-    expect(headings).toEqual(["Repo", "Branch", "Next", "Status", "Task", "Session"]);
+    expect(headings).toEqual(["Repo", "Branch", "Next", "Status", "Task"]);
     const row = document.querySelector('tr[data-id="1:devon/b"]') as HTMLElement;
     const status = row.querySelector(".col-status") as HTMLElement;
     for (const part of ["#2 open", "CI success", "requested", "2 comments"]) {
@@ -128,7 +127,7 @@ describe("the table", () => {
     ]);
   });
 
-  test("shows the task, its tracker title and status, and the session link", () => {
+  test("shows the task, its tracker title and status", () => {
     const { store } = show(
       [
         branch(1, "devon/a", {
@@ -136,7 +135,6 @@ describe("the table", () => {
           task: { label: "ABC-1", href: "https://tasks.example/abc-1" },
           task_fetchable: true,
           task_live: { state: "loading" },
-          agent: { label: "Open session", href: "claude://x" },
         }),
       ],
       "?view=table",
@@ -148,7 +146,6 @@ describe("the table", () => {
 
     const row = document.querySelector('tr[data-id="1:devon/a"]') as HTMLElement;
     expect(row.querySelector(".col-task")).toHaveTextContent("ABC-1 Fix the login In Progress");
-    expect(within(row).getByRole("link", { name: "Open session" })).toHaveAttribute("href", "claude://x");
     // The task text is searchable once it is known.
     fireEvent.change(screen.getByRole("searchbox"), { target: { value: "login" } });
     expect(tableRows().map((r) => r.name)).toEqual(["devon/a"]);

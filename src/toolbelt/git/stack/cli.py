@@ -73,14 +73,6 @@ def append(
         "dbt-labs and fivetran); optional for any other repo, and on a "
         "personal laptop (IS_PERSONAL=true).",
     ),
-    agent_link: str = typer.Option(
-        ...,
-        "--agent-link",
-        help="Deep link to the agent session working on this branch. Codex "
-        "thread links use codex://threads/<thread-id> (optionally "
-        "?view=review); Claude Desktop links use "
-        "claude://claude.ai/epitaxy/local_<session-uuid>.",
-    ),
 ) -> None:
     """Create a new branch stacked on the current one, in its own worktree.
 
@@ -107,8 +99,8 @@ def append(
     directory name: "/" and spaces become "_". So pass a bare name — an
     already-prefixed "devon/foo" would become "devon/devon_foo".
 
-    --task and --agent-link are stored as given with the branch; --task is
-    also tagged with the configured task tracker's name (if any).
+    --task is stored as given with the branch, tagged with the configured task
+    tracker's name (if any).
 
     --task is required only when the GitHub owner of `origin` is an employer
     org (tasks.employer_orgs in the config file, default dbt-labs and
@@ -141,7 +133,6 @@ def append(
             wt_path=wt_path,
             task=task,
             task_tracker=tracker.name if tracker else None,
-            agent_link=agent_link,
         )
         # Copy dotfiles, then install deps so the worktree is runnable.
         copy_dotfiles(root=root, wt_path=wt_path)

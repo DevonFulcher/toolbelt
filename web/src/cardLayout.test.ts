@@ -43,11 +43,10 @@ describe("card layout", () => {
     expect(css).not.toMatch(/\.g-(?:git|pr|task)[^{]*\{[^}]*align-self/);
   });
 
-  test("the timeline's button row wraps, so it never makes the track wider than the card", () => {
-    // The buttons beside the start and end labels made the track wider, at 400px
-    // in a card indented six levels.
+  test("the timeline's start and end labels wrap, so they never make the track wider than the card", () => {
+    // Content beside the labels made the track wider, at 400px in a card
+    // indented six levels.
     expect(declarations(".tl-ends")).toMatch(/flex-wrap:\s*wrap/);
-    expect(declarations(".tl-buttons")).toMatch(/flex-wrap:\s*wrap/);
   });
 
   test("a group can shrink below its preferred width, so it is never wider than the card", () => {

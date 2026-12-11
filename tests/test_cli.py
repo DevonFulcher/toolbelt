@@ -323,9 +323,7 @@ def test_change_creates_new_branch(repo: Path, capfd: pytest.CaptureFixture):
 # --- append / switch / tree ------------------------------------------------
 
 
-_AGENT_LINK = "claude://claude.ai/epitaxy/local_0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
-_CODEX_AGENT_LINK = "codex://threads/01a1835c-88ee-7623-b608-eeb403d1441e"
-_LINKS = ["--task", "ABC-1", "--agent-link", _AGENT_LINK]
+_LINKS = ["--task", "ABC-1"]
 
 
 def test_append_creates_worktree_via_cli(repo: Path, capfd: pytest.CaptureFixture):
@@ -336,24 +334,18 @@ def test_append_creates_worktree_via_cli(repo: Path, capfd: pytest.CaptureFixtur
     links = lineage.get_links("devon/feature", root=repo)
     assert links is not None
     # No tracker is configured, so the ref is stored untagged.
-    assert (links.task, links.task_tracker, links.agent_link) == (
-        "ABC-1",
-        None,
-        _AGENT_LINK,
-    )
+    assert (links.task, links.task_tracker) == ("ABC-1", None)
 
 
-def test_append_preserves_codex_thread_link(repo: Path, capfd: pytest.CaptureFixture):
+def test_append_no_longer_takes_an_agent_link(repo: Path, capfd: pytest.CaptureFixture):
     result = _invoke(
-        ["append", "feature", "--task", "ABC-1", "--agent-link", _CODEX_AGENT_LINK],
+        ["append", "feature", "--task", "ABC-1", "--agent-link", "codex://threads/1"],
         cwd=repo,
         capfd=capfd,
     )
 
-    assert result.exit_code == 0, result.output
-    links = lineage.get_links("devon/feature", root=repo)
-    assert links is not None
-    assert links.agent_link == _CODEX_AGENT_LINK
+    assert result.exit_code != 0
+    assert lineage.get_parent("devon/feature", root=repo) is None
 
 
 def test_append_tags_the_task_with_the_configured_tracker(
@@ -414,13 +406,11 @@ def test_append_without_a_tracker_has_no_status_to_move(
 @pytest.mark.parametrize(
     "args",
     [
-        ["--agent-link", _AGENT_LINK],
-        ["--task", "ABC-1"],
-        ["--jira", "ABC-1", "--agent-link", _AGENT_LINK],
+        ["--jira", "ABC-1"],
         [],
     ],
 )
-def test_append_requires_task_and_agent_link(
+def test_append_requires_task(
     repo: Path, capfd: pytest.CaptureFixture, args: list[str]
 ):
     result = _invoke(["append", "feature", *args], cwd=repo, capfd=capfd)
@@ -441,21 +431,12 @@ def test_append_without_task_on_a_personal_machine_stores_no_task(
         "tasks:\n  tracker: jira\n  jira:\n    base_url: https://j.example\n"
     )
 
-    result = _invoke(
-        ["append", "feature", "--agent-link", _AGENT_LINK],
-        cwd=repo,
-        capfd=capfd,
-        env=_PERSONAL,
-    )
+    result = _invoke(["append", "feature"], cwd=repo, capfd=capfd, env=_PERSONAL)
 
     assert result.exit_code == 0, result.output
     links = lineage.get_links("devon/feature", root=repo)
     assert links is not None
-    assert (links.task, links.task_tracker, links.agent_link) == (
-        None,
-        None,
-        _AGENT_LINK,
-    )
+    assert (links.task, links.task_tracker) == (None, None)
 
 
 def test_append_with_task_on_a_personal_machine_stores_it_as_usual(
@@ -468,7 +449,7 @@ def test_append_with_task_on_a_personal_machine_stores_it_as_usual(
     assert result.exit_code == 0, result.output
     links = lineage.get_links("devon/feature", root=repo)
     assert links is not None
-    assert (links.task, links.agent_link) == ("ABC-1", _AGENT_LINK)
+    assert links.task == "ABC-1"
 
 
 def _set_origin(repo: Path, url: str) -> None:
@@ -486,12 +467,7 @@ def _set_origin(repo: Path, url: str) -> None:
 def _append_without_task(
     repo: Path, capfd: pytest.CaptureFixture, env: dict[str, str | None] | None = None
 ) -> Invocation:
-    return _invoke(
-        ["append", "feature", "--agent-link", _AGENT_LINK],
-        cwd=repo,
-        capfd=capfd,
-        env=env,
-    )
+    return _invoke(["append", "feature"], cwd=repo, capfd=capfd, env=env)
 
 
 @pytest.mark.parametrize("env", [None, {"IS_PERSONAL": "false"}, {"IS_PERSONAL": "1"}])
@@ -621,15 +597,6 @@ def test_config_employer_orgs_replaces_the_default_list(
     assert (result.exit_code != 0) is needs_task, result.output
     if needs_task:
         assert "acme, devonfulcher" in result.output
-
-
-def test_append_still_requires_the_agent_link_on_a_personal_machine(
-    repo: Path, capfd: pytest.CaptureFixture
-):
-    result = _invoke(["append", "feature"], cwd=repo, capfd=capfd, env=_PERSONAL)
-
-    assert result.exit_code != 0
-    assert lineage.get_parent("devon/feature", root=repo) is None
 
 
 def test_is_personal_reads_the_given_environment():

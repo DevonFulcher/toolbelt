@@ -1049,7 +1049,6 @@ class RepoIdentity:
 class BranchLinks:
     task: str | None
     task_tracker: str | None
-    agent_link: str | None
 
 
 @dataclass(frozen=True)
@@ -1596,11 +1595,10 @@ class StackStore:
         *,
         task: str | None = None,
         task_tracker: str | None = None,
-        agent_link: str | None = None,
         started_at: datetime | None = None,
     ) -> None:
-        """Record ``parent``; ``task``/``agent_link`` are only written when
-        given, so repointing a branch never clears its links. ``task_tracker``
+        """Record ``parent``; ``task`` is only written when given, so
+        repointing a branch never clears it. ``task_tracker``
         names the tracker ``task`` belongs to and is written along with it.
         ``started_at`` (default: now) is only used when the branch is first
         inserted: an existing row keeps its own."""
@@ -1609,14 +1607,13 @@ class StackStore:
             conn.execute(
                 "INSERT INTO branches "
                 "(task_id, repo_id, name, parent, task, task_tracker, "
-                "agent_link, started_at, created_at, updated_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "started_at, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT (repo_id, name) WHERE removed_at IS NULL DO UPDATE SET "
                 "parent = excluded.parent, "
                 "task_tracker = CASE WHEN excluded.task IS NULL "
                 "THEN task_tracker ELSE excluded.task_tracker END, "
                 "task = COALESCE(excluded.task, task), "
-                "agent_link = COALESCE(excluded.agent_link, agent_link), "
                 "updated_at = excluded.updated_at",
                 (
                     _new_task_id(),
@@ -1625,7 +1622,6 @@ class StackStore:
                     parent,
                     task,
                     task_tracker,
-                    agent_link,
                     started_at.isoformat() if started_at else now,
                     now,
                     now,
@@ -1647,7 +1643,7 @@ class StackStore:
     def get_links(self, repo_id: int, branch: str) -> BranchLinks | None:
         """``branch``'s links, or ``None`` if the branch is not tracked."""
         row = self._conn.execute(
-            "SELECT task, task_tracker, agent_link FROM branches "
+            "SELECT task, task_tracker FROM branches "
             "WHERE repo_id = ? AND name = ? AND removed_at IS NULL",
             (repo_id, branch),
         ).fetchone()
@@ -1656,7 +1652,6 @@ class StackStore:
         return BranchLinks(
             task=row["task"],
             task_tracker=row["task_tracker"],
-            agent_link=row["agent_link"],
         )
 
     def set_links(
@@ -1666,7 +1661,6 @@ class StackStore:
         *,
         task: str | None = None,
         task_tracker: str | None = None,
-        agent_link: str | None = None,
     ) -> bool:
         """Update the given links on a tracked branch (omitted ones are left
         alone). Returns ``False`` if the branch is not tracked."""
@@ -1675,9 +1669,9 @@ class StackStore:
                 "UPDATE branches SET "
                 "task_tracker = CASE WHEN ? IS NULL THEN task_tracker ELSE ? END, "
                 "task = COALESCE(?, task), "
-                "agent_link = COALESCE(?, agent_link), updated_at = ? "
+                "updated_at = ? "
                 "WHERE repo_id = ? AND name = ? AND removed_at IS NULL",
-                (task, task_tracker, task, agent_link, _now(), repo_id, branch),
+                (task, task_tracker, task, _now(), repo_id, branch),
             )
             return cursor.rowcount > 0
 

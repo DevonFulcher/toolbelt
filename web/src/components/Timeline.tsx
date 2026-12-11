@@ -1,8 +1,7 @@
-import { memo, useMemo, type CSSProperties } from "react";
+import { memo, useMemo } from "react";
 import type { Catalog, LaneState, LoadedStatus, TimelineLane } from "../api/generated";
 import { laneRows } from "../logic/lanes";
-import { endTip, legendModel, nowStates, trackLayout, trackStart, type Track } from "../logic/timeline";
-import { useApp } from "../store/StoreContext";
+import { endTip, nowStates, trackLayout, trackStart, type Track } from "../logic/timeline";
 import { DayGrid } from "./DayGrid";
 import { TipSource } from "./Tooltip";
 
@@ -23,8 +22,6 @@ export function trackOf(status: LoadedStatus, startedAt: string | null, lanes: r
 }
 
 interface TimelineProps {
-  /** The branch's card id (its UI state is kept in the store). */
-  id: string;
   status: LoadedStatus;
   /** When the branch's task started (null: not recorded). */
   startedAt: string | null;
@@ -39,26 +36,12 @@ interface TimelineProps {
 
 /**
  * One card's timeline: an axis (ticks, weekday lines, an end cap whose tooltip
- * lists each lane's current state, the legend toggle "?") and one row per lane
- * with history, each under the lane's label.
+ * lists each lane's current state) and one row per lane with history, each
+ * under the lane's label, drawn as the lane's coloured spans.
  */
-export const Timeline = memo(function Timeline({ id, status, startedAt, catalog, lanes, laneStates, now }: TimelineProps) {
-  const ui = useApp((s) => s.cardUi[id]);
-  const patchCardUi = useApp((s) => s.patchCardUi);
-  const legend = Boolean(ui?.legend);
+export const Timeline = memo(function Timeline({ status, startedAt, catalog, lanes, laneStates, now }: TimelineProps) {
   const track = useMemo(() => trackOf(status, startedAt, lanes), [status, startedAt, lanes]);
 
-  const legendButton = (
-    <button
-      type="button"
-      className="tl-legend-toggle"
-      title="What do the glyphs, colours and spans mean?"
-      aria-pressed={legend}
-      onClick={() => patchCardUi(id, { legend: !legend })}
-    >
-      ?
-    </button>
-  );
   if (trackStart(track) === null) {
     // No start recorded and no PR yet, or no history for it: nothing to put on
     // a time axis.
@@ -68,11 +51,9 @@ export const Timeline = memo(function Timeline({ id, status, startedAt, catalog,
           <div className="tl-left">
             <div className="tl-ends">
               {track.state === "none" ? "no PR yet: no history to draw" : "PR history unavailable"}
-              <span className="tl-buttons">{legendButton}</span>
             </div>
           </div>
         </div>
-        {legend && <Legend catalog={catalog} />}
       </div>
     );
   }
@@ -90,7 +71,6 @@ export const Timeline = memo(function Timeline({ id, status, startedAt, catalog,
         <div className="tl-left">
           <div className="tl-ends">
             <span className="tl-start">{layout.startLabel}</span>
-            <span className="tl-buttons">{legendButton}</span>
             <span className="tl-end">{layout.endLabel}</span>
           </div>
           <div className="tl-lane tl-axis-row">
@@ -132,74 +112,11 @@ export const Timeline = memo(function Timeline({ id, status, startedAt, catalog,
                     }}
                   />
                 ))}
-                {row.events.map((event, index) => (
-                  <TipSource
-                    key={`${event.kind}-${event.x}-${index}`}
-                    tip={event.tip}
-                    label={event.title}
-                    className={`tl-mark tl-lane-mark tl-k-${event.kind} tone-${event.tone}`}
-                    style={{ left: `${event.x * 100}%` } as CSSProperties}
-                  >
-                    {event.glyph}
-                  </TipSource>
-                ))}
               </div>
             </div>
           ))}
         </div>
       </div>
-      {legend && <Legend catalog={catalog} />}
     </div>
   );
 });
-
-/** Everything the rows and the end-cap tooltip can show, generated from the catalog. */
-export function Legend({ catalog }: { catalog: Catalog }) {
-  const model = useMemo(() => legendModel(catalog), [catalog]);
-  return (
-    <div className="tl-legend">
-      {model.lanes.map((lane) => (
-        <section className="tl-legend-part" key={lane.lane}>
-          <h4>{lane.label}</h4>
-          {lane.events.map((info) => (
-            <div className="tl-legend-row" key={info.kind}>
-              <span className={`tl-sample tone-${info.tone}`}>{info.glyph}</span>
-              <b>{info.label}</b>
-              <span>{info.legend}</span>
-            </div>
-          ))}
-          {lane.phases.map((info) => (
-            <div className="tl-legend-row" key={info.kind}>
-              <span className={`tl-sample tl-swatch tone-${info.tone}`} />
-              <b>{info.label}</b>
-              <span>{info.legend}</span>
-            </div>
-          ))}
-        </section>
-      ))}
-      <section className="tl-legend-part">
-        <h4>Days (decoration)</h4>
-        <div className="tl-legend-row">
-          <span className="tl-sample tl-swatch-day" />
-          <b>Weekday line</b>
-          <span>A line at each local midnight, labelled with the weekday that starts there (every day, or only Mondays when crowded).</span>
-        </div>
-        <div className="tl-legend-row">
-          <span className="tl-sample tl-swatch-weekend" />
-          <b>Weekend</b>
-          <span>Saturday 00:00 to Monday 00:00, local time. Not a state; it only helps read durations.</span>
-        </div>
-      </section>
-      <section className="tl-legend-part">
-        <h4>Not shown</h4>
-        {model.notRepresented.map((item) => (
-          <div className="tl-legend-row" key={item.label}>
-            <span className="tl-sample">–</span>
-            <b>{item.label}</b>
-            <span>{item.why}</span>
-          </div>
-        ))}
-      </section>
-    </div>
-  );
-}

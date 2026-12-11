@@ -188,10 +188,10 @@ def test_every_historical_version_migrates_to_head_keeping_its_data(
     # Links: a Jira ref and the agent link arrived with version 2, the
     # tracker's name with version 4 (every older ref was a Jira one).
     if version >= 2:
-        assert s.get_links(1, "feat") == BranchLinks("ABC-1", "jira", "claude://s/1")
+        assert s.get_links(1, "feat") == BranchLinks("ABC-1", "jira")
     else:
-        assert s.get_links(1, "feat") == BranchLinks(None, None, None)
-    assert s.get_links(1, "plain") == BranchLinks(None, None, None)
+        assert s.get_links(1, "feat") == BranchLinks(None, None)
+    assert s.get_links(1, "plain") == BranchLinks(None, None)
     # The start time: backfilled from the creation time before version 5.
     expected_start = STARTED if version >= 5 else CREATED
     assert s.get_started_at(1, "feat") == datetime.fromisoformat(expected_start)
@@ -246,7 +246,7 @@ def test_each_migration_applies_to_a_database_one_version_behind(tmp_path: Path)
 
     assert s.schema_version() == len(store._MIGRATIONS)
     # Version 1 had no link columns at all.
-    assert s.get_links(1, "feat") == BranchLinks(None, None, None)
+    assert s.get_links(1, "feat") == BranchLinks(None, None)
     assert s.get_parent(1, "plain") == "feat"
 
 
@@ -409,7 +409,7 @@ def test_a_removed_branchs_name_can_be_reused_and_the_old_row_is_never_a_stack_m
     assert s.get_links(repo, "feat") is None
     s.set_parent(repo, "feat", "main")
     assert s.all_parents(repo) == {"child": "main", "feat": "main"}
-    assert s.get_links(repo, "feat") == BranchLinks(None, None, None)
+    assert s.get_links(repo, "feat") == BranchLinks(None, None)
     [archived] = s.removed_branches()
     assert (archived.name, archived.task, archived.landed, archived.task_id) == (
         "feat",

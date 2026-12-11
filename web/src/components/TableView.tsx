@@ -20,7 +20,6 @@ const HEADINGS: Record<Column, string> = {
   comments: "Comments",
   merge: "Merge",
   task: "Task",
-  session: "Session",
 };
 
 const LOOKUP_FAILED = "gh could not look up this branch's PR";
@@ -192,17 +191,6 @@ const TableRow = memo(function TableRow({
       )}
       <td className="col-task">
         {branch.task ? <TaskValue link={branch.task} task={task} /> : <Muted>—</Muted>}
-      </td>
-      <td className="col-session">
-        {branch.agent ? (
-          branch.agent.href ? (
-            <a href={branch.agent.href}>{branch.agent.label}</a>
-          ) : (
-            branch.agent.label
-          )
-        ) : (
-          <Muted>—</Muted>
-        )}
       </td>
     </tr>
   );

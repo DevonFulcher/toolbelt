@@ -523,7 +523,7 @@ export const Card = memo(
           </LaneSlot>
           <LaneSlot id="decision" catalog={catalog} states={states}>
             {states.get("decision")?.kind === "decision_pending" && (
-              <DecisionsButton id={id} session={sessionLink(claim, branch.agent)} />
+              <DecisionsButton id={id} session={sessionLink(claim)} />
             )}
           </LaneSlot>
           <LaneSlot id="personal_review" catalog={catalog} states={states}>
@@ -536,10 +536,6 @@ export const Card = memo(
                 <PersonalReviewButton id={id} />
               ))}
           </LaneSlot>
-          {/* Claims are pushed on their own, so a holder can be known before the lane's state is. */}
-          <LaneSlot id="claim" catalog={catalog} states={states} placeholder={claim.holders.length > 0 ? note : undefined}>
-            <ClaimChips claim={claim} />
-          </LaneSlot>
           <LaneSlot id="siblings" catalog={catalog} states={states}>
             {siblings && <SiblingConflictSummary siblings={siblings} />}
           </LaneSlot>
@@ -550,17 +546,27 @@ export const Card = memo(
           id="agent"
           title="Agent"
           aside={
-            <Freshness
-              at={decidedAt}
-              staleAfter={60}
-              title="When the autonomous agents last decided what to do with every task (every few seconds). The server pushes each change here."
-            />
+            <span className="group-asides">
+              <Freshness
+                at={decidedAt}
+                staleAfter={60}
+                title="When the autonomous agents last decided what to do with every task (every few seconds). The server pushes each change here."
+              />
+              <Freshness
+                at={spendReadAt}
+                staleAfter={180}
+                title="When the session transcripts were last read for spend (about once a minute). The server pushes each change here."
+              />
+            </span>
           }
         >
+          {/* Claims are pushed on their own, so a holder can be known before the lane's state is. */}
+          <LaneSlot id="claim" catalog={catalog} states={states} placeholder={claim.holders.length > 0 ? note : undefined}>
+            <ClaimChips claim={claim} />
+          </LaneSlot>
           <AgentSlots
             extras={extras}
             branchId={id}
-            session={sessionLink(claim, branch.agent)}
             Slot={Slot}
             runState={
               <LaneSlot
@@ -573,18 +579,6 @@ export const Card = memo(
               </LaneSlot>
             }
           />
-        </Group>
-        <Group
-          id="spend"
-          title="Spend"
-          aside={
-            <Freshness
-              at={spendReadAt}
-              staleAfter={180}
-              title="When the session transcripts were last read for spend (about once a minute). The server pushes each change here."
-            />
-          }
-        >
           <SpendSlots extras={extras} Slot={Slot} />
         </Group>
           </>
@@ -597,7 +591,6 @@ export const Card = memo(
             catalog={catalog}
             lanes={extras?.lanes ?? []}
             laneStates={laneStates}
-            id={id}
             now={now}
           />
         </div>
@@ -1051,7 +1044,6 @@ function TimelineSlot({
   catalog,
   lanes,
   laneStates,
-  id,
   now,
 }: {
   status: LiveStatus;
@@ -1060,14 +1052,12 @@ function TimelineSlot({
   catalog: Catalog;
   lanes: readonly TimelineLane[];
   laneStates: readonly LaneState[];
-  id: string;
   now: number;
 }) {
   return (
     <Slot id="timeline" label="Timeline" state={status.load === "loaded" ? "ok" : "na"}>
       {status.load === "loaded" ? (
         <Timeline
-          id={id}
           status={status}
           startedAt={startedAt}
           catalog={catalog}
