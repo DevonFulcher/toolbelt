@@ -1798,10 +1798,9 @@ export interface ReviewDefinitionTarget {
  */
 export interface ReviewDrafts {
   comments: ReviewComment[];
-  pr_url: string | null;
   reason: string | null;
   submitting: ReviewVerdict | null;
-  target: "pr" | "personal" | "none";
+  target: "personal" | "none";
 }
 export interface ReviewFile {
   difftastic: DifftasticFile;

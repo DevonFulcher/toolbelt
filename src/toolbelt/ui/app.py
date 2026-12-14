@@ -1836,24 +1836,34 @@ def create_app(
         changed=review_changed,
     )
 
+    async def pr_target(repo_id: int, branch: str) -> PrTarget | None:
+        """The branch's open PR, whose existing review threads the Review view
+        shows (a review is never posted to it)."""
+        looked_up = refresher.get(repo_id, branch)
+        status = looked_up.status if looked_up is not None else None
+        facts = looked_up.facts if looked_up is not None else None
+        if status is None or status.pr is PrState.NONE or facts is None:
+            return None
+        slug = await slug_of(repo_id)
+        if facts.state != "OPEN" or status.url is None or slug is None:
+            return None
+        return PrTarget(slug=slug, number=facts.number, url=status.url)
+
     async def review_target(repo_id: int, branch: str) -> ReviewTarget:
-        """Where a review of the branch can go: its open PR, else its personal
-        review (a validated task with no PR yet)."""
+        """Where a review of the branch goes: its personal review (a validated
+        task with no PR yet). It is never posted to GitHub."""
         looked_up = refresher.get(repo_id, branch)
         status = looked_up.status if looked_up is not None else None
         if status is not None and status.pr is not PrState.NONE:
-            facts = looked_up.facts if looked_up is not None else None
-            slug = await slug_of(repo_id)
-            if facts is None or status.url is None or slug is None:
-                return NoTarget("The PR is not known yet: reload in a moment.")
-            if facts.state != "OPEN":
-                return NoTarget(f"The PR is {facts.state.lower()}.")
-            return PrTarget(slug=slug, number=facts.number, url=status.url)
+            return NoTarget(
+                "This branch has a PR: your review happens before one is opened, "
+                "and nothing is posted to GitHub. Your comments are kept."
+            )
         if (repo_id, branch) in validated_keys:
             return PersonalTarget()
         return NoTarget(
-            "This branch has no open PR and is not awaiting its personal review, "
-            "so there is nowhere to submit a review. Your comments are kept."
+            "This branch is not awaiting its personal review, so there is nowhere "
+            "to submit a review. Your comments are kept."
         )
 
     review_drafts = ReviewDrafts(
@@ -1862,7 +1872,6 @@ def create_app(
     github_reviews = GithubReviews(requests)
     review_submitter = ReviewSubmitter(
         drafts=review_drafts,
-        reviews=github_reviews,
         personal=personal_review,
         publish=lambda event: hub.publish("review_submit", event),
     )
@@ -1952,6 +1961,7 @@ def create_app(
             reviews=github_reviews,
             submitter=review_submitter,
             target_of=review_target,
+            pr_of=pr_target,
         )
     )
 

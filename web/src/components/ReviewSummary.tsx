@@ -80,11 +80,6 @@ export function ReviewSummary({
       <div className="review-summary-head">
         <strong>Review</strong>
         <span className="muted">{` · ${count} draft comment${count === 1 ? "" : "s"}`}</span>
-        {drafts?.pr_url != null && (
-          <a href={drafts.pr_url} target="_blank" rel="noreferrer" className="muted">
-            Posts to the PR on GitHub
-          </a>
-        )}
         {target === "personal" && <span className="muted">No PR yet: this is your personal review.</span>}
       </div>
       {groups.map((group) => (
@@ -112,9 +107,8 @@ export function ReviewSummary({
         onChange={(event) => setSummary(event.target.value)}
       />
       <div className="review-verdict-actions">
-        {button("approve", target === "personal" ? "Approve all files" : "Approve", false)}
+        {button("approve", "Approve all files", false)}
         {button("request_changes", "Request changes", true)}
-        {target !== "personal" && button("comment", "Comment", true)}
       </div>
       {target === "none" && drafts?.reason != null && <div className="muted">{drafts.reason}</div>}
       {target === "personal" && (
@@ -123,18 +117,10 @@ export function ReviewSummary({
           the summary and the comments become the note.
         </div>
       )}
-      {active !== null && <div className="muted">{target === "pr" ? "Posting to GitHub…" : "Recording your review…"}</div>}
+      {active !== null && <div className="muted">Recording your review…</div>}
       {posted !== null && (
         <div className="muted">
-          Review submitted
-          {posted !== "" && (
-            <>
-              {": "}
-              <a href={posted} target="_blank" rel="noreferrer">
-                {posted}
-              </a>
-            </>
-          )}
+          Review recorded
         </div>
       )}
       {problem !== null && <div className="error">{problem}</div>}

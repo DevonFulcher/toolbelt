@@ -2442,10 +2442,9 @@ class ReviewDrafts(Model):
     review can go."""
 
     comments: list[ReviewComment]
-    #: ``pr``: an open PR gets one GitHub review; ``personal``: the branch awaits
-    #: its personal review (no PR yet); ``none``: neither, drafts are kept only.
-    target: Literal["pr", "personal", "none"]
-    pr_url: str | None
+    #: ``personal``: the branch awaits its personal review (no PR yet); ``none``:
+    #: it does not, drafts are kept only. A review is never posted to GitHub.
+    target: Literal["personal", "none"]
     #: The verdict being submitted now (``None``: nothing is).
     submitting: ReviewVerdict | None
     #: Why ``target`` is ``none`` (``None`` otherwise).

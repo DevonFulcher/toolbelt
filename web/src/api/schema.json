@@ -5764,16 +5764,6 @@
           },
           "type": "array"
         },
-        "pr_url": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
         "reason": {
           "anyOf": [
             {
@@ -5796,7 +5786,6 @@
         },
         "target": {
           "enum": [
-            "pr",
             "personal",
             "none"
           ],
@@ -5806,7 +5795,6 @@
       "required": [
         "comments",
         "target",
-        "pr_url",
         "submitting",
         "reason"
       ],

@@ -37,25 +37,18 @@ The panel at the top of the view is the review's summary: the drafts by file
 (click a line to jump to it), an overall summary, and three actions that say what
 they are doing while the server works (`docs/async-ui.md`):
 
+A review is a personal review: it is never posted to GitHub.
+
 | Branch | Approve | Request changes | Comment |
 | --- | --- | --- | --- |
-| has an open or draft PR | a GitHub review, event `APPROVE` | `REQUEST_CHANGES` (needs a summary or a comment) | `COMMENT` (needs a summary or a comment) |
-| no PR, awaiting its [personal review](personal-review.md) | approves every file's current diff, the summary and comments are the note | requests changes to the files with comments (or to the file in view when none has one), the summary and that file's comments are the note | not offered |
-| neither | disabled: the panel says why, and the drafts are kept | | |
+| awaiting its [personal review](personal-review.md) (no PR yet) | approves every file's current diff, the summary and comments are the note | requests changes to the files with comments (or to the file in view when none has one), the summary and that file's comments are the note | not offered |
+| has a PR, or is not awaiting its review | disabled: the panel says why, and the drafts are kept | | |
 
 A submit answers `202` and the work happens in the background. A `review_submit`
-event says it `started`, then `done` (the drafts are cleared; for a PR the review's
-link is shown) or `failed` (the reason is shown on the panel and the drafts stay,
+event says it `started`, then `done` (the drafts are cleared) or `failed` (the reason is shown on the panel and the drafts stay,
 so it can be tried again). A review on its way shows in progress after a reload.
 
-For a PR the server posts **one** review (`POST
-/repos/{owner}/{repo}/pulls/{number}/reviews`, through the same GitHub client and
-token as the status lookups, caller `review`) with `commit_id` the head commit the
-page showed. Drafts on lines go in its `comments` (`line`, `side` `LEFT` for the
-old side and `RIGHT` for the new, `start_line` for a range); drafts GitHub cannot
-place (on a whole file, or outdated) are written into the review's body after the
-summary. GitHub refuses a line that is not in the PR's diff, or your own PR's
-approval; its message is the failure shown. The review threads already on the PR
+The review threads already on the branch's PR
 (author, text, resolved) are shown read-only under their lines, or on the file's
 card when their line is gone.
 

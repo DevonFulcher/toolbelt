@@ -460,7 +460,7 @@ export function ReviewPage({ counts }: { counts: Counts }) {
     `${outcome?.n ?? 0}|${headStatus?.load === "loaded" ? headStatus.pr : ""}|${verdicts}`,
   );
   const threads = useLoad(
-    requested === null || drafts?.target !== "pr" ? null : `threads|${repo}|${head}`,
+    requested === null ? null : `threads|${repo}|${head}`,
     () => fetchReviewThreads(Number(repo), head),
   );
   const commentsByPath = useMemo(

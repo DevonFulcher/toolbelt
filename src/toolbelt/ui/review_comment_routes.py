@@ -40,6 +40,7 @@ def review_comment_router(
     reviews: GithubReviews,
     submitter: ReviewSubmitter,
     target_of: Callable[[int, str], Awaitable[ReviewTarget]],
+    pr_of: Callable[[int, str], Awaitable[PrTarget | None]],
 ) -> APIRouter:
     router = APIRouter(prefix="/api/review")
 
@@ -59,7 +60,6 @@ def review_comment_router(
         return api.ReviewDrafts(
             comments=[_wire(c, outdated[c.id]) for c in comments],
             target=target.kind,
-            pr_url=target.url if isinstance(target, PrTarget) else None,
             submitting=submitter.submitting.get((repo, branch)),
             reason=target.reason if isinstance(target, NoTarget) else None,
         )
@@ -111,8 +111,8 @@ def review_comment_router(
     @router.get("/threads", response_model=api.ReviewThreads)
     async def threads(repo: int, branch: str) -> api.ReviewThreads:
         """The review threads already on the branch's PR (none without one)."""
-        target = await target_of(repo, branch)
-        if not isinstance(target, PrTarget):
+        target = await pr_of(repo, branch)
+        if target is None:
             return api.ReviewThreads(threads=[])
         try:
             return api.ReviewThreads(threads=await reviews.threads(target))
@@ -123,14 +123,12 @@ def review_comment_router(
     async def submit(body: api.ReviewSubmitRequest) -> dict[str, bool]:
         """Submit the branch's review (the drafts and the summary) with a
         verdict, in the background: ``review_submit`` events say how it went."""
-        pair = await asyncio.to_thread(pair_of, body.repo, body.base, body.head)
         target = await target_of(body.repo, body.branch)
         try:
             await submitter.start(
                 key=(body.repo, body.branch),
                 target=target,
                 request=body,
-                pair=pair,
             )
         except ReviewRefused as error:
             raise HTTPException(status_code=409, detail=str(error)) from error

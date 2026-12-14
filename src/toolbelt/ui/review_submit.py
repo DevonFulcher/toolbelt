@@ -6,15 +6,9 @@ moved as outdated.
 
 ``ReviewSubmitter`` turns the drafts and a summary into a verdict, in the
 background (see ``docs/async-ui.md``; the outcome is a ``review_submit``
-event):
-
-* a branch with an open PR gets one GitHub review (``POST
-  /repos/{slug}/pulls/{number}/reviews``) with the summary as its body and the
-  drafts as its inline comments; the comments GitHub cannot place (on a whole
-  file, or outdated) are written into the body;
-* a branch with no PR that awaits its personal review (``personal_review``) is
-  approved, or has changes requested, through the personal review: the summary
-  and the drafts become the note of the decision.
+event). A review is never posted to GitHub: a branch that awaits its personal
+review (``personal_review``) is approved, or has changes requested, through
+it, and the summary and the drafts become the note of the decision.
 """
 
 import asyncio
@@ -34,17 +28,10 @@ from toolbelt.ui.personal_review import (
 )
 from toolbelt.ui.review_comments import CommentSide, DraftComment, DraftCommentStore
 
-#: GitHub's name of each verdict.
-_GITHUB_EVENT = {
-    "approve": "APPROVE",
-    "request_changes": "REQUEST_CHANGES",
-    "comment": "COMMENT",
-}
-
 
 @dataclass(frozen=True)
 class PrTarget:
-    """The branch has an open PR: the review is posted on it."""
+    """The branch's open PR, whose existing review threads the view shows."""
 
     slug: str
     number: int
@@ -67,7 +54,7 @@ class NoTarget:
     kind: Literal["none"] = "none"
 
 
-type ReviewTarget = PrTarget | PersonalTarget | NoTarget
+type ReviewTarget = PersonalTarget | NoTarget
 
 
 def _lines_of(text: str, start: int, end: int) -> str:
@@ -231,53 +218,10 @@ class ReviewDrafts:
 
 
 class GithubReviews:
-    """Reads and posts pull request reviews through the shared GitHub client."""
+    """Reads a pull request's review threads through the shared GitHub client."""
 
     def __init__(self, requests: GithubRequests) -> None:
         self._requests = requests
-
-    async def post(
-        self,
-        target: PrTarget,
-        *,
-        commit_id: str,
-        verdict: api.ReviewVerdict,
-        summary: str,
-        comments: list[DraftComment],
-        outdated: dict[int, bool],
-    ) -> str:
-        """Posts one review and returns its URL. The comments on lines go
-        inline; the others (on a file, outdated) are written into the body."""
-        inline = [
-            c for c in comments if c.side != "file" and not outdated.get(c.id, False)
-        ]
-        elsewhere = [c for c in comments if c not in inline]
-        payload: dict[str, object] = {
-            "commit_id": commit_id,
-            "event": _GITHUB_EVENT[verdict],
-            "body": compose_note(summary, elsewhere),
-            "comments": [self._inline(c) for c in inline],
-        }
-        answer = await self._requests.post_json(
-            f"repos/{target.slug}/pulls/{target.number}/reviews",
-            payload,
-            caller="review",
-        )
-        return str(answer.get("html_url") or target.url)
-
-    @staticmethod
-    def _inline(comment: DraftComment) -> dict[str, object]:
-        side = "LEFT" if comment.side == "old" else "RIGHT"
-        found: dict[str, object] = {
-            "path": comment.path,
-            "body": comment.body,
-            "line": comment.end_line,
-            "side": side,
-        }
-        if comment.start_line != comment.end_line:
-            found["start_line"] = comment.start_line
-            found["start_side"] = side
-        return found
 
     async def threads(self, target: PrTarget) -> list[api.ReviewThread]:
         owner, _, name = target.slug.partition("/")
@@ -332,13 +276,9 @@ class Submission:
     """A review the page asked for, checked and ready to send."""
 
     key: BranchKey
-    target: PrTarget | PersonalTarget
+    target: PersonalTarget
     verdict: api.ReviewVerdict
     summary: str
-    #: The commits the page showed (the review is for these).
-    old_commit: str
-    new_commit: str
-    pair: RevisionPair
     #: The file in view (a personal review's fallback for changes requested).
     path: str | None
     comments: list[DraftComment]
@@ -351,13 +291,11 @@ class ReviewSubmitter:
         self,
         *,
         drafts: ReviewDrafts,
-        reviews: GithubReviews,
         personal: PersonalReview,
         publish: Callable[[dict], None],
     ) -> None:
         """``publish`` sends a ``review_submit`` event's fields to the page."""
         self._drafts = drafts
-        self._reviews = reviews
         self._personal = personal
         self._publish = publish
         #: The branches whose review is being sent, and the verdict.
@@ -370,7 +308,6 @@ class ReviewSubmitter:
         key: BranchKey,
         target: ReviewTarget,
         request: api.ReviewSubmitRequest,
-        pair: RevisionPair,
     ) -> None:
         """Checks what is cheap to check and starts sending the review; raises
         ``ReviewRefused`` (shown as is) when it cannot."""
@@ -384,14 +321,13 @@ class ReviewSubmitter:
                     "A branch with no PR has nowhere to post a comment: approve it or "
                     "request changes."
                 )
-            case PrTarget() | PersonalTarget():
+            case PersonalTarget():
                 pass
             case _:
                 raise ValueError(target)
         comments = await asyncio.to_thread(self._drafts.of_branch, *key)
         if request.verdict != "approve" and not (request.summary.strip() or comments):
             raise ReviewRefused("Write a summary or add a comment first.")
-        old_commit, new_commit = request.base, request.head
         self.submitting[key] = request.verdict
         self._publish_state(key)
         task = asyncio.create_task(
@@ -401,9 +337,6 @@ class ReviewSubmitter:
                     target=target,
                     verdict=request.verdict,
                     summary=request.summary,
-                    old_commit=old_commit,
-                    new_commit=new_commit,
-                    pair=pair,
                     path=request.path,
                     comments=comments,
                 )
@@ -430,8 +363,6 @@ class ReviewSubmitter:
         url: str | None = None
         try:
             match sub.target:
-                case PrTarget():
-                    url = await self._post_to_pr(sub, sub.target)
                 case PersonalTarget():
                     await self._personal_verdict(sub)
                 case _:
@@ -450,23 +381,6 @@ class ReviewSubmitter:
                 "reason": reason,
                 "url": url,
             }
-        )
-
-    async def _post_to_pr(self, sub: Submission, target: PrTarget) -> str:
-        outdated = await asyncio.to_thread(
-            self._drafts.outdated,
-            sub.pair,
-            sub.comments,
-            old_commit=sub.old_commit,
-            new_commit=sub.new_commit,
-        )
-        return await self._reviews.post(
-            target,
-            commit_id=sub.new_commit,
-            verdict=sub.verdict,
-            summary=sub.summary,
-            comments=sub.comments,
-            outdated=outdated,
         )
 
     async def _personal_verdict(self, sub: Submission) -> None:

@@ -153,7 +153,12 @@ def open_the_pr(r) -> None:
             TrackedBranch(repo_id=r.repo_id, branch="devon/a", path=r.repo), max_age=0
         )
     )
-    r.wait_for(lambda: drafts(r)["target"] == "pr", "the PR")
+    r.wait_for(
+        lambda: r.client.get(
+            "/api/review/threads", params={"repo": r.repo_id, "branch": "devon/a"}
+        ).json()["threads"],
+        "the PR",
+    )
 
 
 def test_a_draft_is_kept_edited_and_deleted(rig):
@@ -203,77 +208,6 @@ def test_a_draft_is_outdated_when_its_lines_changed_and_not_when_they_did_not(ri
     commit(r.repo, "a.txt", "zero\none\nTWO\n", "Move the lines down")
 
     assert {c["id"]: c["outdated"] for c in drafts(r)["comments"]}[same["id"]] is True
-
-
-def test_the_pr_review_has_the_inline_comments_and_the_rest_in_its_body(rig, github):
-    r = rig
-    open_the_pr(r)
-    comment(r, start=1, end=1, body="Why?")
-    comment(r, path="b.txt", side="file", start=0, end=0, body="Whole file note")
-
-    response = submit(r, "request_changes", "Please look.")
-
-    assert response.status_code == 202
-    done = next_event(r, "done")
-    assert done["url"] == "https://github.com/o/r/pull/9#review-1"
-    ((path, sent),) = github.reviews
-    assert path == "/repos/o/r/pulls/9/reviews"
-    assert sent["event"] == "REQUEST_CHANGES"
-    assert sent["commit_id"] == r.head
-    assert sent["comments"] == [
-        {"path": "a.txt", "body": "Why?", "line": 1, "side": "RIGHT"}
-    ]
-    assert sent["body"] == "Please look.\n\nb.txt (file): Whole file note"
-    assert drafts(r)["comments"] == []
-
-
-def test_a_range_is_sent_with_its_start(rig, github):
-    r = rig
-    open_the_pr(r)
-    commit(r.repo, "a.txt", "one\ntwo\nthree\n", "Grow a")
-    comment(r, start=2, end=3, body="Range")
-
-    submit(r, "comment")
-    next_event(r, "done")
-
-    ((_, sent),) = github.reviews
-    assert sent["comments"] == [
-        {
-            "path": "a.txt",
-            "body": "Range",
-            "line": 3,
-            "side": "RIGHT",
-            "start_line": 2,
-            "start_side": "RIGHT",
-        }
-    ]
-
-
-def test_approving_needs_nothing_and_commenting_needs_something(rig, github):
-    r = rig
-    open_the_pr(r)
-
-    empty = submit(r, "comment")
-
-    assert empty.status_code == 409
-    assert "summary or add a comment" in empty.json()["detail"]
-    assert submit(r, "approve").status_code == 202
-    next_event(r, "done")
-    assert github.reviews[0][1]["event"] == "APPROVE"
-
-
-def test_a_review_github_refuses_keeps_the_drafts_and_says_why(rig, github):
-    r = rig
-    open_the_pr(r)
-    comment(r)
-    github.fail_with = 422
-
-    assert submit(r, "comment", "Hi").status_code == 202
-
-    failed = next_event(r, "failed")
-    assert "422" in failed["reason"]
-    assert len(drafts(r)["comments"]) == 1
-    assert drafts(r)["submitting"] is None
 
 
 def test_the_prs_existing_threads_are_listed(rig):
@@ -355,3 +289,16 @@ def test_a_branch_that_is_neither_has_nowhere_to_submit(rig):
 
     assert other["target"] == "none"
     assert "nowhere to submit" in other["reason"]
+
+
+def test_a_review_is_never_posted_to_a_branchs_pr(rig, github):
+    r = rig
+    open_the_pr(r)
+    comment(r, start=1, end=1, body="Why?")
+
+    refused = submit(r, "request_changes", "Please look.")
+
+    assert refused.status_code == 409
+    assert "nothing is posted to GitHub" in refused.json()["detail"]
+    assert github.reviews == []
+    assert len(drafts(r)["comments"]) == 1

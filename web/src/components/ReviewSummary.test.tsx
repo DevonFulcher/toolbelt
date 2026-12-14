@@ -18,8 +18,7 @@ const comment = (id: number, over: Partial<ReviewComment> = {}): ReviewComment =
 
 const drafts = (over: Partial<ReviewDrafts> = {}): ReviewDrafts => ({
   comments: [comment(1), comment(2, { path: "b.py", body: "Rename", outdated: true })],
-  target: "pr",
-  pr_url: "https://github.com/o/r/pull/9",
+  target: "personal",
   submitting: null,
   reason: null,
   ...over,
@@ -60,64 +59,60 @@ describe("the review summary panel", () => {
 
     expect(props.onSubmit).toHaveBeenCalledWith("request_changes", "Please look.", "a.py");
     expect(screen.getByRole("button", { name: "Requesting changes…" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Approve" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Comment" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Approve all files" })).toBeDisabled();
   });
 
-  test("a comment says Posting review… and the failure the server reports is shown and the buttons come back", () => {
+  test("a failure the server reports is shown and the buttons come back", () => {
     const { rerender } = panel();
+    fireEvent.change(screen.getByLabelText("Review summary", { selector: "textarea" }), { target: { value: "Please look." } });
 
-    fireEvent.click(screen.getByRole("button", { name: "Comment" }));
-    expect(screen.getByRole("button", { name: "Posting review…" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Request changes" }));
+    rerender({ outcome: outcome({ n: 2, state: "failed", reason: "This task already has a PR." }) });
 
-    rerender({ outcome: outcome({ n: 2, state: "failed", reason: "GitHub POST failed: 422" }) });
-
-    expect(screen.getByText("GitHub POST failed: 422")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Comment" })).toBeEnabled();
+    expect(screen.getByText("This task already has a PR.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Request changes" })).toBeEnabled();
   });
 
-  test("a posted review clears the summary and links to the review", () => {
+  test("a recorded review clears the summary", () => {
     const { rerender } = panel();
     fireEvent.change(screen.getByLabelText("Review summary", { selector: "textarea" }), { target: { value: "Fine." } });
-    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    fireEvent.click(screen.getByRole("button", { name: "Approve all files" }));
 
-    rerender({ outcome: outcome({ n: 2, url: "https://github.com/o/r/pull/9#review-1" }) });
+    rerender({ outcome: outcome({ n: 2 }) });
 
-    expect(screen.getByRole("link", { name: "https://github.com/o/r/pull/9#review-1" })).toBeInTheDocument();
+    expect(screen.getByText("Review recorded")).toBeInTheDocument();
     expect(screen.getByLabelText("Review summary", { selector: "textarea" })).toHaveValue("");
   });
 
   test("a request refused by the server is shown at once", async () => {
     panel({ onSubmit: vi.fn(() => Promise.reject(new Error("Write a summary or add a comment first."))) });
 
-    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    fireEvent.click(screen.getByRole("button", { name: "Approve all files" }));
 
     expect(await screen.findByText("Write a summary or add a comment first.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Approve all files" })).toBeEnabled();
   });
 
-  test("Request changes and Comment need a summary or a comment", () => {
+  test("Request changes needs a summary or a comment", () => {
     panel({ drafts: drafts({ comments: [] }) });
 
-    expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Approve all files" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Request changes" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Comment" })).toBeDisabled();
   });
 
-  test("a branch awaiting its personal review has no Comment button and a branch with nowhere to go has no live buttons", () => {
-    const { view } = panel({ drafts: drafts({ target: "personal", pr_url: null }) });
-    expect(screen.queryByRole("button", { name: "Comment" })).toBeNull();
+  test("a branch awaiting its personal review can be approved and a branch with nowhere to go has no live buttons", () => {
+    const { view } = panel({ drafts: drafts({ target: "personal" }) });
     expect(screen.getByRole("button", { name: "Approve all files" })).toBeEnabled();
     view.unmount();
 
-    panel({ drafts: drafts({ target: "none", pr_url: null, reason: "No open PR." }) });
+    panel({ drafts: drafts({ target: "none", reason: "No open PR." }) });
     expect(screen.getByText("No open PR.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Approve" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Approve all files" })).toBeDisabled();
   });
 
   test("a review begun before a reload shows in progress", () => {
-    panel({ drafts: drafts({ submitting: "comment" }) });
+    panel({ drafts: drafts({ submitting: "request_changes" }) });
 
-    expect(screen.getByRole("button", { name: "Posting review…" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Requesting changes…" })).toBeDisabled();
   });
 });
