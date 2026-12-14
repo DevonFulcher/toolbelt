@@ -88,9 +88,21 @@ class TaskFacts:
     ci_history: str | None = None
     #: A question an agent asked the user about this task is not answered yet.
     deciding: bool = False
+    #: ``deciding``, and the question is answered: its run waits to be resumed.
+    answered: bool = False
     #: The branch has a PR, of any state (a validate run is for a branch that
     #: has none).
     has_pr: bool = False
+
+    def deciding_text(self) -> str:
+        if self.answered:
+            return (
+                "An agent asked a question about this task and it is answered: "
+                "the agent resumes with the answer when the task is free."
+            )
+        return (
+            "An agent asked a question about this task: answer it (or delete it) first."
+        )
 
 
 @dataclass(frozen=True)
@@ -278,11 +290,7 @@ def _reasons(task: TaskFacts, world: World) -> Iterator[Reason]:
         yield Reason("working", "An agent is working on this now.")
         return
     if task.deciding:
-        yield Reason(
-            "deciding",
-            "An agent asked a question about this task: answer it (or delete it) "
-            "first.",
-        )
+        yield Reason("deciding", task.deciding_text())
         return
     if task.pr_draft:
         yield Reason("draft", "The PR is a draft: agents leave drafts to you.")
@@ -352,11 +360,7 @@ def validate_blocker(task: TaskFacts, world: World) -> Reason | None:
     if any(r.task_id == task.task_id and r.state == "running" for r in world.runs):
         return Reason("working", "An agent is working on this now.")
     if task.deciding:
-        return Reason(
-            "deciding",
-            "An agent asked a question about this task: answer it (or delete it) "
-            "first.",
-        )
+        return Reason("deciding", task.deciding_text())
     if task.claimed_by_other:
         return Reason("claimed", "A person or an agent session holds this task.")
     if not task.has_worktree:

@@ -1,4 +1,4 @@
-"""Park a task and take it back (see ``docs/parking.md``). Quick writes: a
+"""Park a branch and take it back (see ``docs/parking.md``). Quick writes: a
 park is one row, so the routes answer when it is stored and the card changes
 through the live stream (``ParkingFeed.reload`` tells the app which branches
 changed)."""
@@ -52,7 +52,7 @@ def parking_router(
                 target_repo, target_name = branch_ref(body.target)
                 if (target_repo, target_name) == (repo_id, name):
                     raise HTTPException(
-                        status_code=422, detail="A task cannot wait for itself."
+                        status_code=422, detail="A branch cannot wait for itself."
                     )
                 task_id = next(
                     (

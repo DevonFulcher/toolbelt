@@ -1589,14 +1589,6 @@ class AcknowledgeRequest(Model):
     pr_number: int | None = None
 
 
-class ReviewInCritRequest(Model):
-    """The body of ``POST /api/review-in-crit``: open the branch's changes
-    against its parent in crit."""
-
-    #: The branch's row id (see ``Branch.id``).
-    id: str
-
-
 class SetParentRequest(Model):
     """The body of ``POST /api/set-parent``: repoint the branch's stack parent
     (`toolbelt git set-parent`)."""

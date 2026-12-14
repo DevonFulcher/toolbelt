@@ -1585,10 +1585,10 @@ LANE_LIST: tuple[Lane, ...] = (
             "park_parked": Span(
                 "Parked",
                 GRAY,
-                "You set the task aside until a time, a PR merging or a task being done.",
+                "You set the branch aside until a time or until another branch is merged.",
             ),
         },
-        resting={"park_none": _rest("Not parked", GRAY, "The task is not parked.")},
+        resting={"park_none": _rest("Not parked", GRAY, "The branch is not parked.")},
         covers={
             "ParkUntil": {
                 "time": ("park_parked",),

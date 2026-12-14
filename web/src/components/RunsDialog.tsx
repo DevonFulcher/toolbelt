@@ -6,6 +6,7 @@ import type { AgentRunInfo } from "../api/generated";
 import { ChatLink, RUN_TEXT, RUN_TONE, TRIGGER_LABEL, runCost, when } from "./AgentsView";
 import { Dialog } from "./Dialog";
 import { Pill } from "./presentation";
+import { RunTranscript } from "./runChat/RunTranscript";
 
 export function RunsDialog({ branch, runs, onClose }: { branch: string; runs: AgentRunInfo[]; onClose: () => void }) {
   const [selected, setSelected] = useState<string | null>(null);
@@ -52,6 +53,7 @@ export function RunsDialog({ branch, runs, onClose }: { branch: string; runs: Ag
             <p className="agent-run-summary">{run.summary}</p>
           ) : null}
           <ChatLink runId={run.run_id} />
+          <RunTranscript key={run.run_id} runId={run.run_id} />
         </section>
       </div>
     </Dialog>

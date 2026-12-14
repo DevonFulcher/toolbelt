@@ -132,3 +132,10 @@
 .chat-row.center > .chat-fold { max-width: min(100%, 52rem); }
 @media (max-width: 640px) { .chat-header { position: static; } }
 .chat-task-link { font-size: 12px; font-weight: 400; }
+
+/* The conversation inside the Runs dialog: its own scrolling box. */
+.run-transcript { display: flex; flex-direction: column; gap: 10px; max-height: min(60vh, 40rem); overflow-y: auto; overflow-x: hidden;
+                  padding: 10px 8px; margin-top: 10px; min-width: 0; border: 1px solid var(--line); border-radius: 8px;
+                  --bubble-agent: var(--card); --bubble-user: color-mix(in srgb, var(--accent) 22%, var(--card)); }
+.run-transcript-note { color: var(--muted); text-align: center; margin: 10px 0; }
+.run-transcript-note.error { color: var(--red); }

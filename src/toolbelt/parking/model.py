@@ -10,15 +10,19 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
-#: What a park waits for: a time, another task's PR to merge, or another task
-#: to be done (its PR merged or closed, or its tracker status done).
+#: What a park waits for: a time, another branch's PR to merge (``pr_merged``,
+#: no longer offered by the UI but still stored and honoured), or another
+#: branch to be merged (``task_done``, the kind the UI offers: its PR merged or
+#: closed, its tracker status done, or the branch removed after its PR merged).
+#: The kind names are stored in the stack database and sent over the API, so
+#: ``task_done`` keeps its name.
 type ParkUntil = Literal["time", "pr_merged", "task_done"]
 UNTIL_KINDS: tuple[ParkUntil, ...] = ("time", "pr_merged", "task_done")
 
 #: Why a park ended. ``unparked``: by the user (or replaced by a new park);
 #: ``time``, ``pr_merged``, ``task_done``: its condition was met; ``deciding``:
 #: an agent asked the user something, which breaks through a park; ``done``: the
-#: parked task's own PR merged or closed.
+#: parked branch's own PR merged or closed.
 type ParkEnd = Literal["unparked", "time", "pr_merged", "task_done", "deciding", "done"]
 END_REASONS: tuple[ParkEnd, ...] = (
     "unparked",
@@ -29,7 +33,7 @@ END_REASONS: tuple[ParkEnd, ...] = (
     "done",
 )
 
-#: Tracker statuses (lower case) that count as a task being done.
+#: Tracker statuses (lower case) that count as a branch being done.
 DONE_TASK_STATUSES = frozenset({"done", "closed", "resolved", "complete", "completed"})
 
 
@@ -38,12 +42,12 @@ class Park:
     id: int
     repo_id: int
     branch: str
-    #: The parked task, by id (a branch name is reused, a task id is not).
+    #: The parked branch's task, by id (a branch name is reused, a task id is not).
     task_id: str
     until_kind: ParkUntil
     #: ``time``: when the park ends.
     until_at: datetime | None
-    #: ``pr_merged`` / ``task_done``: the task being waited for, by id, with its
+    #: ``pr_merged`` / ``task_done``: the branch being waited for, by its task id, with its
     #: branch name and PR number as they were when the park began, for display.
     target_task_id: str | None
     target_repo_id: int | None
@@ -60,20 +64,20 @@ class ParkWorld:
     """What ``end_reason`` reads besides the park itself."""
 
     now: datetime
-    #: The parked task's own PR is merged or closed.
+    #: The parked branch's own PR is merged or closed.
     own_done: bool = False
-    #: An agent asked the user something about the parked task.
+    #: An agent asked the user something about the parked branch.
     deciding: bool = False
-    #: The target task's PR is merged.
+    #: The target branch's PR is merged.
     target_merged: bool = False
-    #: The target task is done (PR merged or closed, or tracker status done).
+    #: The target branch is done (PR merged or closed, or tracker status done).
     target_done: bool = False
 
 
 def end_reason(park: Park, world: ParkWorld) -> ParkEnd | None:
     """Why the park is over, or ``None`` while it holds.
 
-    Two things end a park whatever it waits for: its task being done (nothing
+    Two things end a park whatever it waits for: its branch being done (nothing
     is left to put off) and an agent asking the user something (it cannot go
     on until answered, and a parked card would hide the question). A failing
     check, a merge conflict or requested changes do not end it: the card shows

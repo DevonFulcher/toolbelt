@@ -1,5 +1,5 @@
-// The review's file tree: the changed files nested by directory, as Crit shows
-// them. A directory with one directory inside it and nothing else is shown as
+// The review's file tree: the changed files nested by directory.
+// A directory with one directory inside it and nothing else is shown as
 // one row ("src/toolbelt"), and directories list before files.
 import type { ReviewChangedFile } from "../api/generated";
 

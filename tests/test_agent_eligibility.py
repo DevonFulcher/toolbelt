@@ -439,6 +439,15 @@ def test_a_task_with_a_question_for_the_user_is_held_whatever_else_is_true():
     assert reason_code(task(deciding=True, pr_draft=True), world()) == "deciding"
 
 
+def test_an_answered_question_is_said_to_wait_for_the_resume_not_for_an_answer():
+    asked = decide(task(deciding=True), world())
+    answered = decide(task(deciding=True, answered=True), world())
+
+    assert asked is not None and answered is not None
+    assert "answer it" in asked.text
+    assert "answered" in answered.text and "answer it" not in answered.text
+
+
 def test_a_held_task_cannot_be_started_by_hand():
     assert override_code(task(deciding=True), world()) == "deciding"
 

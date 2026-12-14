@@ -383,13 +383,6 @@ export async function mergeBranch(id: string, fetchImpl: typeof fetch = fetch): 
   await postJson<unknown>("/api/merge", { id }, fetchImpl);
 }
 
-/** Open the branch's changes against its parent in crit. This resolves once crit
- * has started (it opens the review in the browser), and rejects with the server's
- * reason when it cannot (no parent, crit not installed). */
-export async function reviewInCrit(id: string, fetchImpl: typeof fetch = fetch): Promise<void> {
-  await postJson<unknown>("/api/review-in-crit", { id }, fetchImpl);
-}
-
 /** Repoint the branch's stack parent (`toolbelt git set-parent`). It runs in the
  * background: this resolves once the server has accepted it (the card's parent
  * then reads `setting`, and a failure is its `notice`), and rejects with the

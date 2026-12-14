@@ -85,7 +85,7 @@ def park_world(
     ``status`` the branch's last PR lookup, ``task_status`` its tracker's last
     status text, ``deciding`` whether an agent has a question for the user.
 
-    A task that is no longer tracked is done (its park ends) when it is the
+    A branch that is no longer tracked is done (its park ends) when it is the
     parked one; as the awaited one it counts as merged only when it was removed
     as the cleanup after its PR merged."""
 

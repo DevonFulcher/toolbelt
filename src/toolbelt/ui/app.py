@@ -46,10 +46,11 @@ import contextlib
 import functools
 import json
 import time
-from collections.abc import AsyncIterator, Callable, Sequence
+from collections.abc import AsyncIterator, Callable, Hashable, Sequence
 from dataclasses import asdict, replace
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import cast
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, PlainTextResponse, StreamingResponse
@@ -137,9 +138,15 @@ from toolbelt.ui.claims_feed import (
     ClaimsFeed,
 )
 from toolbelt.ui.client_build import CLIENT_DIST, served_build
+from toolbelt.ui.comment_authors import (
+    CLASSIFY_COMMENTS_SETTING,
+    CommentAuthors,
+    CommentLabels,
+    SdkCommentModel,
+    default_comment_authors_path,
+)
 from toolbelt.ui.conflict_commit import conflict_for
 from toolbelt.ui.conversation_feed import DEFAULT_LIMIT
-from toolbelt.ui.crit_review import CritUnavailable, open_in_crit
 from toolbelt.ui.estimate_feed import EstimateJob, ModelHub
 from toolbelt.ui.estimate_feed import accuracy as estimate_track_record
 from toolbelt.ui.forwarder_ledger import SettingsLedger
@@ -305,8 +312,19 @@ from toolbelt.work_items.writer import WorkWriter
 _KEEPALIVE_SECONDS = 15.0
 
 
-async def fetch_status(branch: str, root: Path, graphql: GraphqlRunner) -> PrSnapshot:
-    snapshot = await fetch_snapshot(branch, root, graphql=graphql)
+async def fetch_status(
+    branch: str,
+    root: Path,
+    graphql: GraphqlRunner,
+    *,
+    authors: CommentAuthors | None = None,
+    classifying: Callable[[], bool] = lambda: True,
+) -> PrSnapshot:
+    """``authors`` labels comments an AI wrote under a person's login while
+    ``classifying()`` is true; with it false the lookup counts them as people's."""
+    snapshot = await fetch_snapshot(
+        branch, root, graphql=graphql, authors=authors if classifying() else None
+    )
     facts = snapshot.facts
     conflict = await asyncio.to_thread(
         conflict_for,
@@ -715,6 +733,16 @@ def _setting_on(key: str) -> bool:
         store.close()
 
 
+def _classify_comments_on() -> bool:
+    """Whether comments are read to tell a person's from an AI's (on unless the
+    ``classify_comments`` setting is ``false``)."""
+    store = StackStore(default_db_path())
+    try:
+        return store.get_setting(CLASSIFY_COMMENTS_SETTING, "true") != "false"
+    finally:
+        store.close()
+
+
 def _write_setting(key: str, value: str) -> None:
     store = StackStore(default_db_path())
     try:
@@ -779,7 +807,6 @@ def create_app(
     merger: Callable[[Path, str, str | None], MergeOutcome] = run_toolbelt_merge,
     publisher: PublishRunner = publish_pr,
     set_parenter: Callable[[Path, str], SetParentOutcome] = run_toolbelt_set_parent,
-    crit_opener: Callable[[Path, str, str, str | None], None] = open_in_crit,
     remover: Callable[[RemoveRequest], RemoveOutcome] = run_toolbelt_remove,
     worktree_of: Callable[[Path, str], Path | None] = checked_out_worktree,
     github: GithubRequests | None = None,
@@ -1147,8 +1174,32 @@ def create_app(
     if fetch is None:
         pr_graphql = graphql_runner(requests, slug_of_path)
 
+        def look_up_again(owner: Hashable) -> None:
+            # A comment was labelled AI-written: look its branch up again now
+            # so the card moves the thread to the bots' side. The labels are
+            # kept, so this lookup judges nothing.
+            branch, root = cast(tuple[str, Path], owner)
+            for repo_id, repo_path, _ in _registered_repos():
+                if repo_path == root:
+                    refresher.refresh(repo_id, branch)
+
+        comment_authors = CommentAuthors(
+            CommentLabels(default_comment_authors_path()),
+            SdkCommentModel(limits, workdir=state_dir() / "comment_authors"),
+            limits,
+            wall_clock,
+            on_labeled=look_up_again,
+            enabled=_classify_comments_on,
+        )
+
         async def fetch_with_runner(branch: str, root: Path) -> PrSnapshot:
-            return await fetch_status(branch, root, pr_graphql)
+            return await fetch_status(
+                branch,
+                root,
+                pr_graphql,
+                authors=comment_authors,
+                classifying=_classify_comments_on,
+            )
 
         fetch = fetch_with_runner
     search_open_prs = search_open_prs or search_runner(requests)
@@ -2423,42 +2474,6 @@ def create_app(
         except MergeQueueRefused as refused:
             raise HTTPException(status_code=409, detail=str(refused)) from refused
         return {"merging": True}
-
-    @app.post("/api/review-in-crit", status_code=202)
-    async def review_in_crit(body: api.ReviewInCritRequest) -> dict[str, bool]:
-        """Open the branch in crit, started in the branch's worktree (else the
-        repo's checkout); crit opens the review in the browser on this machine.
-        A branch with an open PR is opened as that PR (crit takes its base and
-        head from GitHub, and reviews just this PR's layer of a stack); any
-        other as its changes against its parent."""
-        repo_id, name = branch_ref(body.id)
-        parents = await asyncio.to_thread(_all_parents, repo_id)
-        parent = parents.get(name)
-        looked_up = refresher.get(repo_id, name)
-        status = looked_up.status if looked_up is not None else None
-        pr_url = (
-            status.url
-            if status is not None
-            and status.url
-            and status.pr in (PrState.OPEN, PrState.DRAFT)
-            else None
-        )
-        if parent is None and pr_url is None:
-            raise HTTPException(
-                status_code=409,
-                detail=f"'{name}' has no parent to compare its changes against.",
-            )
-        repo_path = await asyncio.to_thread(_repo_path, repo_id)
-        if repo_path is None:
-            raise HTTPException(status_code=404, detail="no such repo")
-        worktree = await asyncio.to_thread(worktree_of, repo_path, name)
-        try:
-            await asyncio.to_thread(
-                crit_opener, worktree or repo_path, parent or "", name, pr_url
-            )
-        except CritUnavailable as error:
-            raise HTTPException(status_code=409, detail=str(error)) from error
-        return {"opened": True}
 
     @app.post("/api/set-parent", status_code=202)
     async def set_branch_parent(body: api.SetParentRequest) -> dict[str, bool]:

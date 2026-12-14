@@ -1,4 +1,4 @@
-// One changed file of the review, as Crit shows it: a header (collapse, path,
+// One changed file of the review: a header (collapse, path,
 // kind of change, lines, "Viewed") over the file's diff. The diff is fetched
 // once the card is near the screen and the editor is built then, so a review of
 // a hundred files costs what the few on screen cost.

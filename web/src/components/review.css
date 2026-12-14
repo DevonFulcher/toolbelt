@@ -1,4 +1,4 @@
-/* The review view, laid out like Crit: a top bar, a file tree on the left and a card per file. */
+/* The review view: a top bar, a file tree on the left and a card per file. */
 .review { display: grid; grid-template-columns: 300px minmax(0, 1fr); grid-template-areas: "bar bar" "tree body"; column-gap: 16px; margin-top: 12px; }
 .review-topbar { grid-area: bar; position: sticky; top: 0; z-index: 4; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; margin-bottom: 12px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
 /* The gap under the bar is covered too, so no diff text shows between it and a file header. */

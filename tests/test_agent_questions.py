@@ -14,6 +14,7 @@ from toolbelt.autonomous_agents.questions import RunQuestions
 from toolbelt.autonomous_agents.runner import ALLOWED_TOOLS, DECISIONS_SERVER
 from toolbelt.decisions.book import DecisionBook
 from toolbelt.decisions.model import points_from_data
+from toolbelt.git.stack.status import CiState
 from toolbelt.git.stack.store import StackStore, TokenCounts, default_db_path
 from toolbelt.task_claims.resolution import TrackedTask
 
@@ -308,6 +309,61 @@ class TestDispatching:
 
         assert resumed == [(asked.id, "a", run_id)]
         assert r.launched == []  # still held: nothing else starts on the task
+
+    def settled(self, run_id: str, question_id: str):
+        store = StackStore(default_db_path())
+        try:
+            run = store.agent_run(run_id)
+            asked = next(d for d in store.decisions() if d.id == question_id)
+        finally:
+            store.close()
+        assert run is not None
+        return run, asked
+
+    def test_an_answer_for_a_trigger_that_is_gone_is_settled_and_releases_the_task(
+        self,
+    ):
+        resumed: list = []
+        r = self.rig(resumed, a=PrSnapshot(status(ci=CiState.SUCCESS), None))
+        run_id = seed_deciding_run()
+        asked = ask(run_id, answered=True)
+
+        r.tick()
+
+        run, answered = self.settled(run_id, asked.id)
+        assert resumed == []
+        assert run.state == "stopped"
+        assert run.error == "its answer no longer applied: the PR changed"
+        assert answered.delivered_at is not None
+        r.tick()
+        assert r.dispatcher._holding == set()
+
+    def test_an_answer_for_another_trigger_than_the_pr_needs_now_is_not_resumed(self):
+        resumed: list = []
+        r = self.rig(
+            resumed, a=PrSnapshot(status(ci=CiState.SUCCESS, bot_comments=1), None)
+        )
+        run_id = seed_deciding_run()  # a fix_ci run; the PR now needs comments
+        asked = ask(run_id, answered=True)
+
+        r.tick()
+
+        run, answered = self.settled(run_id, asked.id)
+        assert resumed == []
+        assert run.state == "stopped"
+        assert answered.delivered_at is not None
+
+    def test_a_task_with_an_answered_question_says_it_waits_to_be_resumed(self):
+        resumed: list = []
+        r = self.rig(resumed, a=PrSnapshot(status(), None))
+        r.holders["a"] = (holder("agent", "idle"),)
+        ask(seed_deciding_run(), answered=True)
+
+        r.tick()
+
+        reason = r.decision("a").reason
+        assert reason is not None and reason.code == "deciding"
+        assert "answered" in reason.text and "answer it" not in reason.text
 
     def test_it_waits_while_a_person_holds_the_task(self):
         resumed: list = []

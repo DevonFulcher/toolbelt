@@ -775,14 +775,14 @@
           "kind": "park_parked",
           "label": "Parked",
           "tone": "gray",
-          "meaning": "You set the task aside until a time, a PR merging or a task being done.",
+          "meaning": "You set the branch aside until a time or until another branch is merged.",
           "drawn": true
         },
         {
           "kind": "park_none",
           "label": "Not parked",
           "tone": "gray",
-          "meaning": "The task is not parked.",
+          "meaning": "The branch is not parked.",
           "drawn": false
         }
       ],
@@ -1390,12 +1390,12 @@
     "park_parked": {
       "label": "Parked",
       "tone": "gray",
-      "legend": "You set the task aside until a time, a PR merging or a task being done."
+      "legend": "You set the branch aside until a time or until another branch is merged."
     },
     "park_none": {
       "label": "Not parked",
       "tone": "gray",
-      "legend": "The task is not parked."
+      "legend": "The branch is not parked."
     },
     "personal_review_waiting": {
       "label": "Validated",

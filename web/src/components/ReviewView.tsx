@@ -1,6 +1,6 @@
 // The review view: the files changed between two revisions of a repo, laid out
-// as Crit lays them out (a file tree, then every file as a card with its diff in a
-// read-only merge view). The page opens from a cheap list of the files; each
+// as a file tree, then every file as a card with its diff in a
+// read-only merge view. The page opens from a cheap list of the files; each
 // file's diff is fetched, and its editor built, only once its card is near the
 // screen. Hover shows what a language server says about the code under the
 // pointer; Cmd/Ctrl-click opens its definition below. Everything is read from git
@@ -68,7 +68,6 @@ import type { CommentActions } from "./ReviewComments";
 import { ReviewProgressBar } from "./ReviewProgressBar";
 import { ReviewSummary } from "./ReviewSummary";
 import { ReviewFileTree } from "./ReviewFileTree";
-import { ReviewInCritButton } from "./ReviewInCritButton";
 import { readOnlyExtensions } from "./reviewEditor";
 import "./review.css";
 
@@ -751,7 +750,6 @@ export function ReviewPage({ counts }: { counts: Counts }) {
                 </button>
               ))}
             </div>
-            {!COMMIT_ID.test(head) && repoId !== null && <ReviewInCritButton id={`${repoId}:${head}`} name={head} />}
           </div>
           <ReviewFileTree
             files={ordered}

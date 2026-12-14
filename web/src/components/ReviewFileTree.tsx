@@ -1,4 +1,4 @@
-// The review's file tree, as Crit's sidebar: the changed files nested by
+// The review's file tree: the changed files nested by
 // directory, a mark for the file in view, the lines each adds and removes, and
 // a check on the viewed ones.
 import { useMemo, useState } from "react";

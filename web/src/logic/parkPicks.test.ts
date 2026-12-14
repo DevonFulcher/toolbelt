@@ -35,7 +35,7 @@ describe("what a park waits for, in words", () => {
     expect(parkText({ ...base, until: "pr_merged", target: "devon/api", target_pr_number: 12 }).until).toBe(
       "Parked until devon/api (#12) merges",
     );
-    expect(parkText({ ...base, until: "task_done", target: "devon/api" }).until).toBe("Parked until devon/api is done");
+    expect(parkText({ ...base, until: "task_done", target: "devon/api" }).until).toBe("Parked until devon/api is merged");
     const timed = parkText({ ...base, until: "time", at: "2026-12-21T09:00:00Z" });
     expect(timed.until.startsWith("Parked until ")).toBe(true);
     expect(timed.note).toBe("API change");

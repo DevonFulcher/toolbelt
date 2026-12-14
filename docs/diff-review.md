@@ -2,15 +2,14 @@
 
 The **Review** view of `tt ui` shows what changed between two revisions of a
 tracked repo (`base...head`: from where `head` forked off `base`, to `head`).
-The page is laid out like Crit: a top bar (the branch, `N / M files viewed`, a
-Split | Unified toggle, a button that opens the branch in Crit), a file tree on
+The page is laid out as a top bar (the branch, `N / M files viewed`, a
+Split | Unified toggle), a file tree on
 the left (directories nested, each file's `+added -deleted`, a mark on the one
 in view and on viewed ones), and one card per file with its path, kind of
 change and a **Viewed** checkbox. Each file is
 [difftastic](https://difftastic.wilfred.dev)'s structural diff in a read-only
 merge view. You can comment and give a verdict in the view itself (see
-[Comments and a verdict](#comments-and-a-verdict)); **Review in crit** still
-opens the branch in Crit. A branch card's **review changes →** opens the view
+[Comments and a verdict](#comments-and-a-verdict)). A branch card's **review changes →** opens the view
 for that branch against its parent.
 
 **Viewed** marks are kept on the server (`review_viewed.db` in the state dir),

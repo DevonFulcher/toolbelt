@@ -184,21 +184,6 @@ describe("a card's labelled slots", () => {
     expect(a.descendants[2]).toBe("1");
   });
 
-  test("a branch card has a Review in crit button, with or without a parent, that asks the server to open crit", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, status: 202, json: async () => ({ opened: true }) })));
-    showCards([branch(1, "devon/a"), branch(1, "devon/b", { parent: "main" })]);
-    const card = (name: string) => document.querySelector(`article[data-id="1:${name}"]`) as HTMLElement;
-
-    expect(within(card("devon/a")).getByRole("button", { name: "Review in crit" })).toBeEnabled();
-    fireEvent.click(within(card("devon/b")).getByRole("button", { name: "Review in crit" }));
-
-    await waitFor(() => expect(fetch).toHaveBeenCalled());
-    expect(vi.mocked(fetch).mock.calls[0][0]).toBe("/api/review-in-crit");
-    expect(JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body))).toEqual({ id: "1:devon/b" });
-    await waitFor(() => expect(within(card("devon/b")).getByRole("button", { name: "Review in crit" })).toBeEnabled());
-    vi.unstubAllGlobals();
-  });
-
   test("a branch has a Review in toolbelt link to the Review tab, against its parent or origin/main when it has none", () => {
     showCards([branch(1, "devon/a"), branch(1, "devon/b", { parent: "main" })]);
     const card = (name: string) => document.querySelector(`article[data-id="1:${name}"]`) as HTMLElement;
@@ -209,19 +194,6 @@ describe("a card's labelled slots", () => {
     expect(params("devon/a").get("base")).toBe("origin/main");
     expect(params("devon/a").get("head")).toBe("devon/a");
     expect(params("devon/b").get("base")).toBe("main");
-  });
-
-  test("when crit cannot be opened the card says why", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => ({ ok: false, status: 409, json: async () => ({ detail: "crit is not installed" }) })),
-    );
-    showCards([branch(1, "devon/a")]);
-
-    fireEvent.click(screen.getByRole("button", { name: "Review in crit" }));
-
-    expect(await screen.findByRole("alert")).toHaveTextContent("crit is not installed");
-    vi.unstubAllGlobals();
   });
 
   test("Human comments and Address review link to the one review comment, or to the PR when there are several", () => {
@@ -2506,7 +2478,7 @@ describe("the card of a removed branch's merged PR", () => {
   });
 });
 
-describe("parking a task", () => {
+describe("parking a branch", () => {
   const parkInfo = (over: Partial<NonNullable<LoadedStatus["park"]>> = {}): NonNullable<LoadedStatus["park"]> => ({
     until: "time",
     at: "2026-12-21T09:00:00Z",
@@ -2540,7 +2512,8 @@ describe("parking a task", () => {
     vi.unstubAllGlobals();
   });
 
-  test("waiting for a PR offers the other branches that have one", () => {
+  test("waiting for a branch to be merged offers the other branches, with their PR when they have one, and parks on it", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, status: 200, json: async () => parkInfo() })));
     showCards([
       branch(1, "devon/a", { status: withLaneStates(pr(), laneState("park", "park_none")) }),
       branch(1, "devon/b", { status: pr({ pr_number: 7 }) }),
@@ -2549,10 +2522,21 @@ describe("parking a task", () => {
     fireEvent.click(parkSlot().getByRole("button", { name: "Park" }));
     const dialog = within(screen.getByRole("dialog"));
 
-    fireEvent.click(dialog.getByRole("radio", { name: "Until a PR is merged" }));
+    expect(dialog.queryByRole("radio", { name: /PR is merged|task is done/ })).toBeNull();
+    fireEvent.click(dialog.getByRole("radio", { name: "Until a branch is merged" }));
 
-    const options = within(dialog.getByRole("combobox")).getAllByRole("option");
-    expect(options.map((option) => option.textContent)).toEqual(["Choose a branch…", "devon/b (#7)"]);
+    const select = dialog.getByRole("combobox", { name: "Branch to wait for" });
+    expect(within(select).getAllByRole("option").map((option) => option.textContent)).toEqual([
+      "Choose a branch…",
+      "devon/b (#7)",
+      "devon/c",
+    ]);
+    fireEvent.change(select, { target: { value: "1:devon/c" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Park" }));
+
+    await waitFor(() => expect(fetch).toHaveBeenCalled());
+    expect(body()).toMatchObject({ id: "1:devon/a", until: "task_done", target: "1:devon/c", at: null });
+    vi.unstubAllGlobals();
   });
 
   test("a parked card says until when and why, offers Unpark, and flags what needs you anyway", async () => {

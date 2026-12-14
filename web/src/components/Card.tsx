@@ -38,7 +38,6 @@ import { DecisionsDialog } from "./DecisionsDialog";
 import { RefreshButton } from "./RefreshButton";
 import { ParkControls } from "./ParkControls";
 import { RemoveBranchControls } from "./RemoveBranchControls";
-import { ReviewInCritButton } from "./ReviewInCritButton";
 import { ReviewProgressBar } from "./ReviewProgressBar";
 import { SetParentControls } from "./SetParentControls";
 import { SlackDialog } from "./SlackDialog";
@@ -316,7 +315,6 @@ export const Card = memo(
               </a>
             )}{" "}
             <div className="branch-actions">
-              <ReviewInCritButton id={id} name={branch.name} />
               <ReviewInToolbeltLink id={id} />
               {extras?.set_parent && <SetParentControls id={id} name={branch.name} info={extras.set_parent} />}
               {extras?.remove && <RemoveBranchControls id={id} name={branch.name} info={extras.remove} />}
@@ -625,7 +623,7 @@ function NextSlot({
   );
 }
 
-/** When and why a parked task comes back, and, in red, what needs you anyway
+/** When and why a parked branch comes back, and, in red, what needs you anyway
  *  (a failing check, a conflict or requested changes do not end a park). */
 function ParkChips({ park, wouldBe }: { park: ParkInfo; wouldBe: NextActionInfo["would_be"] | undefined }) {
   const text = parkText(park);
@@ -819,8 +817,7 @@ function ReassignButton({ id }: { id: string }) {
 }
 
 /** "Review in toolbelt": opens the Review tab of the branch against its parent
- * (the in-app counterpart of "Review in crit"), or against origin/main for a
- * branch with no parent. */
+ * or against origin/main for a branch with no parent. */
 function ReviewInToolbeltLink({ id }: { id: string }) {
   const store = useAppStore();
   const branch = useApp((s) => s.branchesById[id]);

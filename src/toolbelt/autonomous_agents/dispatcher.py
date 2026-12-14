@@ -208,6 +208,8 @@ class Dispatcher:
         #: The tasks an agent's question holds (see ``RunQuestions.holding``),
         #: as of the last pass.
         self._holding: set[str] = set()
+        #: The part of ``_holding`` whose question is answered.
+        self._answered_waiting: set[str] = set()
         self._tasks = tasks
         self._fetch = fetch
         self._holders = holders
@@ -386,6 +388,9 @@ class Dispatcher:
         if self._questions is not None:
             await asyncio.to_thread(self._questions.settle_orphans)
             self._holding = await asyncio.to_thread(self._questions.holding)
+            self._answered_waiting = await asyncio.to_thread(
+                self._questions.answered_waiting
+            )
         self.decisions = await asyncio.to_thread(
             self._decide_all, tasks, snapshots, world
         )
@@ -421,6 +426,16 @@ class Dispatcher:
                 if on_branch
                 else agent_trigger(snapshot.status, self._wall_clock())
             )
+            if not on_branch and (
+                snapshot.status.pr is not PrState.OPEN or trigger != prior.trigger
+            ):
+                # The answer was for another job than the PR needs now (the
+                # branch may have moved on): settle it so the hold ends and a
+                # new run decides on the PR as it is.
+                await asyncio.to_thread(
+                    self._questions.settle_stale, answered, prior, self._wall_clock()
+                )
+                continue
             if trigger is None:
                 continue
             state = await asyncio.to_thread(self._inspect, item)
@@ -739,6 +754,7 @@ class Dispatcher:
             if snapshot is not None
             else None,
             deciding=task.task_id in self._holding,
+            answered=task.task_id in self._answered_waiting,
             has_pr=snapshot is not None and snapshot.status.pr is not PrState.NONE,
         )
 

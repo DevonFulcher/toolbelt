@@ -1,6 +1,5 @@
-// Park a task from its card (see docs/parking.md): a Park button opens a dialog
-// to choose when it comes back (a time, another task's PR merging, another task
-// being done) and why; a parked card has Unpark. Parking is a quick write: the
+// Park a branch from its card (see docs/parking.md): a Park button opens a dialog
+// to choose when it comes back (a time, or another branch being merged) and why; a parked card has Unpark. Parking is a quick write: the
 // button is disabled and says what it is doing while the request is out, and
 // the card changes through the live stream.
 import { useState } from "react";
@@ -28,11 +27,11 @@ export function ParkControls({ id, name, park }: { id: string; name: string; par
   return (
     <>
       {park === null ? (
-        <PillButton title="Set this task aside until a time, a PR merging or a task being done" onClick={() => setOpen(true)}>
+        <PillButton title="Set this branch aside until a time or until another branch is merged" onClick={() => setOpen(true)}>
           Park
         </PillButton>
       ) : (
-        <PillButton disabled={working} title="Take this task back now" onClick={unpark}>
+        <PillButton disabled={working} title="Take this branch back now" onClick={unpark}>
           {working ? "Unparking…" : "Unpark"}
         </PillButton>
       )}
@@ -47,7 +46,7 @@ export function ParkControls({ id, name, park }: { id: string; name: string; par
 }
 
 /** The tracked branches this one can wait for, as `id\tlabel` lines in one string so the selector's result is stable. */
-function useTargets(id: string, until: ParkUntil): { id: string; label: string }[] {
+function useTargets(id: string): { id: string; label: string }[] {
   const joined = useApp((s) => {
     const mine = s.branchesById[id];
     if (!mine) return "";
@@ -56,8 +55,7 @@ function useTargets(id: string, until: ParkUntil): { id: string; label: string }
         const status = s.statuses[other.id];
         if (other.id === id || other.removed || status?.load !== "loaded") return false;
         if (status.next.kind === "done") return false;
-        // A PR to merge needs a PR; a task to finish only needs a task.
-        return until === "pr_merged" ? status.pr_number !== null : true;
+        return true;
       })
       .map((other) => {
         const status = s.statuses[other.id];
@@ -81,7 +79,7 @@ function ParkDialog({ id, name, onClose }: { id: string; name: string; onClose: 
   const [note, setNote] = useState("");
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const targets = useTargets(id, until);
+  const targets = useTargets(id);
   const chosen = targets.some((option) => option.id === target) ? target : "";
   const when = fromLocalInput(at);
   const ready = until === "time" ? when !== null && when.getTime() > Date.now() : chosen !== "";
@@ -115,12 +113,8 @@ function ParkDialog({ id, name, onClose }: { id: string; name: string; onClose: 
           time
         </label>
         <label>
-          <input type="radio" name="park-until" checked={until === "pr_merged"} onChange={() => setUntil("pr_merged")} />{" "}
-          Until a PR is merged
-        </label>
-        <label>
           <input type="radio" name="park-until" checked={until === "task_done"} onChange={() => setUntil("task_done")} />{" "}
-          Until a task is done
+          Until a branch is merged
         </label>
       </fieldset>
       {until === "time" ? (
@@ -149,11 +143,11 @@ function ParkDialog({ id, name, onClose }: { id: string; name: string; onClose: 
       ) : (
         <p>
           <label>
-            {until === "pr_merged" ? "PR of" : "Task"}{" "}
+            Branch{" "}
             <StableSelect
               value={chosen}
               disabled={sending}
-              ariaLabel={until === "pr_merged" ? "Branch whose PR to wait for" : "Task to wait for"}
+              ariaLabel="Branch to wait for"
               options={[
                 { value: "", label: "Choose a branch…" },
                 ...targets.map((option) => ({ value: option.id, label: option.label })),

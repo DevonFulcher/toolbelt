@@ -7,6 +7,7 @@ whose question was deleted has nothing to resume with and is settled as stopped.
 """
 
 from collections.abc import Callable
+from datetime import datetime
 
 from toolbelt.decisions.model import Decision
 from toolbelt.git.stack.store import AgentRun, StackStore
@@ -27,6 +28,15 @@ class RunQuestions:
                 for d in store.decisions()
                 if d.status == "pending" or self._awaiting_resume(d)
             }
+        finally:
+            store.close()
+
+    def answered_waiting(self) -> set[str]:
+        """The tasks in ``holding`` whose question is answered: only the run's
+        resume is left."""
+        store = self._open()
+        try:
+            return {d.task_id for d in store.decisions() if self._awaiting_resume(d)}
         finally:
             store.close()
 
@@ -52,6 +62,22 @@ class RunQuestions:
                 if run is not None and run.state == "deciding":
                     found.append((decision, run))
             return found
+        finally:
+            store.close()
+
+    def settle_stale(self, answered: Decision, prior: AgentRun, at: datetime) -> None:
+        """Settles an answered question whose run can no longer be resumed with
+        it (the PR no longer asks for what the run was doing): the answer is
+        marked delivered and the run stopped, which releases the task so a new
+        run decides on what the PR needs now."""
+        store = self._open()
+        try:
+            store.settle_deciding_run(
+                prior.run_id,
+                state="stopped",
+                error="its answer no longer applied: the PR changed",
+            )
+            store.mark_decision_delivered(answered.id, at)
         finally:
             store.close()
 

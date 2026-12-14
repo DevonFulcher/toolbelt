@@ -41,7 +41,7 @@ export function fromLocalInput(value: string): Date | null {
 }
 
 export interface ParkText {
-  /** "Parked until Mon, Dec 21, 9:00 AM", "Parked until #123 merges", "Parked until feature-x is done". */
+  /** "Parked until Mon, Dec 21, 9:00 AM", "Parked until #123 merges", "Parked until feature-x is merged". */
   until: string;
   note: string;
 }
@@ -60,7 +60,7 @@ export function parkText(park: {
   } else if (park.until === "pr_merged") {
     until = `Parked until ${park.target}${park.target_pr_number !== null ? ` (#${park.target_pr_number})` : ""} merges`;
   } else {
-    until = `Parked until ${park.target} is done`;
+    until = `Parked until ${park.target} is merged`;
   }
   return { until, note: park.note };
 }
