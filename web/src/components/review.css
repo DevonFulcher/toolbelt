@@ -39,7 +39,7 @@
 
 .review-card { border: 1px solid var(--line); border-radius: 8px; background: var(--card); scroll-margin-top: 64px; min-width: 0; }
 .review-card[data-viewed="true"] { opacity: 0.75; }
-.review-card-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px; min-width: 0; }
+.review-card-head { position: sticky; top: 64px; z-index: 3; background: var(--card); border-radius: 8px 8px 0 0; display: flex; align-items: center; gap: 8px; padding: 8px 12px; min-width: 0; }
 .review-card-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 13px ui-monospace, monospace; }
 .review-chevron { flex: none; width: 18px; height: 18px; border: 0; background: none; cursor: pointer; position: relative; }
 .review-chevron::before { content: ""; position: absolute; left: 4px; top: 5px; border-left: 5px solid transparent; border-right: 5px solid transparent; border-top: 6px solid var(--muted); }
