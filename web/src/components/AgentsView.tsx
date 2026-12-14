@@ -23,6 +23,7 @@ export const TRIGGER_LABEL: Record<AgentTrigger, string> = {
   implement: "Implement",
   curate: "Curate guidelines",
   work: "Chat on a task",
+  review: "Review comment",
 };
 
 /** The job a run or decision covers: every issue it takes on (the trigger alone when there are none). */

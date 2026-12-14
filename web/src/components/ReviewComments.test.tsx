@@ -70,6 +70,13 @@ describe("CommentCard", () => {
     expect(screen.queryByRole("button")).toBeNull();
   });
 
+  test("says an agent is being started when the comment starts the branch's first session", () => {
+    render(<CommentCard comment={{ ...sent, state: "starting" }} actions={actions()} />);
+
+    expect(screen.getByText("Starting an agent…")).toBeInTheDocument();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
   test("shows the agent working, then its answer, and dismisses the comment saying so while it does", () => {
     const remove = vi.fn(() => new Promise<void>(() => undefined));
     const view = render(<CommentCard comment={{ ...sent, state: "working" }} actions={actions({ remove })} />);

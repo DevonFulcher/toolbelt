@@ -2,7 +2,11 @@
 
 Parking sets a branch aside: what waits on you is not yours until a time passes
 or another branch is merged. Parking changes only whose
-turn it is. CI, the PR, reviewers and agents carry on as before.
+turn it is. CI, the PR and reviewers carry on as before. Autonomous agents do
+not: the dispatcher starts no run on a parked branch (reason `parked`, "This
+branch is parked until ...: unpark it or wait"), and does not resume an answered
+question, until the park ends. What you start yourself still works: **Run an
+agent anyway**, a message to a run and a review comment.
 
 ## What a parked branch looks like
 

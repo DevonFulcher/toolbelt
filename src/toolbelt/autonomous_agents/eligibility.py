@@ -17,6 +17,7 @@ from typing import Literal
 
 from toolbelt.autonomous_agents.limits import (
     IMPLEMENT,
+    REVIEW_CHAT,
     TRIGGERS,
     VALIDATE,
     WORK,
@@ -38,6 +39,7 @@ type ReasonCode = Literal[
     "has_pr",
     "working",
     "deciding",
+    "parked",
     "draft",
     "inactive",
     "claimed",
@@ -98,6 +100,12 @@ class TaskFacts:
     #: The branch has a PR, of any state (a validate run is for a branch that
     #: has none).
     has_pr: bool = False
+    #: What the branch's active park waits for, worded to follow "parked"
+    #: ("until Mon 09:00", "until <branch> is merged"); ``None``: not parked.
+    parked: str | None = None
+
+    def parked_text(self) -> str:
+        return f"This branch is parked {self.parked}: unpark it or wait."
 
     def deciding_text(self) -> str:
         if self.answered:
@@ -246,6 +254,7 @@ def global_blockers(world: World) -> list[Reason]:
 #: run limit.
 OVERRIDABLE: frozenset[ReasonCode] = frozenset(
     {
+        "parked",
         "draft",
         "inactive",
         "thrash",
@@ -320,6 +329,8 @@ def _reasons(task: TaskFacts, world: World) -> Iterator[Reason]:
     if task.deciding:
         yield Reason("deciding", task.deciding_text())
         return
+    if task.parked is not None:
+        yield Reason("parked", task.parked_text())
     if task.pr_draft:
         yield Reason("draft", "The PR is a draft: agents leave drafts to you.")
     if task.last_commit_at is None:
@@ -418,10 +429,15 @@ def resume_blocker(task: TaskFacts, world: World) -> Reason | None:
     if not world.enabled:
         return Reason("disabled", "Autonomous agents are switched off.")
     # Validate and implement runs are resumed on a branch that has no PR.
-    if task.action_kind not in (VALIDATE, IMPLEMENT, WORK) and not task.pr_open:
+    if (
+        task.action_kind not in (VALIDATE, IMPLEMENT, WORK, REVIEW_CHAT)
+        and not task.pr_open
+    ):
         return Reason("pr_not_open", "The PR is not open.")
     if any(r.task_id == task.task_id and r.state == "running" for r in world.runs):
         return Reason("working", "An agent is working on this now.")
+    if task.parked is not None:
+        return Reason("parked", task.parked_text())
     if task.claimed_by_other:
         return Reason("claimed", "A person or an agent session holds this task.")
     if not task.has_worktree:

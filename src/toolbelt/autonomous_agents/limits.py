@@ -39,6 +39,12 @@ IMPLEMENT = "implement"
 #: for it. Not one of ``TRIGGERS``: only a person starts it.
 WORK = "work"
 
+#: The trigger recorded for a chat that a comment on a branch's diff starts when
+#: no agent has worked on the branch yet (``toolbelt.ui.review_ask``): the
+#: comment is the first message and later comments continue the session. Not
+#: one of ``TRIGGERS``: only a person starts it.
+REVIEW_CHAT = "review"
+
 
 class AgentLimits(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)

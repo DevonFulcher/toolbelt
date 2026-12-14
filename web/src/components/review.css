@@ -98,7 +98,7 @@
 .review-thread { border-left-color: var(--purple); }
 .review-thread[data-resolved="true"] { opacity: 0.7; }
 .review-comment-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; }
-.review-badge[data-state="sending"], .review-badge[data-state="working"] { color: var(--amber); border-color: var(--amber); }
+.review-badge[data-state="sending"], .review-badge[data-state="starting"], .review-badge[data-state="working"] { color: var(--amber); border-color: var(--amber); }
 .review-badge[data-state="answered"] { color: var(--teal); border-color: var(--teal); }
 .review-badge[data-state="failed"] { color: var(--red); border-color: var(--red); }
 .review-comment[data-state="failed"] { border-left-color: var(--red); }

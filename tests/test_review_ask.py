@@ -20,6 +20,7 @@ NOW = datetime(2026, 10, 13, 17, 0, tzinfo=UTC)
 class FakeDispatcher:
     def __init__(self) -> None:
         self.chats: list[tuple[str, str]] = []
+        self.begun: list[tuple[int, str, str]] = []
         self.refuse: Reason | None = None
 
     async def chat_now(self, prior: AgentRun, text: str) -> str:
@@ -27,6 +28,12 @@ class FakeDispatcher:
             raise OverrideRefused(self.refuse)
         self.chats.append((prior.run_id, text))
         return "new-run"
+
+    async def begin_chat(self, repo_id: int, branch: str, text: str) -> str:
+        if self.refuse is not None:
+            raise OverrideRefused(self.refuse)
+        self.begun.append((repo_id, branch, text))
+        return "first-run"
 
 
 class FakeRunner:
@@ -116,11 +123,33 @@ async def test_a_comment_continues_the_branchs_newest_session(rig) -> None:
 
 
 @on_a_loop
-async def test_a_branch_no_agent_has_worked_on_has_no_session_to_ask(rig) -> None:
+async def test_the_first_comment_on_a_branch_with_no_session_starts_one(rig) -> None:
     rig.run(session=None)
     rig.run(trigger="propose", session="p")
+    assert not rig.chat.has_session(1, "devon/a")
 
-    with pytest.raises(ReviewRefused, match="No agent has worked on this branch"):
+    assert await rig.chat.send(1, "devon/a", "Why?") == "first-run"
+
+    assert rig.dispatcher.begun == [(1, "devon/a", "Why?")]
+    assert rig.dispatcher.chats == []
+
+
+@on_a_loop
+async def test_the_second_comment_resumes_the_session_the_first_started(rig) -> None:
+    first = rig.run(trigger="review", session="s")
+    assert rig.chat.has_session(1, "devon/a")
+
+    await rig.chat.send(1, "devon/a", "And this?")
+
+    assert rig.dispatcher.chats == [(first, "And this?")]
+    assert rig.dispatcher.begun == []
+
+
+@on_a_loop
+async def test_a_refusal_to_start_the_first_session_is_the_reason_shown(rig) -> None:
+    rig.dispatcher.refuse = Reason("working", "An agent is working on this now.")
+
+    with pytest.raises(ReviewRefused, match="An agent is working on this now."):
         await rig.chat.send(1, "devon/a", "Why?")
 
 

@@ -8,6 +8,7 @@ export type AgentReasonCode =
   | "has_pr"
   | "working"
   | "deciding"
+  | "parked"
   | "draft"
   | "inactive"
   | "claimed"
@@ -25,7 +26,15 @@ export type AgentReasonCode =
   | "screen_locked"
   | "backoff";
 export type AgentTrigger =
-  "resolve_conflicts" | "resolve_comments" | "fix_ci" | "validate" | "propose" | "implement" | "curate" | "work";
+  | "resolve_conflicts"
+  | "resolve_comments"
+  | "fix_ci"
+  | "validate"
+  | "propose"
+  | "implement"
+  | "curate"
+  | "work"
+  | "review";
 export type ValidateResult = "pass" | "fail";
 export type AgentRunState =
   "running" | "succeeded" | "failed" | "timed_out" | "cap_reached" | "stopped" | "abandoned" | "deciding";
@@ -1845,7 +1854,7 @@ export interface ReviewComment {
   reply: string | null;
   side: "old" | "new" | "file";
   start_line: number;
-  state: "sending" | "working" | "answered" | "failed";
+  state: "sending" | "starting" | "working" | "answered" | "failed";
 }
 /**
  * The body of ``POST /api/review/comments``.

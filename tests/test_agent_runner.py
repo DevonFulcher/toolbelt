@@ -424,6 +424,16 @@ def test_instructions_carry_the_pr_the_worktree_and_the_ground_rules():
     )  # LIMITS has a 1 s limit
 
 
+def test_a_review_chat_is_told_to_answer_the_comment_and_its_prompt_is_the_comment():
+    review = decision("review", brief="Comment on a.py:3\n\nWhy?")
+
+    text = build_instructions(review, LIMITS)
+
+    assert "answering the review comments" in text and "/wt/api/a" in text
+    assert "Do not commit, push or open a pull request" in text
+    assert build_prompt(review) == "Comment on a.py:3\n\nWhy?"
+
+
 def test_where_a_fix_goes_depends_on_the_prs_state():
     ready = build_instructions(decision(approved=False), LIMITS)
     approved = build_instructions(decision(approved=True), LIMITS)

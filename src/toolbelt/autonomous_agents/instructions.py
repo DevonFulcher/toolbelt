@@ -4,7 +4,13 @@ adapted for a run that nobody supervises."""
 import json
 
 from toolbelt.autonomous_agents.dispatcher import Decision
-from toolbelt.autonomous_agents.limits import IMPLEMENT, VALIDATE, WORK, AgentLimits
+from toolbelt.autonomous_agents.limits import (
+    IMPLEMENT,
+    REVIEW_CHAT,
+    VALIDATE,
+    WORK,
+    AgentLimits,
+)
 
 TRAILER = "Co-Authored-By: AI Assistant <noreply@ai>"
 
@@ -385,6 +391,23 @@ Do not use more than {turns} turns or about {minutes} minutes in one turn.
 """
 
 
+_REVIEW_CHAT = """\
+You are an agent answering the review comments Devon Fulcher leaves on the diff \
+of branch `{branch}` of the repo `{repo}`. You work in its checkout: {worktree}. \
+Work only there. Follow the repository's own guidance (the CLAUDE.md files) \
+exactly as an interactive session would.
+
+Each message is one comment: the file, the lines and what he wrote. Answer it \
+in plain text, from the code. Change code only when the comment asks for a \
+change; then make it, run the repo's checks for what you touched and say what \
+you changed. Do not commit, push or open a pull request. Where the guidance \
+says to ask the user, say so in your answer and stop: he answers with his next \
+comment.
+
+Do not use more than {turns} turns or about {minutes} minutes in one turn.
+"""
+
+
 def _issues(decision: Decision) -> tuple[str, ...]:
     """What a PR run covers; a decision made without ``issues`` covers its
     ``trigger``."""
@@ -401,6 +424,14 @@ def build_instructions(decision: Decision, limits: AgentLimits) -> str:
             repo=decision.repo,
             turns=limits.implement_run_turns,
             minutes=limits.implement_timeout_seconds // 60,
+        )
+    if decision.trigger == REVIEW_CHAT:
+        return _REVIEW_CHAT.format(
+            worktree=decision.worktree,
+            branch=decision.branch,
+            repo=decision.repo,
+            turns=limits.run_turns,
+            minutes=limits.run_timeout_seconds // 60,
         )
     if decision.trigger == VALIDATE:
         return _build_validate(decision, limits)
@@ -438,7 +469,7 @@ _PROMPTS = {
 
 
 def build_prompt(decision: Decision) -> str:
-    if decision.trigger == WORK:
+    if decision.trigger in (WORK, REVIEW_CHAT):
         return decision.brief or "Work on this task."
     if decision.trigger == IMPLEMENT:
         return (

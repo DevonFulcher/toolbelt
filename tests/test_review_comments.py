@@ -32,10 +32,20 @@ class FakeChat:
     def __init__(self) -> None:
         self.sent: list[str] = []
         self.refuse: str | None = None
+        #: Whether the branch has a session to continue (a send makes one).
+        self.session = True
+        #: While set and not open, a send waits.
+        self.gate: asyncio.Event | None = None
         self.runs: dict[str, FakeRun] = {}
         self._ended: dict[str, asyncio.Event] = {}
 
+    def has_session(self, repo_id: int, branch: str) -> bool:
+        return self.session
+
     async def send(self, repo_id: int, branch: str, text: str) -> str:
+        if self.gate is not None:
+            await self.gate.wait()
+        self.session = True
         if self.refuse is not None:
             raise ReviewRefused(self.refuse)
         self.sent.append(text)
@@ -244,6 +254,23 @@ def test_a_comment_is_sent_to_the_agent_and_its_answer_shown(rig, chat):
     assert answered["error"] is None
     r.client.delete(f"/api/review/comments/{added.json()['id']}")
     assert listed(r)["comments"] == []
+
+
+def test_the_first_comment_on_a_branch_with_no_session_reads_starting_an_agent(
+    rig, chat
+):
+    r = rig
+    chat.session = False
+    chat.gate = asyncio.Event()
+
+    added = comment(r).json()
+
+    wait_for_state(r, added["id"], "starting")
+    r.client.portal.call(chat.gate.set)
+    wait_for_state(r, added["id"], "working")
+    assert chat.session
+    second = comment(r, body="Second").json()
+    assert state_of_comment(r, second["id"])["state"] in ("sending", "working")
 
 
 def test_the_page_is_told_each_time_a_comment_moves_on(rig, chat):

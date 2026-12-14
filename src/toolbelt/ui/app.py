@@ -1257,12 +1257,14 @@ def create_app(
             launching=_agents_launching,
             questions=RunQuestions(lambda: StackStore(default_db_path())),
             chat=lambda text, decision, prior: _chat_run(runner, text, decision, prior),
+            begin=runner.start,
             resume=lambda answered, decision, prior: _resume_run(
                 runner, answered, decision, prior
             ),
             parent_of=lambda repo_id, branch: _all_parents(repo_id).get(branch),
             github_wait=lambda: requests.blocked("graphql"),
             saved=saved_lookup,
+            park=lambda repo_id, branch: parking.get(repo_id, branch),
             explain_ci=ci_explainer(
                 lambda query, variables: requests.graphql(
                     query, variables, caller="ci_history"

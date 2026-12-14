@@ -30,6 +30,7 @@ card (with when it clears, if it clears by itself):
 | PR not open | merged and closed PRs are left alone |
 | working | a run is already on the task: it shows under "An agent is on these", whatever else its run changes (a dirty worktree) |
 | deciding | an agent asked a question about the task (or its answer is waiting for the run to be resumed): answer or delete it first, see [decisions](decisions.md) |
+| parked | the branch is parked (see [parking](parking.md)): the dispatcher starts no run on it and no answered question is resumed until the park ends (its time, its awaited branch, a pending decision or its own PR merging) or you unpark it. "Run an agent anyway", a message to a run and a review comment still work |
 | draft | agents only work on PRs that are ready for review; a draft is left to you, and sits under "No agent is on these" |
 | inactive | the branch was not committed to within 3 working days (weekends do not count) |
 | claimed | a person, or an interactive agent session, holds the task |
@@ -91,7 +92,7 @@ a fresh lookup and wait for one.
 
 With "Start runs" off, a task nothing holds back reads "An agent could take this, but Start runs is off" and has a **Run an agent now** button.
 
-A held-back task whose reason is one of draft, inactive, thrash, runs per
+A held-back task whose reason is one of parked, draft, inactive, thrash, runs per
 commit / per day, spend per task per day, screen asleep / locked or back-off has
 a **Run an agent anyway** button. It starts a run on that task right away, even
 with "Start runs" off, and the run counts toward the limits like any other.
@@ -187,7 +188,8 @@ a claim like any run, and its own caps (see Limits). It is a manual action
 like "Run an agent anyway": "Start runs" off, a draft, an inactive branch, the
 per-task limits, the screen and a closed or merged PR do not stop it. What
 does: the session has a run working (409 at once, with the reason), no session
-(a run that never started), a proposer run, and, answered after the 202 by a
+(a run that never started; a review comment on a branch with none starts one, see
+`docs/diff-review.md`), a proposer run, and, answered after the 202 by a
 `run_message_failed {run_id, reason}` event, someone else holding the task, a
 missing or mid-merge worktree, signed out, or the daily or monthly dollar
 limit of all agents. A dirty worktree is not refused: the session's own

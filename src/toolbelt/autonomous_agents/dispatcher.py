@@ -42,13 +42,20 @@ from toolbelt.autonomous_agents.eligibility import (
     resume_blocker,
     validate_blocker,
 )
-from toolbelt.autonomous_agents.limits import IMPLEMENT, VALIDATE, WORK, AgentLimits
+from toolbelt.autonomous_agents.limits import (
+    IMPLEMENT,
+    REVIEW_CHAT,
+    VALIDATE,
+    WORK,
+    AgentLimits,
+)
 from toolbelt.autonomous_agents.questions import RunQuestions
 from toolbelt.autonomous_agents.screen import ScreenState
 from toolbelt.decisions.model import Decision as AskedDecision
 from toolbelt.git.stack.status import BranchStatus, PrState, ReviewState
 from toolbelt.git.stack.store import AgentRun
 from toolbelt.logger import logger
+from toolbelt.parking.model import Park, condition_text
 from toolbelt.task_claims.resolution import TrackedTask
 from toolbelt.ui.claims_feed import BranchHolder
 from toolbelt.ui.live_status import SavedStatusReader, StatusFetcher
@@ -189,12 +196,17 @@ class Dispatcher:
         explain_ci: CiExplainer | None = None,
         questions: RunQuestions | None = None,
         chat: Callable[[str, Decision, AgentRun], Awaitable[str]] | None = None,
+        begin: Callable[[Decision], Awaitable[str]] | None = None,
         resume: Callable[[AskedDecision, Decision, AgentRun], Awaitable[None]]
         | None = None,
         parent_of: Callable[[int, str], str | None] = lambda repo_id, branch: None,
         github_wait: Callable[[], float] = lambda: 0.0,
         saved: SavedStatusReader = lambda branch, root: None,
+        park: Callable[[int, str], Park | None] = lambda repo_id, branch: None,
     ) -> None:
+        #: A branch's active park (see ``toolbelt.parking``): autonomous runs
+        #: leave a parked branch alone; a person's own actions do not.
+        self._park = park
         #: A task's last good lookup, for a fetch that failed (see ``_refresh``).
         self._saved = saved
         #: Seconds until GitHub's rate limit allows a PR lookup again (0: it
@@ -206,6 +218,8 @@ class Dispatcher:
         self._parent_of = parent_of
         self._questions = questions
         self._chat = chat
+        #: Starts a branch's first chat run (see ``begin_chat``).
+        self._begin = begin
         #: Called with the run and why when a message sent to it could not be
         #: delivered.
         self.on_message_failed: Callable[[str, str], None] | None = None
@@ -425,7 +439,7 @@ class Dispatcher:
             if item is None or snapshot is None:
                 continue
             # Validate and implement runs work on a branch with no PR.
-            on_branch = prior.trigger in (VALIDATE, IMPLEMENT, WORK)
+            on_branch = prior.trigger in (VALIDATE, IMPLEMENT, WORK, REVIEW_CHAT)
             issues = (
                 () if on_branch else agent_issues(snapshot.status, self._wall_clock())
             )
@@ -666,7 +680,29 @@ class Dispatcher:
         ``OverrideRefused`` when a reason that stays is true."""
         if self._chat is None:
             raise OverrideRefused(Reason("disabled", "Nothing can start runs here."))
-        key = (prior.repo_id, prior.branch)
+        decision = await self._chat_decision(
+            (prior.repo_id, prior.branch),
+            prior.trigger,
+            work_item_id=prior.work_item_id,
+        )
+        return await self._chat(text, decision, prior)
+
+    async def begin_chat(self, repo_id: int, branch: str, text: str) -> str:
+        """Start a branch's first agent session: a ``REVIEW_CHAT`` run in its
+        worktree with ``text`` as its first message, under the same checks as
+        a message sent to a session (``eligibility.chat_blocker``), and return
+        the run's id. Raises ``OverrideRefused`` when a reason that stays is
+        true."""
+        if self._begin is None:
+            raise OverrideRefused(Reason("disabled", "Nothing can start runs here."))
+        decision = await self._chat_decision((repo_id, branch), REVIEW_CHAT)
+        return await self._begin(dataclasses.replace(decision, brief=text))
+
+    async def _chat_decision(
+        self, key: tuple[int, str], trigger: str, *, work_item_id: str | None = None
+    ) -> Decision:
+        """The decision for a chat on the task, once ``chat_blocker`` allows it
+        (``OverrideRefused`` otherwise)."""
         tasks = await asyncio.to_thread(self._tasks)
         item = next((t for t in tasks if t.task.key == key), None)
         if item is None:
@@ -691,36 +727,28 @@ class Dispatcher:
             snapshot = None
         world = await asyncio.to_thread(self._world, self._wall_clock())
         world = dataclasses.replace(world, auth_ok=self._auth_ok())
-        facts = self._facts(item, snapshot, prior.trigger, state)
+        facts = self._facts(item, snapshot, trigger, state)
         reason = chat_blocker(facts, world)
         if reason is not None:
             raise OverrideRefused(reason)
         task = item.task
-        return await self._chat(
-            text,
-            Decision(
-                task_id=task.task_id,
-                repo_id=task.repo_id,
-                repo=task.repo_name,
-                branch=task.branch,
-                trigger=prior.trigger,
-                reason=None,
-                head_sha=state.head_sha,
-                decided_at=world.now,
-                work_item_id=prior.work_item_id,
-                pr_number=snapshot.facts.number
-                if snapshot and snapshot.facts
-                else None,
-                pr_url=snapshot.status.url if snapshot else None,
-                base_ref=(
-                    snapshot.facts.base_ref if snapshot and snapshot.facts else None
-                )
-                or self._parent_of(task.repo_id, task.branch),
-                approved=snapshot is not None
-                and snapshot.status.review is ReviewState.APPROVED,
-                worktree=task.worktree,
-            ),
-            prior,
+        return Decision(
+            task_id=task.task_id,
+            repo_id=task.repo_id,
+            repo=task.repo_name,
+            branch=task.branch,
+            trigger=trigger,
+            reason=None,
+            head_sha=state.head_sha,
+            decided_at=world.now,
+            work_item_id=work_item_id,
+            pr_number=snapshot.facts.number if snapshot and snapshot.facts else None,
+            pr_url=snapshot.status.url if snapshot else None,
+            base_ref=(snapshot.facts.base_ref if snapshot and snapshot.facts else None)
+            or self._parent_of(task.repo_id, task.branch),
+            approved=snapshot is not None
+            and snapshot.status.review is ReviewState.APPROVED,
+            worktree=task.worktree,
         )
 
     def _ci_history_of(self, key: tuple[int, str], snapshot: PrSnapshot) -> str | None:
@@ -758,9 +786,14 @@ class Dispatcher:
             if snapshot is not None
             else None,
             deciding=task.task_id in self._holding,
+            parked=self._parked_until(task.repo_id, task.branch),
             answered=task.task_id in self._answered_waiting,
             has_pr=snapshot is not None and snapshot.status.pr is not PrState.NONE,
         )
+
+    def _parked_until(self, repo_id: int, branch: str) -> str | None:
+        parked = self._park(repo_id, branch)
+        return None if parked is None else condition_text(parked)
 
     def _decide(
         self,

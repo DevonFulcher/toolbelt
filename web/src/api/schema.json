@@ -255,6 +255,7 @@
         "has_pr",
         "working",
         "deciding",
+        "parked",
         "draft",
         "inactive",
         "claimed",
@@ -467,7 +468,8 @@
         "propose",
         "implement",
         "curate",
-        "work"
+        "work",
+        "review"
       ],
       "type": "string"
     },
@@ -5810,6 +5812,7 @@
         "state": {
           "enum": [
             "sending",
+            "starting",
             "working",
             "answered",
             "failed"

@@ -1100,6 +1100,7 @@ type AgentReasonCode = Literal[
     "has_pr",
     "working",
     "deciding",
+    "parked",
     "draft",
     "inactive",
     "claimed",
@@ -1127,6 +1128,7 @@ type AgentTrigger = Literal[
     "implement",
     "curate",
     "work",
+    "review",
 ]
 type ValidateResult = Literal["pass", "fail"]
 
@@ -2526,9 +2528,10 @@ class ReviewComment(Model):
     end_line: int
     body: str
     #: ``sending``: not yet handed to an agent (it may wait for a run in front
-    #: of it); ``working``: the agent is on it; ``answered``: ``reply`` is its
+    #: of it); ``starting``: the branch has no agent session yet, so this
+    #: comment starts one; ``working``: the agent is on it; ``answered``: ``reply`` is its
     #: answer; ``failed``: ``error`` says why, and it can be sent again.
-    state: Literal["sending", "working", "answered", "failed"]
+    state: Literal["sending", "starting", "working", "answered", "failed"]
     reply: str | None
     error: str | None
     #: The lines were written on another commit and the file no longer has

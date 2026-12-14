@@ -21,6 +21,7 @@ from toolbelt.autonomous_agents.dispatcher import (
     bot_reviews,
     failed_ci_commits,
 )
+from toolbelt.autonomous_agents.eligibility import resume_blocker
 from toolbelt.autonomous_agents.limits import AgentLimits
 from toolbelt.autonomous_agents.screen import ScreenState
 from toolbelt.git.stack.status import (
@@ -31,6 +32,7 @@ from toolbelt.git.stack.status import (
     ReviewState,
 )
 from toolbelt.git.stack.store import AgentRun, TokenCounts
+from toolbelt.parking.model import Park
 from toolbelt.task_claims.resolution import TrackedTask
 from toolbelt.ui.claims_feed import BranchHolder
 from toolbelt.ui.live_status import SavedSnapshot
@@ -110,6 +112,8 @@ class Rig:
         self.launched: list[str] = []
         self.launching = True
         self.monotonic = 0.0
+        #: The active park of a branch, by branch.
+        self.parks: dict[str, Park] = {}
 
         #: Branches whose fetch raises this.
         self.failing: dict[str, Exception] = {}
@@ -153,6 +157,7 @@ class Rig:
             explain_ci=explain_ci,
             github_wait=lambda: self.github_wait,
             saved=lambda branch, _path: self.saved.get(branch),
+            park=lambda repo_id, branch: self.parks.get(branch),
         )
 
     def tick(self) -> None:
@@ -1230,3 +1235,154 @@ def test_a_message_requested_in_the_background_reports_a_refusal_naming_the_run(
     asyncio.run(scenario())
 
     assert failures == [("prior-a", "A person or an agent session holds this task.")]
+
+
+# ---- the first comment on a branch starts its session ----------------------------------------
+
+
+def beginning(r: Rig) -> list[object]:
+    begun: list[object] = []
+
+    async def begin(decision) -> str:
+        begun.append(decision)
+        return "new-run"
+
+    r.dispatcher._begin = begin
+    return begun
+
+
+def test_a_branch_with_no_session_gets_a_review_run_whose_first_message_is_the_text():
+    # Only what makes it unsafe or impossible holds it back: a draft, agents off
+    # and an unclean worktree do not.
+    r = rig(a=PrSnapshot(status(pr=PrState.DRAFT), None))
+    r.enabled = False
+    r.launching = False
+    r.state = replace(r.state, clean=False)
+    begun = beginning(r)
+
+    run_id = asyncio.run(r.dispatcher.begin_chat(1, "a", "Why?"))
+
+    assert run_id == "new-run"
+    ((decision,),) = [(d,) for d in begun]
+    assert (decision.trigger, decision.branch, decision.brief) == (
+        "review",
+        "a",
+        "Why?",
+    )
+    assert str(decision.worktree) == "/wt/a"
+
+
+def test_a_branch_with_a_run_working_on_it_or_no_worktree_gets_no_review_run():
+    def refused(r: Rig, code: str) -> None:
+        begun = beginning(r)
+        try:
+            asyncio.run(r.dispatcher.begin_chat(1, "a", "Why?"))
+        except OverrideRefused as error:
+            assert error.reason.code == code
+        else:
+            raise AssertionError(f"expected {code}")
+        assert begun == []
+
+    working = rig(a=PrSnapshot(status(), None))
+    working.runs = [prior_run(run_id="other", state="running", ended_at=None)]
+    refused(working, "working")
+
+    gone = rig(a=PrSnapshot(status(), None))
+    gone.state = replace(gone.state, exists=False)
+    refused(gone, "no_worktree")
+
+    untracked = rig(a=PrSnapshot(status(), None))
+    untracked.tasks = []
+    refused(untracked, "no_worktree")
+
+
+# ---- parked branches ----------------------------------------------------------------------------
+
+
+def parked(branch: str = "a", **changes) -> Park:
+    base = {
+        "id": 1,
+        "repo_id": 1,
+        "branch": branch,
+        "task_id": f"id-{branch}",
+        "until_kind": "task_done",
+        "until_at": None,
+        "target_task_id": "t2",
+        "target_repo_id": 1,
+        "target_branch": "base-work",
+        "target_pr_number": None,
+        "note": "",
+        "created_at": NOW - timedelta(days=1),
+    }
+    return Park(**{**base, **changes})
+
+
+def test_a_parked_branch_with_an_issue_is_not_started_and_says_why():
+    issues = {
+        "ci": status(),
+        "conflicts": status(ci=CiState.NONE, has_conflicts=True),
+        "comments": status(ci=CiState.SUCCESS, open_comments=2, bot_comments=2),
+    }
+    r = rig(**{name: PrSnapshot(found, None) for name, found in issues.items()})
+    r.parks = {name: parked(name) for name in issues}
+
+    r.tick()
+
+    for name in issues:
+        assert not r.decision(name).may_start
+        assert r.decision(name).reason.code == "parked"
+        assert r.decision(name).reason.text == (
+            "This branch is parked until base-work is merged: unpark it or wait."
+        )
+    assert r.launched == []
+
+
+def test_a_branch_whose_park_ended_or_never_had_one_starts_as_before():
+    r = rig(a=PrSnapshot(status(), None))
+    r.parks = {"a": parked()}
+    r.tick()
+    assert r.launched == []
+
+    r.parks = {}  # the feed ended the park (its time passed, a question, its PR)
+    r.tick()
+
+    assert r.decision("a").may_start
+    assert r.launched == ["a"]
+
+
+def test_a_person_can_start_a_run_on_a_parked_branch_anyway():
+    r = rig(a=PrSnapshot(status(), None))
+    r.parks = {"a": parked(until_kind="time", until_at=NOW + timedelta(days=2))}
+    r.tick()
+    assert r.decision("a").can_override is True
+    assert "parked until" in r.decision("a").reason.text
+
+    start_now(r, "a")
+
+    assert r.launched == ["a"]
+
+
+def test_a_comment_or_message_goes_to_a_parked_branch():
+    r = rig(a=PrSnapshot(status(), None))
+    r.parks = {"a": parked()}
+    sent = chatting(r)
+    begun = beginning(r)
+
+    chat_now(r, prior_run())
+    asyncio.run(r.dispatcher.begin_chat(1, "a", "Why?"))
+
+    assert len(sent) == 1 and len(begun) == 1
+
+
+def test_an_answered_question_is_not_resumed_while_the_branch_is_parked():
+    r = rig(a=PrSnapshot(status(), None))
+    facts = r.dispatcher._facts(
+        item("a"), PrSnapshot(status(), None), "fix_ci", r.state
+    )
+    world = r.dispatcher._world(NOW)
+    assert resume_blocker(facts, world) is None
+
+    r.parks = {"a": parked()}
+    held = r.dispatcher._facts(item("a"), PrSnapshot(status(), None), "fix_ci", r.state)
+
+    assert resume_blocker(held, world).code == "parked"

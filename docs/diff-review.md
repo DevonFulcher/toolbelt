@@ -139,12 +139,19 @@ file, the side, the lines, quotes them and gives the comment, and asks the agent
 to answer (and to change code only if the comment asks for it). It is the same
 path as a message sent in a run's chat (a new run resumes the session, under the
 same limits and refusals: signed out, a person holding the task, the dollar
-limits). A branch no agent has worked on has no session, so its comments fail
-saying so; start a run on it first.
+limits). A branch no agent has worked on has no session, so its first comment
+starts one: a new run (trigger `review`) in the branch's worktree, with the
+agent's usual model and run limits, whose first message is the comment. The
+checks are those of a message sent to a session, not the autonomous agents'
+(thrash, CI state, a draft, the switches do not count): it is refused when the
+branch has no worktree, a run is already working on the task, someone else
+holds it, Claude is signed out or a dollar limit is reached, and the comment
+fails with that reason. Later comments continue that session.
 
 The comment shows under its line (the line is tinted) with where it is on its
 way to an answer: *Sending…* (also while it waits for a run of the session in
-front of it: a session takes one message at a time), *Agent working…*, then
+front of it: a session takes one message at a time) or *Starting an agent…* (the
+comment starts the branch's first session), *Agent working…*, then
 *Answered* with the agent's reply (the run's summary) under it, or *Failed* with
 the reason and **Try again**. **Dismiss** removes an answered or failed comment.
 In the unified layout there is one editor, of the new side, so a comment on an

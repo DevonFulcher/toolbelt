@@ -88,6 +88,7 @@ export function CommentForm({
 
 const STATE_LABEL: Record<ReviewComment["state"], string> = {
   sending: "Sending…",
+  starting: "Starting an agent…",
   working: "Agent working…",
   answered: "Answered",
   failed: "Failed",
@@ -104,7 +105,7 @@ export function CommentCard({ comment, actions }: { comment: ReviewComment; acti
       .catch((failure: unknown) => setProblem(messageOf(failure)))
       .finally(() => setBusy(null));
   };
-  const inProgress = comment.state === "sending" || comment.state === "working";
+  const inProgress = comment.state === "sending" || comment.state === "starting" || comment.state === "working";
   return (
     <div className="review-comment" data-outdated={comment.outdated} data-state={comment.state}>
       <div className="review-comment-head">

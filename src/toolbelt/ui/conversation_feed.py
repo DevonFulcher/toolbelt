@@ -15,7 +15,13 @@ from collections.abc import Callable
 from pathlib import Path
 
 from toolbelt.autonomous_agents.conversation import TranscriptReader, find_transcript
-from toolbelt.autonomous_agents.limits import IMPLEMENT, TRIGGERS, VALIDATE, WORK
+from toolbelt.autonomous_agents.limits import (
+    IMPLEMENT,
+    REVIEW_CHAT,
+    TRIGGERS,
+    VALIDATE,
+    WORK,
+)
 from toolbelt.autonomous_agents.runner import AgentRunner
 from toolbelt.git.stack.store import AgentRun, StackStore
 from toolbelt.ui import api_models as api
@@ -31,7 +37,7 @@ MAX_LIMIT = 1000
 KEPT_SESSIONS = 12
 
 #: The jobs whose session a message can continue.
-CONTINUABLE = (*TRIGGERS, VALIDATE, IMPLEMENT, WORK)
+CONTINUABLE = (*TRIGGERS, VALIDATE, IMPLEMENT, WORK, REVIEW_CHAT)
 
 
 def stop_reason(run: AgentRun) -> str | None:

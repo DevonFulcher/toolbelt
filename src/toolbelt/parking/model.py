@@ -95,3 +95,10 @@ def end_reason(park: Park, world: ParkWorld) -> ParkEnd | None:
     elif world.target_done or world.target_merged:
         return "task_done"
     return None
+
+
+def condition_text(park: Park) -> str:
+    """What the park waits for, worded to follow "parked"."""
+    if park.until_kind == "time" and park.until_at is not None:
+        return f"until {park.until_at.astimezone():%a %d %b %H:%M}"
+    return f"until {park.target_branch or 'another branch'} is merged"

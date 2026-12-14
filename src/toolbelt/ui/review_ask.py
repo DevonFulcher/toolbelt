@@ -3,9 +3,11 @@
 A comment is for an agent to answer, so writing one sends it: ``ReviewAsker``
 continues the branch's latest agent session with a message that says where the
 comment is, the lines it is on and what it says (the same path as a message
-sent in a run's chat: a new run resumes the session). The work is in the
-background (see ``docs/async-ui.md``): the comment reads ``sending`` until its
-run is recorded, ``working`` while the run works, then ``answered`` (the run's
+sent in a run's chat: a new run resumes the session). A branch no agent has
+worked on has no session: its first comment starts one, a new run in the
+branch's worktree with the comment as its first message. The work is in the
+background (see ``docs/async-ui.md``): the comment reads ``sending`` (or
+``starting``, when it starts the branch's session) until its run is recorded, ``working`` while the run works, then ``answered`` (the run's
 summary is the reply) or ``failed`` with the reason, and a ``review_comment``
 event tells the page each time one of them changes.
 
@@ -29,7 +31,7 @@ from toolbelt.ui.personal_review import BranchKey, ReviewRefused
 from toolbelt.ui.review_comments import SentComment
 from toolbelt.ui.review_submit import ReviewComments, location
 
-type AskState = Literal["sending", "working", "answered", "failed"]
+type AskState = Literal["sending", "starting", "working", "answered", "failed"]
 
 
 @dataclass(frozen=True)
@@ -46,9 +48,14 @@ class AskStatus:
 class BranchChat(Protocol):
     """The branch's agent session, as the comments need it."""
 
+    def has_session(self, repo_id: int, branch: str) -> bool:
+        """Whether an agent has a session on the branch to continue. Blocking."""
+        ...
+
     async def send(self, repo_id: int, branch: str, text: str) -> str:
         """Continues the branch's latest session with ``text`` once no run of it
-        is working, and returns the id of the run that answers. Raises
+        is working (a branch with none gets a new session that starts with
+        ``text``), and returns the id of the run that answers. Raises
         ``ReviewRefused`` (its reason is shown as is) when it cannot."""
         ...
 
@@ -98,14 +105,17 @@ class DispatcherChat:
         found = self._conversations.latest_run_of_session(newest.run_id)
         return None if found is None else found[0]
 
+    def has_session(self, repo_id: int, branch: str) -> bool:
+        return self._newest_session_run(repo_id, branch) is not None
+
     async def send(self, repo_id: int, branch: str, text: str) -> str:
         while True:
             prior = await asyncio.to_thread(self._newest_session_run, repo_id, branch)
             if prior is None:
-                raise ReviewRefused(
-                    "No agent has worked on this branch yet, so there is no session to "
-                    "ask. Start a run on it, then comment."
-                )
+                try:
+                    return await self._dispatcher.begin_chat(repo_id, branch, text)
+                except OverrideRefused as refused:
+                    raise ReviewRefused(refused.reason.text) from refused
             working = self._runner.running.get(prior.run_id)
             if working is None:
                 break
@@ -165,6 +175,8 @@ class ReviewAsker:
         self._publish = publish
         #: The comments being sent, which have no run yet.
         self._sending: set[int] = set()
+        #: The part of ``_sending`` that starts the branch's session.
+        self._starting: set[int] = set()
         self._locks: defaultdict[BranchKey, asyncio.Lock] = defaultdict(asyncio.Lock)
         self._tasks: set[asyncio.Task[None]] = set()
 
@@ -178,6 +190,8 @@ class ReviewAsker:
     def status(self, comment: SentComment) -> AskStatus:
         """Where the comment is. Reads the run's record, so blocking."""
         match comment.state:
+            case "sending" if comment.id in self._starting:
+                return AskStatus("starting")
             case "sending" if comment.id in self._sending:
                 return AskStatus("sending")
             case "sending":
@@ -210,6 +224,11 @@ class ReviewAsker:
         self._changed(comment)
         async with self._locks[(comment.repo_id, comment.head)]:
             try:
+                if not await asyncio.to_thread(
+                    self._chat.has_session, comment.repo_id, comment.head
+                ):
+                    self._starting.add(comment.id)
+                    self._changed(comment)
                 run_id = await self._chat.send(
                     comment.repo_id, comment.head, prompt(comment)
                 )
@@ -230,6 +249,7 @@ class ReviewAsker:
                 return
             finally:
                 self._sending.discard(comment.id)
+                self._starting.discard(comment.id)
                 self._changed(comment)
             await self._chat.finished(run_id)
         self._changed(comment)
