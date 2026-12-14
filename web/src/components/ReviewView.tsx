@@ -12,15 +12,15 @@ import {
   approveAllFiles,
   decideFile,
   deleteReviewComment,
-  editReviewComment,
   fetchPersonalReview,
-  fetchReviewDrafts,
+  fetchReviewComments,
   fetchReviewFile,
   fetchReviewFiles,
   fetchReviewText,
   fetchReviewThreads,
   type ReviewRevisions,
   type ReviewSide,
+  sendReviewCommentAgain,
   submitReview,
 } from "../api/client";
 import type {
@@ -28,7 +28,7 @@ import type {
   ReviewChangedFile,
   ReviewComment,
   ReviewDefinitionTarget,
-  ReviewDrafts,
+  ReviewCommentList,
   ReviewThread,
   ReviewVerdict,
 } from "../api/generated";
@@ -80,18 +80,19 @@ function useLoad<T>(key: string | null, load: () => Promise<T>): Load<T> | null 
 const NO_COMMENTS: ReviewComment[] = [];
 const NO_THREADS: ReviewThread[] = [];
 
-/** The branch's draft comments (reloaded when ``refreshKey`` changes) and what adds, edits
- * and deletes them: the list follows each write without asking the server again. */
-function useReviewDrafts(revisions: ReviewRevisions | null, branch: string, refreshKey: string) {
-  const [drafts, setDrafts] = useState<ReviewDrafts | null>(null);
+/** The branch's comments (reloaded when ``refreshKey`` changes, which it does as each moves on
+ * towards its agent's answer) and what adds, resends and dismisses them: the list follows each
+ * write without asking the server again. */
+function useReviewComments(revisions: ReviewRevisions | null, branch: string, refreshKey: string) {
+  const [list, setList] = useState<ReviewCommentList | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   useEffect(() => {
     if (revisions === null) return;
     let current = true;
-    fetchReviewDrafts({ ...revisions, branch })
+    fetchReviewComments({ ...revisions, branch })
       .then((found) => {
         if (!current) return;
-        setDrafts(found);
+        setList(found);
         setProblem(null);
       })
       .catch((failure: unknown) => current && setProblem(failure instanceof Error ? failure.message : String(failure)));
@@ -104,23 +105,23 @@ function useReviewDrafts(revisions: ReviewRevisions | null, branch: string, refr
       add: async (comment) => {
         if (revisions === null) throw new Error("The files are not listed yet.");
         const added = await addReviewComment({ ...comment, repo: revisions.repo, branch, base: revisions.base, head: revisions.head });
-        setDrafts((previous) => previous && { ...previous, comments: [...previous.comments, added] });
+        setList((previous) => previous && { ...previous, comments: [...previous.comments, added] });
       },
-      edit: async (id, body) => {
-        const edited = await editReviewComment(id, body);
-        setDrafts(
+      sendAgain: async (id) => {
+        await sendReviewCommentAgain(id);
+        setList(
           (previous) =>
-            previous && { ...previous, comments: previous.comments.map((c) => (c.id === id ? { ...edited, outdated: c.outdated } : c)) },
+            previous && { ...previous, comments: previous.comments.map((c) => (c.id === id ? { ...c, state: "sending", error: null } : c)) },
         );
       },
       remove: async (id) => {
         await deleteReviewComment(id);
-        setDrafts((previous) => previous && { ...previous, comments: previous.comments.filter((c) => c.id !== id) });
+        setList((previous) => previous && { ...previous, comments: previous.comments.filter((c) => c.id !== id) });
       },
     }),
     [revisions, branch],
   );
-  return { drafts, problem, actions };
+  return { commentList: list, problem, actions };
 }
 
 /** The file a definition is in, with the definition's line in view. */
@@ -467,20 +468,21 @@ export function ReviewPage({ counts }: { counts: Counts }) {
     [personal],
   );
 
-  // Draft comments, the PR's threads, and the review's outcome from the server's events.
+  // Comments, the PR's threads, and the review's outcome from the server's events.
   const outcome = useApp((s) => s.reviewSubmits[`${repo}:${head}`]) ?? null;
-  const { drafts, problem: draftsProblem, actions } = useReviewDrafts(
+  const commentEvents = useApp((s) => s.reviewCommentEvents[`${repo}:${head}`]) ?? 0;
+  const { commentList, problem: listProblem, actions } = useReviewComments(
     revisions,
     head,
-    `${outcome?.n ?? 0}|${headStatus?.load === "loaded" ? headStatus.pr : ""}|${verdicts}`,
+    `${outcome?.n ?? 0}|${commentEvents}|${headStatus?.load === "loaded" ? headStatus.pr : ""}|${verdicts}`,
   );
   const threads = useLoad(
     requested === null ? null : `threads|${repo}|${head}`,
     () => fetchReviewThreads(Number(repo), head),
   );
   const commentsByPath = useMemo(
-    () => new Map(groupByPath(drafts?.comments ?? [], order).map((group) => [group.path, group.comments])),
-    [drafts, order],
+    () => new Map(groupByPath(commentList?.comments ?? [], order).map((group) => [group.path, group.comments])),
+    [commentList, order],
   );
   const threadsByPath = useMemo(() => {
     const found = new Map<string, ReviewThread[]>();
@@ -530,8 +532,11 @@ export function ReviewPage({ counts }: { counts: Counts }) {
   );
   const jumpTo = (comment: ReviewComment): void => {
     goTo(comment.path);
-    if (comment.side === "file") return;
-    const target = { path: comment.path, side: comment.side, line: comment.start_line };
+    const target = {
+      path: comment.path,
+      side: comment.side === "file" ? ("new" as const) : comment.side,
+      line: comment.side === "file" ? 1 : comment.start_line,
+    };
     setJump(target);
     setTimeout(() => setJump((current) => (current === target ? null : current)), PIN_MS);
   };
@@ -602,6 +607,9 @@ export function ReviewPage({ counts }: { counts: Counts }) {
               max={remaining.totalLines || 1}
               value={remaining.totalLines - remaining.remainingLines}
             />
+            <span className="review-percent" title="Share of changed lines viewed">
+              {`${remaining.totalLines === 0 ? 100 : Math.floor(((remaining.totalLines - remaining.remainingLines) / remaining.totalLines) * 100)}%`}
+            </span>
             <span className="review-viewed-count" aria-live="polite">{`${countViewed(marks, ordered)} / ${total} files viewed`}</span>
             <div className="review-layout" role="group" aria-label="Diff layout">
               {(["split", "unified"] as const).map((choice) => (
@@ -621,7 +629,7 @@ export function ReviewPage({ counts }: { counts: Counts }) {
           />
           <div className="review-body" ref={body}>
             <ReviewSummary
-              drafts={drafts}
+              commentList={commentList}
               order={order}
               outcome={outcome}
               inView={active ?? (file === "" ? null : file)}
@@ -639,7 +647,7 @@ export function ReviewPage({ counts }: { counts: Counts }) {
               }
             />
             {problem !== null ? <div className="notice">{problem}</div> : null}
-            {draftsProblem !== null ? <div className="notice">{draftsProblem}</div> : null}
+            {listProblem !== null ? <div className="notice">{listProblem}</div> : null}
             {total === 0 ? <div className="empty">No changes.</div> : null}
             {loader !== null && revisions !== null
               ? ordered.map((changed) => (

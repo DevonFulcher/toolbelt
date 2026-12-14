@@ -336,6 +336,18 @@ test("the pushed views reach the store: extras, agents, spend, webhooks and a ru
   expect(state.version).toBe(5);
 });
 
+test("a review_comment event is counted for the branch's Review view to read its comments again", async () => {
+  const { store, current } = setup();
+  await settle();
+  current().emit({ type: "hello", v: 0, age: null, build: null });
+
+  current().emit({ type: "review_comment", v: 1, repo_id: 1, head: "devon/a" });
+  current().emit({ type: "review_comment", v: 2, repo_id: 1, head: "devon/a" });
+  await settle();
+
+  expect(store.getState().reviewCommentEvents["1:devon/a"]).toBe(2);
+});
+
 test("a review_submit event is kept for the branch's review panel, each one counted", async () => {
   const { store, current } = setup();
   await settle();

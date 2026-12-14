@@ -79,7 +79,7 @@ diff is approved** (an empty diff is not). A request for changes to one file
 blocks only that file: the task stays in personal review.
 
 The Review view's **summary panel** (see [diff review](diff-review.md#comments-and-a-verdict))
-extends this without a new endpoint family: you can comment on lines of the diff,
+extends this without a new endpoint family: you can comment on lines of the diff (each comment goes to an agent to answer),
 and **Approve all files** and **Request changes** there go through the same
 decisions as the bar above, with the panel's summary and the comments composed
 into the note (`path:line: text`, one per comment). Approve all files approves every

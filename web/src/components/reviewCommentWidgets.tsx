@@ -1,5 +1,5 @@
 // Comments in a diff editor: click a line number (shift-click, or drag down the
-// numbers, for a range) to open a box under the line; your drafts and the PR's threads show under their
+// numbers, for a range) to open a box under the line; your comments and the PR's threads show under their
 // lines. The widgets are React trees rendered into CodeMirror's block widgets.
 import { type EditorState, type Extension, type Range, StateEffect, StateField } from "@codemirror/state";
 import { type BlockInfo, Decoration, type DecorationSet, EditorView, WidgetType } from "@codemirror/view";
@@ -94,21 +94,21 @@ export function commentEditor(config: CommentEditorConfig): CommentEditor {
         ranges.push(Decoration.line({ class: "review-selecting-line" }).range(state.doc.line(n).from));
       }
     }
-    const lineClass = { draft: "review-commented-line", thread: "review-thread-line" };
-    const place = (from: number, to: number, kind: "draft" | "thread", widget: Decoration): void => {
+    const lineClass = { comment: "review-commented-line", thread: "review-thread-line" };
+    const place = (from: number, to: number, kind: "comment" | "thread", widget: Decoration): void => {
       for (let n = clamp(state, from); n <= clamp(state, to); n++) {
         ranges.push(Decoration.line({ class: lineClass[kind] }).range(state.doc.line(n).from));
       }
       ranges.push(widget.range(state.doc.line(clamp(state, to)).to));
     };
     for (const item of items) {
-      if (item.kind === "draft") {
+      if (item.kind === "comment") {
         const comment = item.comment;
-        const key = `draft:${comment.id}:${comment.start_line}-${comment.end_line}:${comment.body}`;
+        const key = `comment:${comment.id}:${comment.start_line}-${comment.end_line}:${comment.body}:${comment.state}:${comment.reply ?? ""}:${comment.error ?? ""}`;
         place(
           comment.start_line,
           comment.end_line,
-          "draft",
+          "comment",
           Decoration.widget({ widget: new ReactWidget(key, () => <CommentCard comment={comment} actions={actions()} />), block: true, side: 1 }),
         );
       } else {
@@ -131,7 +131,7 @@ export function commentEditor(config: CommentEditorConfig): CommentEditor {
             <CommentForm
               placeholder={`Comment on ${where}${side === "old" ? " (old)" : ""}`}
               save="Comment"
-              saving="Saving…"
+              saving="Sending…"
               onSubmit={(body) =>
                 actions()
                   .add({ path, old_path: oldPath, side, start_line: from, end_line: to, body })

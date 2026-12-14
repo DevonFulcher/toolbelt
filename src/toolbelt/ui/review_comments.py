@@ -1,15 +1,18 @@
-"""Draft comments on a branch's diff, kept until the review is submitted.
+"""Comments on a branch's diff, each sent to an agent as it is written.
 
 The Review view lets you comment on a line (or a range of lines) of a file on
-the old or the new side, or on a file as a whole. Those drafts live in
-``review_comments.db`` in toolbelt's state dir, so a reload keeps them. A draft
-is keyed by repo, head branch, path, side and lines, and remembers the commit of
-its side and the text of its lines. When that side's commit has moved on and the
-file no longer has those lines where they were, the draft is *outdated*: it is
-kept and marked, never dropped.
+the old or the new side, or on a file as a whole. A comment is for an agent to
+answer, so it is sent at once (``review_ask``); it lives in
+``review_comments.db`` in toolbelt's state dir with how that went (``state``:
+``sending``, ``sent`` with the ``run_id`` of the agent run that answers it, or
+``failed`` with the ``error``), so a reload keeps it. A comment is keyed by repo,
+head branch, path, side and lines, and remembers the commit of its side and the
+text of its lines. When that side's commit has moved on and the file no longer
+has those lines where they were, the comment is *outdated*: it is kept and
+marked, never dropped.
 
-Submitting a review (``review_submit``) turns the drafts into a GitHub review
-or into a personal review's note, and clears them.
+Submitting a personal review (``review_submit``) turns the comments into the
+note of its decision, and clears them.
 
 Schema versioning is ``PRAGMA user_version`` plus the ordered ``_MIGRATIONS``
 list, as in ``work_items/store.py``.
@@ -28,6 +31,7 @@ REVIEW_COMMENTS_DB_FILENAME = "review_comments.db"
 _BUSY_TIMEOUT_MS = 30_000
 
 type CommentSide = Literal["old", "new", "file"]
+type SendState = Literal["sending", "sent", "failed"]
 
 _MIGRATIONS: list[tuple[str, ...]] = [
     (
@@ -50,6 +54,14 @@ _MIGRATIONS: list[tuple[str, ...]] = [
         """,
         "CREATE INDEX review_comment_head ON review_comment (repo_id, head)",
     ),
+    # Comments were drafts kept for a review; now each is sent to an agent when
+    # written. Drafts are dropped: they were never sent.
+    (
+        "DELETE FROM review_comment",
+        "ALTER TABLE review_comment ADD COLUMN state TEXT NOT NULL DEFAULT 'sending'",
+        "ALTER TABLE review_comment ADD COLUMN run_id TEXT",
+        "ALTER TABLE review_comment ADD COLUMN error TEXT",
+    ),
 ]
 
 
@@ -58,7 +70,7 @@ def default_review_comments_path() -> Path:
 
 
 @dataclass(frozen=True)
-class DraftComment:
+class SentComment:
     id: int
     repo_id: int
     head: str
@@ -74,12 +86,17 @@ class DraftComment:
     #: The text of the lines then, joined with ``\n``.
     line_text: str
     body: str
+    #: ``sending``: not yet handed to an agent; ``sent``: ``run_id`` is the run
+    #: that answers it; ``failed``: ``error`` says why it was not sent.
+    state: SendState
+    run_id: str | None
+    error: str | None
     created_at: datetime
     updated_at: datetime
 
 
-def _comment(row: sqlite3.Row) -> DraftComment:
-    return DraftComment(
+def _comment(row: sqlite3.Row) -> SentComment:
+    return SentComment(
         id=row["id"],
         repo_id=row["repo_id"],
         head=row["head"],
@@ -91,12 +108,15 @@ def _comment(row: sqlite3.Row) -> DraftComment:
         commit_id=row["commit_id"],
         line_text=row["line_text"],
         body=row["body"],
+        state=row["state"],
+        run_id=row["run_id"],
+        error=row["error"],
         created_at=datetime.fromisoformat(row["created_at"]),
         updated_at=datetime.fromisoformat(row["updated_at"]),
     )
 
 
-class DraftCommentStore:
+class SentCommentStore:
     def __init__(self, db_path: Path) -> None:
         db_path.parent.mkdir(parents=True, exist_ok=True)
         # isolation_level=None: autocommit, transactions are explicit.
@@ -133,7 +153,7 @@ class DraftCommentStore:
         commit_id: str,
         line_text: str,
         body: str,
-    ) -> DraftComment:
+    ) -> SentComment:
         now = datetime.now(UTC).isoformat()
         cursor = self._conn.execute(
             "INSERT INTO review_comment (repo_id, head, path, old_path, side,"
@@ -158,18 +178,25 @@ class DraftCommentStore:
         assert found is not None
         return found
 
-    def get(self, comment_id: int) -> DraftComment | None:
+    def get(self, comment_id: int) -> SentComment | None:
         row = self._conn.execute(
             "SELECT * FROM review_comment WHERE id = ?", (comment_id,)
         ).fetchone()
         return None if row is None else _comment(row)
 
-    def edit(self, comment_id: int, body: str) -> DraftComment | None:
+    def mark(
+        self,
+        comment_id: int,
+        state: SendState,
+        *,
+        run_id: str | None = None,
+        error: str | None = None,
+    ) -> None:
         self._conn.execute(
-            "UPDATE review_comment SET body = ?, updated_at = ? WHERE id = ?",
-            (body, datetime.now(UTC).isoformat(), comment_id),
+            "UPDATE review_comment SET state = ?, run_id = ?, error = ?,"
+            " updated_at = ? WHERE id = ?",
+            (state, run_id, error, datetime.now(UTC).isoformat(), comment_id),
         )
-        return self.get(comment_id)
 
     def delete(self, comment_id: int) -> None:
         self._conn.execute("DELETE FROM review_comment WHERE id = ?", (comment_id,))
@@ -179,8 +206,8 @@ class DraftCommentStore:
             "DELETE FROM review_comment WHERE id = ?", [(i,) for i in comment_ids]
         )
 
-    def for_head(self, repo_id: int, head: str) -> list[DraftComment]:
-        """The branch's drafts, oldest first."""
+    def for_head(self, repo_id: int, head: str) -> list[SentComment]:
+        """The branch's comments, oldest first."""
         rows = self._conn.execute(
             "SELECT * FROM review_comment WHERE repo_id = ? AND head = ? ORDER BY id",
             (repo_id, head),

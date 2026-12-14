@@ -166,7 +166,8 @@ export type ServerEvent =
   | WorkFailedEvent
   | RunConversationEvent
   | RunMessageFailedEvent
-  | ReviewSubmitEvent;
+  | ReviewSubmitEvent
+  | ReviewCommentEvent;
 export type SiblingConflictState = "conflict" | "inherited" | "unknown";
 export type SlackPostKind = "post" | "bump" | "reassign";
 export type LiveStatus = LoadingStatus | FailedStatus | LoadedStatus;
@@ -236,9 +237,8 @@ export interface Wire {
   personal_review_state: PersonalReviewState;
   review_comment: ReviewComment;
   review_comment_create: ReviewCommentCreate;
-  review_comment_edit: ReviewCommentEdit;
+  review_comment_list: ReviewCommentList;
   review_definition: ReviewDefinition;
-  review_drafts: ReviewDrafts;
   review_file: ReviewFile;
   review_files: ReviewFiles;
   review_hover: ReviewHover;
@@ -1686,7 +1686,7 @@ export interface RunMessageFailedEvent {
 /**
  * A review submitted from the Review view began (``started``), was posted
  * (``done``; ``url`` is where, for a PR) or was not (``failed``, and
- * ``reason`` says why). The draft comments are gone after ``done`` and kept
+ * ``reason`` says why). The comments are gone after ``done`` and kept
  * after ``failed``.
  */
 export interface ReviewSubmitEvent {
@@ -1696,6 +1696,17 @@ export interface ReviewSubmitEvent {
   state: "started" | "done" | "failed";
   type: "review_submit";
   url: string | null;
+  v: number;
+}
+/**
+ * A comment on a branch's diff changed where it is on its way to an
+ * answer (see ``ReviewComment.state``): the page reads the branch's comments
+ * again.
+ */
+export interface ReviewCommentEvent {
+  head: string;
+  repo_id: number;
+  type: "review_comment";
   v: number;
 }
 /**
@@ -1748,19 +1759,23 @@ export interface FileReviewInfo {
   status: "A" | "M" | "D" | "R";
 }
 /**
- * A draft comment on a branch's diff: one line or a range of lines on the
- * old or the new side of a file, or the file as a whole. It stays on the
- * server until the review is submitted.
+ * A comment on a branch's diff: one line or a range of lines on the old or
+ * the new side of a file, or the file as a whole. It is sent to an agent when
+ * written; ``state`` says where it is on its way to an answer. It stays on the
+ * server until a personal review is submitted or it is dismissed.
  */
 export interface ReviewComment {
   body: string;
   end_line: number;
+  error: string | null;
   id: number;
   old_path: string | null;
   outdated: boolean;
   path: string;
+  reply: string | null;
   side: "old" | "new" | "file";
   start_line: number;
+  state: "sending" | "working" | "answered" | "failed";
 }
 /**
  * The body of ``POST /api/review/comments``.
@@ -1778,10 +1793,14 @@ export interface ReviewCommentCreate {
   start_line: number;
 }
 /**
- * The body of ``PATCH /api/review/comments/{id}``.
+ * The comments of the branch the Review view shows, and where its review
+ * can go.
  */
-export interface ReviewCommentEdit {
-  body: string;
+export interface ReviewCommentList {
+  comments: ReviewComment[];
+  reason: string | null;
+  submitting: ReviewVerdict | null;
+  target: "personal" | "none";
 }
 export interface ReviewDefinition {
   target: ReviewDefinitionTarget | null;
@@ -1791,16 +1810,6 @@ export interface ReviewDefinitionTarget {
   line: number;
   path: string | null;
   uri: string;
-}
-/**
- * The draft comments of the branch the Review view shows, and where its
- * review can go.
- */
-export interface ReviewDrafts {
-  comments: ReviewComment[];
-  reason: string | null;
-  submitting: ReviewVerdict | null;
-  target: "personal" | "none";
 }
 export interface ReviewFile {
   difftastic: DifftasticFile;

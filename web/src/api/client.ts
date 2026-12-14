@@ -16,7 +16,7 @@ import type {
   ApproveAllRequest,
   ReviewComment,
   ReviewCommentCreate,
-  ReviewDrafts,
+  ReviewCommentList,
   ReviewSubmitRequest,
   ReviewThreads,
   PersonalReviewState,
@@ -508,20 +508,23 @@ export interface ReviewBranch extends ReviewRevisions {
   branch: string;
 }
 
-/** The branch's draft comments, and where its review can go (a PR, the personal review, nowhere). */
-export const fetchReviewDrafts = (revisions: ReviewBranch, fetchImpl: typeof fetch = fetch) =>
-  reviewGet<ReviewDrafts>("comments", { ...revisions }, fetchImpl);
+/** The branch's comments, each with where it is on its way to an agent's answer, and where its review can go (the personal review, nowhere). */
+export const fetchReviewComments = (revisions: ReviewBranch, fetchImpl: typeof fetch = fetch) =>
+  reviewGet<ReviewCommentList>("comments", { ...revisions }, fetchImpl);
 
 /** The review threads already on the branch's PR (none without a PR). */
 export const fetchReviewThreads = (repo: number, branch: string, fetchImpl: typeof fetch = fetch) =>
   reviewGet<ReviewThreads>("threads", { repo, branch }, fetchImpl);
 
-/** Add a draft comment; rejects with the server's reason (the file has no such lines, no text). */
+/** Add a comment, which the server sends to the branch's agent in the background (its progress
+ * arrives as `review_comment` events); rejects with the server's reason (the file has no such lines, no text). */
 export const addReviewComment = (body: ReviewCommentCreate, fetchImpl: typeof fetch = fetch) =>
   postJson<ReviewComment>(`${REVIEW_URL}/comments`, body, fetchImpl);
 
-export const editReviewComment = (id: number, body: string, fetchImpl: typeof fetch = fetch) =>
-  sendJson<ReviewComment>("PATCH", `${REVIEW_URL}/comments/${id}`, { body }, fetchImpl);
+/** Send a comment that failed to the agent again; resolves once the server accepted it. */
+export async function sendReviewCommentAgain(id: number, fetchImpl: typeof fetch = fetch): Promise<void> {
+  await postJson<unknown>(`${REVIEW_URL}/comments/${id}/send`, {}, fetchImpl);
+}
 
 export async function deleteReviewComment(id: number, fetchImpl: typeof fetch = fetch): Promise<void> {
   await sendJson<unknown>("DELETE", `${REVIEW_URL}/comments/${id}`, undefined, fetchImpl);

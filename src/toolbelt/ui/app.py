@@ -219,15 +219,16 @@ from toolbelt.ui.remove_branch import (
     run_toolbelt_remove,
 )
 from toolbelt.ui.repo_visibility import visible_repos
+from toolbelt.ui.review_ask import BranchChat, DispatcherChat, ReviewAsker
 from toolbelt.ui.review_comment_routes import review_comment_router
-from toolbelt.ui.review_comments import DraftCommentStore, default_review_comments_path
+from toolbelt.ui.review_comments import SentCommentStore, default_review_comments_path
 from toolbelt.ui.review_routes import review_router
 from toolbelt.ui.review_submit import (
     GithubReviews,
     NoTarget,
     PersonalTarget,
     PrTarget,
-    ReviewDrafts,
+    ReviewComments,
     ReviewSubmitter,
     ReviewTarget,
 )
@@ -680,8 +681,8 @@ async def _resume_run(runner: AgentRunner, answered, decision, prior) -> None:
     await runner.resume(answered, decision, prior)
 
 
-async def _chat_run(runner: AgentRunner, text: str, decision, prior) -> None:
-    await runner.chat(text, decision, prior)
+async def _chat_run(runner: AgentRunner, text: str, decision, prior) -> str:
+    return await runner.chat(text, decision, prior)
 
 
 def _abandon_agent_runs(now: datetime) -> None:
@@ -761,6 +762,7 @@ def create_app(
     transcripts_dir: Callable[[], Path] = projects_dir,
     spend_interval: float = spend_module.DEFAULT_INTERVAL_SECONDS,
     dispatcher: Dispatcher | None = None,
+    branch_chat: BranchChat | None = None,
     merger: Callable[[Path, str, str | None], MergeOutcome] = run_toolbelt_merge,
     publisher: PublishRunner = publish_pr,
     set_parenter: Callable[[Path, str], SetParentOutcome] = run_toolbelt_set_parent,
@@ -1866,14 +1868,25 @@ def create_app(
             "to submit a review. Your comments are kept."
         )
 
-    review_drafts = ReviewDrafts(
-        lambda: DraftCommentStore(default_review_comments_path())
+    review_comments = ReviewComments(
+        lambda: SentCommentStore(default_review_comments_path())
     )
     github_reviews = GithubReviews(requests)
     review_submitter = ReviewSubmitter(
-        drafts=review_drafts,
+        comments=review_comments,
         personal=personal_review,
         publish=lambda event: hub.publish("review_submit", event),
+    )
+    review_asker = ReviewAsker(
+        comments=review_comments,
+        chat=branch_chat
+        or DispatcherChat(
+            dispatcher=dispatcher,
+            runner=runner,
+            conversations=views.conversations,
+            open_store=lambda: StackStore(default_db_path()),
+        ),
+        publish=lambda event: hub.publish("review_comment", event),
     )
 
     task_status_sync = TaskStatusSync(
@@ -1957,7 +1970,8 @@ def create_app(
     app.include_router(review_router(review_sessions))
     app.include_router(
         review_comment_router(
-            drafts=review_drafts,
+            comments_of=review_comments,
+            asker=review_asker,
             reviews=github_reviews,
             submitter=review_submitter,
             target_of=review_target,

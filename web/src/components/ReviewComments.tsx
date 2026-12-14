@@ -1,5 +1,5 @@
-// The comment pieces of the review view: the form that writes one, a draft
-// (edit, delete), and a thread already on the PR. They render both inside the
+// The comment pieces of the review view: the form that writes one, a comment
+// sent to an agent (its status and answer), and a thread already on the PR. They render both inside the
 // diff editors (under a line, see reviewCommentWidgets) and in the card's own
 // list (comments on a file, outdated ones).
 import { useEffect, useRef, useState } from "react";
@@ -16,10 +16,13 @@ export interface NewComment {
   body: string;
 }
 
-/** What the diff does to the drafts; each rejects with the server's reason. */
+/** What the diff does to the comments; each rejects with the server's reason. */
 export interface CommentActions {
+  /** Records the comment; the server sends it to the agent in the background. */
   add(comment: NewComment): Promise<void>;
-  edit(id: number, body: string): Promise<void>;
+  /** Sends a comment that failed again. */
+  sendAgain(id: number): Promise<void>;
+  /** Dismisses a comment. */
   remove(id: number): Promise<void>;
 }
 
@@ -27,14 +30,12 @@ export const messageOf = (error: unknown): string => (error instanceof Error ? e
 
 /** A box to write a comment in. Cmd/Ctrl-Enter saves, Escape cancels. */
 export function CommentForm({
-  initial = "",
   placeholder,
   save,
   saving,
   onSubmit,
   onCancel,
 }: {
-  initial?: string;
   placeholder: string;
   /** The save button's label and what it says while the request is out. */
   save: string;
@@ -42,7 +43,7 @@ export function CommentForm({
   onSubmit: (body: string) => Promise<void>;
   onCancel: () => void;
 }) {
-  const [text, setText] = useState(initial);
+  const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -85,52 +86,59 @@ export function CommentForm({
   );
 }
 
-/** One of your drafts: where it is, its text, and edit and delete until the review is submitted. */
+const STATE_LABEL: Record<ReviewComment["state"], string> = {
+  sending: "Sending…",
+  working: "Agent working…",
+  answered: "Answered",
+  failed: "Failed",
+};
+
+/** One of your comments: where it is, its text, where it is on its way to the agent's answer, and the answer. */
 export function CommentCard({ comment, actions }: { comment: ReviewComment; actions: CommentActions }) {
-  const [editing, setEditing] = useState(false);
-  const [deleting, setDeleting] = useState(false);
+  const [busy, setBusy] = useState<"again" | "dismiss" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const remove = (): void => {
-    setDeleting(true);
+  const act = (what: "again" | "dismiss", run: () => Promise<void>): void => {
+    setBusy(what);
     setProblem(null);
-    actions.remove(comment.id).catch((failure: unknown) => {
-      setProblem(messageOf(failure));
-      setDeleting(false);
-    });
+    run()
+      .catch((failure: unknown) => setProblem(messageOf(failure)))
+      .finally(() => setBusy(null));
   };
+  const inProgress = comment.state === "sending" || comment.state === "working";
   return (
-    <div className="review-comment" data-outdated={comment.outdated}>
+    <div className="review-comment" data-outdated={comment.outdated} data-state={comment.state}>
       <div className="review-comment-head">
-        <strong>Draft</strong>
+        <strong>You</strong>
         <span className="muted">{lineLabel(comment)}</span>
+        <span className="review-badge" data-state={comment.state}>
+          {STATE_LABEL[comment.state]}
+        </span>
         {comment.outdated && (
           <span className="review-badge review-badge-modified" title="The lines changed since this was written">
             Outdated
           </span>
         )}
-        {!editing && (
+        {!inProgress && (
           <span className="review-comment-actions">
-            <button type="button" disabled={deleting} onClick={() => setEditing(true)}>
-              Edit
-            </button>
-            <button type="button" disabled={deleting} onClick={remove}>
-              {deleting ? "Deleting…" : "Delete"}
+            {comment.state === "failed" && (
+              <button type="button" disabled={busy !== null} onClick={() => act("again", () => actions.sendAgain(comment.id))}>
+                {busy === "again" ? "Sending…" : "Try again"}
+              </button>
+            )}
+            <button type="button" disabled={busy !== null} onClick={() => act("dismiss", () => actions.remove(comment.id))}>
+              {busy === "dismiss" ? "Dismissing…" : "Dismiss"}
             </button>
           </span>
         )}
       </div>
-      {editing ? (
-        <CommentForm
-          initial={comment.body}
-          placeholder="Comment"
-          save="Save"
-          saving="Saving…"
-          onSubmit={(body) => actions.edit(comment.id, body).then(() => setEditing(false))}
-          onCancel={() => setEditing(false)}
-        />
-      ) : (
-        <div className="review-comment-body">{comment.body}</div>
+      <div className="review-comment-body">{comment.body}</div>
+      {comment.reply != null && (
+        <div className="review-comment-reply">
+          <strong>Agent</strong>
+          <div className="review-comment-body">{comment.reply}</div>
+        </div>
       )}
+      {comment.state === "failed" && comment.error != null && <div className="error">{comment.error}</div>}
       {problem !== null && <div className="error">{problem}</div>}
     </div>
   );

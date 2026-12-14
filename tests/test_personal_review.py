@@ -514,7 +514,11 @@ class Rig:
     opener; the branch has been validated."""
 
     def __init__(
-        self, repo: Path, git_remote: Path, github: GithubRequests | None = None
+        self,
+        repo: Path,
+        git_remote: Path,
+        github: GithubRequests | None = None,
+        branch_chat=None,
     ):
         self.repo = repo
         git("switch", "-c", "devon/a", cwd=repo)
@@ -586,7 +590,13 @@ class Rig:
                 ),
             )
 
-        self.app = create_app(fetch=fetch, tick=0.05, open_pr=open_pr_, github=github)
+        self.app = create_app(
+            fetch=fetch,
+            tick=0.05,
+            open_pr=open_pr_,
+            github=github,
+            branch_chat=branch_chat,
+        )
         asyncio.run(self.app.state.refresher.run_once())
 
     @property

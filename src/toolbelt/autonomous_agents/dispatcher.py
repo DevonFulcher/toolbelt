@@ -179,7 +179,7 @@ class Dispatcher:
         launching: Callable[[], bool] = lambda: True,
         explain_ci: CiExplainer | None = None,
         questions: RunQuestions | None = None,
-        chat: Callable[[str, Decision, AgentRun], Awaitable[None]] | None = None,
+        chat: Callable[[str, Decision, AgentRun], Awaitable[str]] | None = None,
         resume: Callable[[AskedDecision, Decision, AgentRun], Awaitable[None]]
         | None = None,
         parent_of: Callable[[int, str], str | None] = lambda repo_id, branch: None,
@@ -612,11 +612,12 @@ class Dispatcher:
         if self.on_message_failed is not None:
             self.on_message_failed(prior.run_id, reason)
 
-    async def chat_now(self, prior: AgentRun, text: str) -> None:
+    async def chat_now(self, prior: AgentRun, text: str) -> str:
         """Continue ``prior``'s session with ``text`` as the next user turn,
         past everything but what makes it unsafe or impossible (see
-        ``eligibility.chat_blocker``). ``prior`` is the session's latest run.
-        Raises ``OverrideRefused`` when a reason that stays is true."""
+        ``eligibility.chat_blocker``), and return the id of the run that
+        answers. ``prior`` is the session's latest run. Raises
+        ``OverrideRefused`` when a reason that stays is true."""
         if self._chat is None:
             raise OverrideRefused(Reason("disabled", "Nothing can start runs here."))
         key = (prior.repo_id, prior.branch)
@@ -649,7 +650,7 @@ class Dispatcher:
         if reason is not None:
             raise OverrideRefused(reason)
         task = item.task
-        await self._chat(
+        return await self._chat(
             text,
             Decision(
                 task_id=task.task_id,

@@ -1,14 +1,14 @@
-"""The Review view's drafts and submitting a review from it.
+"""The Review view's comments and submitting a review from it.
 
-``ReviewDrafts`` keeps the draft comments (see ``review_comments``): it checks a
-new one against the file's text on its side and marks the ones whose lines have
-moved as outdated.
+``ReviewComments`` keeps the comments (see ``review_comments``; ``review_ask``
+sends each to an agent): it checks a new one against the file's text on its side
+and marks the ones whose lines have moved as outdated.
 
-``ReviewSubmitter`` turns the drafts and a summary into a verdict, in the
+``ReviewSubmitter`` turns the comments and a summary into a verdict, in the
 background (see ``docs/async-ui.md``; the outcome is a ``review_submit``
 event). A review is never posted to GitHub: a branch that awaits its personal
 review (``personal_review``) is approved, or has changes requested, through
-it, and the summary and the drafts become the note of the decision.
+it, and the summary and the comments become the note of the decision.
 """
 
 import asyncio
@@ -26,7 +26,12 @@ from toolbelt.ui.personal_review import (
     PersonalReview,
     ReviewRefused,
 )
-from toolbelt.ui.review_comments import CommentSide, DraftComment, DraftCommentStore
+from toolbelt.ui.review_comments import (
+    CommentSide,
+    SendState,
+    SentComment,
+    SentCommentStore,
+)
 
 
 @dataclass(frozen=True)
@@ -48,7 +53,7 @@ class PersonalTarget:
 
 @dataclass(frozen=True)
 class NoTarget:
-    """Nowhere to submit a review: drafts are kept."""
+    """Nowhere to submit a review: comments are kept."""
 
     reason: str
     kind: Literal["none"] = "none"
@@ -61,7 +66,7 @@ def _lines_of(text: str, start: int, end: int) -> str:
     return "\n".join(text.split("\n")[start - 1 : end])
 
 
-def location(comment: DraftComment) -> str:
+def location(comment: SentComment) -> str:
     """Where a comment is, as a reader of the review's text wants it."""
     match comment.side:
         case "file":
@@ -78,17 +83,17 @@ def location(comment: DraftComment) -> str:
             raise ValueError(comment.side)
 
 
-def compose_note(summary: str, comments: list[DraftComment]) -> str:
+def compose_note(summary: str, comments: list[SentComment]) -> str:
     """The summary, then each comment with where it is."""
     parts = [summary.strip()] if summary.strip() else []
     parts.extend(f"{location(c)}: {c.body.strip()}" for c in comments)
     return "\n\n".join(parts)
 
 
-class ReviewDrafts:
-    """The draft comments of the Review view."""
+class ReviewComments:
+    """The comments of the Review view."""
 
-    def __init__(self, open_store: Callable[[], DraftCommentStore]) -> None:
+    def __init__(self, open_store: Callable[[], SentCommentStore]) -> None:
         self._open_store = open_store
 
     def add(
@@ -105,8 +110,8 @@ class ReviewDrafts:
         start_line: int,
         end_line: int,
         body: str,
-    ) -> DraftComment:
-        """Records a draft, refusing one with no body or whose lines the file
+    ) -> SentComment:
+        """Records a comment, refusing one with no body or whose lines the file
         does not have on that side. Runs git, so not on the event loop."""
         if not body.strip():
             raise ReviewRefused("A comment needs some text.")
@@ -146,17 +151,31 @@ class ReviewDrafts:
         finally:
             store.close()
 
-    def edit(self, comment_id: int, body: str) -> DraftComment:
-        if not body.strip():
-            raise ReviewRefused("A comment needs some text.")
+    def get(self, comment_id: int) -> SentComment:
         store = self._open_store()
         try:
-            found = store.edit(comment_id, body.strip())
+            found = store.get(comment_id)
         finally:
             store.close()
         if found is None:
             raise ReviewRefused("That comment is gone.")
         return found
+
+    def mark(
+        self,
+        comment_id: int,
+        state: SendState,
+        *,
+        run_id: str | None = None,
+        error: str | None = None,
+    ) -> None:
+        """Records how sending the comment went (a comment deleted since stays
+        deleted)."""
+        store = self._open_store()
+        try:
+            store.mark(comment_id, state, run_id=run_id, error=error)
+        finally:
+            store.close()
 
     def delete(self, comment_id: int) -> None:
         store = self._open_store()
@@ -165,14 +184,14 @@ class ReviewDrafts:
         finally:
             store.close()
 
-    def of_branch(self, repo_id: int, branch: str) -> list[DraftComment]:
+    def of_branch(self, repo_id: int, branch: str) -> list[SentComment]:
         store = self._open_store()
         try:
             return store.for_head(repo_id, branch)
         finally:
             store.close()
 
-    def clear(self, comments: list[DraftComment]) -> None:
+    def clear(self, comments: list[SentComment]) -> None:
         store = self._open_store()
         try:
             store.delete_all([c.id for c in comments])
@@ -182,7 +201,7 @@ class ReviewDrafts:
     def outdated(
         self,
         pair: RevisionPair,
-        comments: list[DraftComment],
+        comments: list[SentComment],
         *,
         old_commit: str,
         new_commit: str,
@@ -281,7 +300,7 @@ class Submission:
     summary: str
     #: The file in view (a personal review's fallback for changes requested).
     path: str | None
-    comments: list[DraftComment]
+    comments: list[SentComment]
 
 
 class ReviewSubmitter:
@@ -290,12 +309,12 @@ class ReviewSubmitter:
     def __init__(
         self,
         *,
-        drafts: ReviewDrafts,
+        comments: ReviewComments,
         personal: PersonalReview,
         publish: Callable[[dict], None],
     ) -> None:
         """``publish`` sends a ``review_submit`` event's fields to the page."""
-        self._drafts = drafts
+        self._comments = comments
         self._personal = personal
         self._publish = publish
         #: The branches whose review is being sent, and the verdict.
@@ -325,7 +344,7 @@ class ReviewSubmitter:
                 pass
             case _:
                 raise ValueError(target)
-        comments = await asyncio.to_thread(self._drafts.of_branch, *key)
+        comments = await asyncio.to_thread(self._comments.of_branch, *key)
         if request.verdict != "approve" and not (request.summary.strip() or comments):
             raise ReviewRefused("Write a summary or add a comment first.")
         self.submitting[key] = request.verdict
@@ -367,7 +386,7 @@ class ReviewSubmitter:
                     await self._personal_verdict(sub)
                 case _:
                     raise ValueError(sub.target)
-            await asyncio.to_thread(self._drafts.clear, sub.comments)
+            await asyncio.to_thread(self._comments.clear, sub.comments)
         except Exception as error:  # noqa: BLE001 - shown on the review panel
             logger.exception("submitting the review of %s failed", sub.key[1])
             state, reason = "failed", str(error) or type(error).__name__
@@ -419,7 +438,7 @@ class ReviewSubmitter:
         """The note of the request for changes to each file: the summary and the
         file's comments. The files with comments, or the file in view when none
         has one."""
-        by_path: dict[str, list[DraftComment]] = {}
+        by_path: dict[str, list[SentComment]] = {}
         for comment in sub.comments:
             if comment.path in diffs:
                 by_path.setdefault(comment.path, []).append(comment)

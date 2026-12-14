@@ -1,9 +1,9 @@
-// The review's summary panel at the top of the Review view: your draft
+// The review's summary panel at the top of the Review view: your
 // comments by file (click to jump to the line), an overall summary, and the
 // verdict: Approve, Request changes, Comment. Submitting is in the background:
 // the buttons say what they are doing and the outcome arrives as an event.
 import { useEffect, useRef, useState } from "react";
-import type { ReviewComment, ReviewDrafts, ReviewVerdict } from "../api/generated";
+import type { ReviewComment, ReviewCommentList, ReviewVerdict } from "../api/generated";
 import { groupByPath, lineLabel, type ReviewOutcome } from "../logic/reviewComments";
 
 const IN_PROGRESS: Record<ReviewVerdict, string> = {
@@ -13,14 +13,14 @@ const IN_PROGRESS: Record<ReviewVerdict, string> = {
 };
 
 export function ReviewSummary({
-  drafts,
+  commentList,
   order,
   outcome,
   inView,
   onJump,
   onSubmit,
 }: {
-  drafts: ReviewDrafts | null;
+  commentList: ReviewCommentList | null;
   /** The files' paths in the tree's order. */
   order: readonly string[];
   /** The latest event about this branch's review (``null``: none yet). */
@@ -51,10 +51,10 @@ export function ReviewSummary({
     }
   }, [outcome]);
   // A review begun in another tab, or before a reload, still shows in progress.
-  const active = busy ?? drafts?.submitting ?? null;
-  const groups = groupByPath(drafts?.comments ?? [], order);
-  const count = drafts?.comments.length ?? 0;
-  const target = drafts?.target ?? "none";
+  const active = busy ?? commentList?.submitting ?? null;
+  const groups = groupByPath(commentList?.comments ?? [], order);
+  const count = commentList?.comments.length ?? 0;
+  const target = commentList?.target ?? "none";
   const submit = (verdict: ReviewVerdict): void => {
     setBusy(verdict);
     setProblem(null);
@@ -64,7 +64,7 @@ export function ReviewSummary({
       setProblem(failure instanceof Error ? failure.message : String(failure));
     });
   };
-  const idle = active === null && drafts !== null && target !== "none";
+  const idle = active === null && commentList !== null && target !== "none";
   const button = (verdict: ReviewVerdict, label: string, needsText: boolean) => (
     <button
       type="button"
@@ -79,7 +79,7 @@ export function ReviewSummary({
     <section className="review-conversation" aria-label="Review summary">
       <div className="review-summary-head">
         <strong>Review</strong>
-        <span className="muted">{` · ${count} draft comment${count === 1 ? "" : "s"}`}</span>
+        <span className="muted">{` · ${count} comment${count === 1 ? "" : "s"}`}</span>
         {target === "personal" && <span className="muted">No PR yet: this is your personal review.</span>}
       </div>
       {groups.map((group) => (
@@ -110,7 +110,7 @@ export function ReviewSummary({
         {button("approve", "Approve all files", false)}
         {button("request_changes", "Request changes", true)}
       </div>
-      {target === "none" && drafts?.reason != null && <div className="muted">{drafts.reason}</div>}
+      {target === "none" && commentList?.reason != null && <div className="muted">{commentList.reason}</div>}
       {target === "personal" && (
         <div className="muted">
           Approve all files approves every file's current diff. Request changes goes to the files with comments, or to the file in view when none has one;

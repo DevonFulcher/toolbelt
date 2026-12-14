@@ -20,21 +20,40 @@ rebase keeps it.
 ## Comments and a verdict
 
 Click a line number in a file's diff, on the old or the new side, to write a
-comment in a box under that line; shift-click another line number to comment on
-the range between them. **Comment on file** in a card's header comments on the
-file as a whole. A comment is a *draft*: it shows under its line (the line is
-tinted), can be edited and deleted, and stays until the review is submitted.
-In the unified layout there is one editor, of the new side, so a draft on an old
-line is listed on the file's card instead of under a line.
+comment in a box under that line; shift-click another line number (or drag down
+the numbers) to comment on the range between them. **Comment on file** in a
+card's header comments on the file as a whole.
 
-Drafts are kept on the server (`review_comments.db` in the state dir), by repo,
-head branch, file path, side, lines and the commit of that side, so a reload
-keeps them. When the commit has moved on and the file no longer has those lines
-where the draft was written, it is marked *Outdated* (and listed on the card, not
-under a line); it is never dropped.
+A comment is for an agent to answer, so it is sent as soon as it is written: the
+server continues the branch's latest agent session with a message that names the
+file, the side, the lines, quotes them and gives the comment, and asks the agent
+to answer (and to change code only if the comment asks for it). It is the same
+path as a message sent in a run's chat (a new run resumes the session, under the
+same limits and refusals: signed out, a person holding the task, the dollar
+limits). A branch no agent has worked on has no session, so its comments fail
+saying so; start a run on it first.
 
-The panel at the top of the view is the review's summary: the drafts by file
-(click a line to jump to it), an overall summary, and three actions that say what
+The comment shows under its line (the line is tinted) with where it is on its
+way to an answer: *Sending…* (also while it waits for a run of the session in
+front of it: a session takes one message at a time), *Agent working…*, then
+*Answered* with the agent's reply (the run's summary) under it, or *Failed* with
+the reason and **Try again**. **Dismiss** removes an answered or failed comment.
+In the unified layout there is one editor, of the new side, so a comment on an
+old line is listed on the file's card instead of under a line.
+
+Comments are kept on the server (`review_comments.db` in the state dir), by repo,
+head branch, file path, side, lines and the commit of that side, with how sending
+went, so a reload keeps them. A comment found still *sending* after toolbelt
+restarted reads as failed. When the commit has moved on and the file no longer
+has those lines where the comment was written, it is marked *Outdated* (and
+listed on the card, not under a line); it is never dropped.
+
+A comment answers `202` and the work happens in the background; `review_comment`
+events say each time one moved on (sent to a run, answered, failed) and the page
+reads the comments again.
+
+The panel at the top of the view is the review's summary: the comments by file
+(click a line to jump to it), an overall summary, and the actions that say what
 they are doing while the server works (`docs/async-ui.md`):
 
 A review is a personal review: it is never posted to GitHub.
@@ -42,11 +61,12 @@ A review is a personal review: it is never posted to GitHub.
 | Branch | Approve | Request changes | Comment |
 | --- | --- | --- | --- |
 | awaiting its [personal review](personal-review.md) (no PR yet) | approves every file's current diff, the summary and comments are the note | requests changes to the files with comments (or to the file in view when none has one), the summary and that file's comments are the note | not offered |
-| has a PR, or is not awaiting its review | disabled: the panel says why, and the drafts are kept | | |
+| has a PR, or is not awaiting its review | disabled: the panel says why | | |
 
 A submit answers `202` and the work happens in the background. A `review_submit`
-event says it `started`, then `done` (the drafts are cleared) or `failed` (the reason is shown on the panel and the drafts stay,
-so it can be tried again). A review on its way shows in progress after a reload.
+event says it `started`, then `done` (the comments are cleared) or `failed` (the
+reason is shown on the panel and the comments stay, so it can be tried again). A
+review on its way shows in progress after a reload.
 
 The review threads already on the branch's PR
 (author, text, resolved) are shown read-only under their lines, or on the file's

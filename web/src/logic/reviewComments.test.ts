@@ -10,6 +10,9 @@ const comment = (id: number, over: Partial<ReviewComment> = {}): ReviewComment =
   start_line: 3,
   end_line: 3,
   body: "Why?",
+  state: "sending",
+  reply: null,
+  error: null,
   outdated: false,
   ...over,
 });
@@ -42,14 +45,14 @@ describe("inline and off-line comments", () => {
   ];
   const threads = [thread(), thread({ side: "old", line: 2 }), thread({ line: null }), thread({ outdated: true })];
 
-  test("an editor shows its side's drafts and threads that are in place, by line", () => {
+  test("an editor shows its side's comments and threads that are in place, by line", () => {
     const items = inlineItems(all, threads, "new");
 
-    expect(items.map((i) => (i.kind === "draft" ? `draft ${i.comment.id}` : `thread ${i.thread.line}`))).toEqual(["draft 1", "thread 5"]);
-    expect(inlineItems(all, threads, "old").map((i) => i.kind)).toEqual(["draft", "thread"]);
+    expect(items.map((i) => (i.kind === "comment" ? `comment ${i.comment.id}` : `thread ${i.thread.line}`))).toEqual(["comment 1", "thread 5"]);
+    expect(inlineItems(all, threads, "old").map((i) => i.kind)).toEqual(["comment", "thread"]);
   });
 
-  test("a file's drafts, outdated ones and threads out of place are listed on the card instead", () => {
+  test("a file's comments, outdated ones and threads out of place are listed on the card instead", () => {
     const split = offLine(all, threads, false);
     expect(split.comments.map((c) => c.id)).toEqual([3, 4]);
     expect(split.threads.map((t) => t.line)).toEqual([null, 5]);

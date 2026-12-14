@@ -5544,13 +5544,23 @@
     },
     "ReviewComment": {
       "additionalProperties": false,
-      "description": "A draft comment on a branch's diff: one line or a range of lines on the\nold or the new side of a file, or the file as a whole. It stays on the\nserver until the review is submitted.",
+      "description": "A comment on a branch's diff: one line or a range of lines on the old or\nthe new side of a file, or the file as a whole. It is sent to an agent when\nwritten; ``state`` says where it is on its way to an answer. It stays on the\nserver until a personal review is submitted or it is dismissed.",
       "properties": {
         "body": {
           "type": "string"
         },
         "end_line": {
           "type": "integer"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "id": {
           "type": "integer"
@@ -5571,6 +5581,16 @@
         "path": {
           "type": "string"
         },
+        "reply": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "side": {
           "enum": [
             "old",
@@ -5581,6 +5601,15 @@
         },
         "start_line": {
           "type": "integer"
+        },
+        "state": {
+          "enum": [
+            "sending",
+            "working",
+            "answered",
+            "failed"
+          ],
+          "type": "string"
         }
       },
       "required": [
@@ -5591,6 +5620,9 @@
         "start_line",
         "end_line",
         "body",
+        "state",
+        "reply",
+        "error",
         "outdated"
       ],
       "title": "ReviewComment",
@@ -5658,18 +5690,31 @@
       "title": "ReviewCommentCreate",
       "type": "object"
     },
-    "ReviewCommentEdit": {
+    "ReviewCommentEvent": {
       "additionalProperties": false,
-      "description": "The body of ``PATCH /api/review/comments/{id}``.",
+      "description": "A comment on a branch's diff changed where it is on its way to an\nanswer (see ``ReviewComment.state``): the page reads the branch's comments\nagain.",
       "properties": {
-        "body": {
+        "head": {
           "type": "string"
+        },
+        "repo_id": {
+          "type": "integer"
+        },
+        "type": {
+          "const": "review_comment",
+          "type": "string"
+        },
+        "v": {
+          "type": "integer"
         }
       },
       "required": [
-        "body"
+        "type",
+        "v",
+        "repo_id",
+        "head"
       ],
-      "title": "ReviewCommentEdit",
+      "title": "ReviewCommentEvent",
       "type": "object"
     },
     "ReviewCommentInfo": {
@@ -5700,6 +5745,53 @@
         "url"
       ],
       "title": "ReviewCommentInfo",
+      "type": "object"
+    },
+    "ReviewCommentList": {
+      "additionalProperties": false,
+      "description": "The comments of the branch the Review view shows, and where its review\ncan go.",
+      "properties": {
+        "comments": {
+          "items": {
+            "$ref": "#/$defs/ReviewComment"
+          },
+          "type": "array"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "submitting": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReviewVerdict"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "target": {
+          "enum": [
+            "personal",
+            "none"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "comments",
+        "target",
+        "submitting",
+        "reason"
+      ],
+      "title": "ReviewCommentList",
       "type": "object"
     },
     "ReviewDefinition": {
@@ -5752,53 +5844,6 @@
         "character"
       ],
       "title": "ReviewDefinitionTarget",
-      "type": "object"
-    },
-    "ReviewDrafts": {
-      "additionalProperties": false,
-      "description": "The draft comments of the branch the Review view shows, and where its\nreview can go.",
-      "properties": {
-        "comments": {
-          "items": {
-            "$ref": "#/$defs/ReviewComment"
-          },
-          "type": "array"
-        },
-        "reason": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "submitting": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/ReviewVerdict"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "target": {
-          "enum": [
-            "personal",
-            "none"
-          ],
-          "type": "string"
-        }
-      },
-      "required": [
-        "comments",
-        "target",
-        "submitting",
-        "reason"
-      ],
-      "title": "ReviewDrafts",
       "type": "object"
     },
     "ReviewFile": {
@@ -5936,7 +5981,7 @@
     },
     "ReviewSubmitEvent": {
       "additionalProperties": false,
-      "description": "A review submitted from the Review view began (``started``), was posted\n(``done``; ``url`` is where, for a PR) or was not (``failed``, and\n``reason`` says why). The draft comments are gone after ``done`` and kept\nafter ``failed``.",
+      "description": "A review submitted from the Review view began (``started``), was posted\n(``done``; ``url`` is where, for a PR) or was not (``failed``, and\n``reason`` says why). The comments are gone after ``done`` and kept\nafter ``failed``.",
       "properties": {
         "head": {
           "type": "string"
@@ -6464,6 +6509,7 @@
           "hello": "#/$defs/HelloEvent",
           "proposals": "#/$defs/ProposalsEvent",
           "refreshed": "#/$defs/RefreshedEvent",
+          "review_comment": "#/$defs/ReviewCommentEvent",
           "review_submit": "#/$defs/ReviewSubmitEvent",
           "run_conversation": "#/$defs/RunConversationEvent",
           "run_message_failed": "#/$defs/RunMessageFailedEvent",
@@ -6529,6 +6575,9 @@
         },
         {
           "$ref": "#/$defs/ReviewSubmitEvent"
+        },
+        {
+          "$ref": "#/$defs/ReviewCommentEvent"
         }
       ]
     },
@@ -9401,14 +9450,11 @@
     "review_comment_create": {
       "$ref": "#/$defs/ReviewCommentCreate"
     },
-    "review_comment_edit": {
-      "$ref": "#/$defs/ReviewCommentEdit"
+    "review_comment_list": {
+      "$ref": "#/$defs/ReviewCommentList"
     },
     "review_definition": {
       "$ref": "#/$defs/ReviewDefinition"
-    },
-    "review_drafts": {
-      "$ref": "#/$defs/ReviewDrafts"
     },
     "review_file": {
       "$ref": "#/$defs/ReviewFile"
@@ -9503,10 +9549,9 @@
     "personal_review_state",
     "file_approval_request",
     "approve_all_request",
-    "review_drafts",
+    "review_comment_list",
     "review_comment",
     "review_comment_create",
-    "review_comment_edit",
     "review_threads",
     "review_submit_request",
     "merge_queue_info",

@@ -38,6 +38,20 @@ const placeholderHeight = (file: ReviewChangedFile): number =>
 
 const normalizeLineEndings = (text: string): string => text.replace(/\r\n?/g, "\n");
 
+/** difftastic's name for the file's language; a parse problem it reports after the name is a warning icon with the whole message on hover. */
+function DifftasticLanguage({ language }: { language: string }) {
+  const note = language.indexOf(" (");
+  if (note === -1) return <span className="review-language">{language}</span>;
+  return (
+    <span className="review-language">
+      {language.slice(0, note)}{" "}
+      <span className="review-language-warning" role="img" aria-label="difftastic warning" title={`difftastic: ${language}`}>
+        ⚠️
+      </span>
+    </span>
+  );
+}
+
 export function DiffPane({
   revisions,
   diff,
@@ -159,7 +173,7 @@ export interface ReviewFileCardProps {
   viewed: boolean;
   /** Whether the card is near the screen (its diff is wanted, its editor built). */
   near: boolean;
-  /** The file's draft comments and the PR's threads on it. */
+  /** The file's comments and the PR's threads on it. */
   comments: ReviewComment[];
   threads: ReviewThread[];
   actions: CommentActions;
@@ -189,6 +203,13 @@ export const ReviewFileCard = memo(function ReviewFileCard({
   onError,
 }: ReviewFileCardProps) {
   const [open, setOpen] = useState(!viewed);
+  // A link to a line of this file (a comment in the summary) opens a collapsed card; so does un-viewing it.
+  useEffect(() => {
+    if (jump !== null) setOpen(true);
+  }, [jump]);
+  useEffect(() => {
+    if (!viewed) setOpen(true);
+  }, [viewed]);
   // A box to write a comment on the file as a whole.
   const [composing, setComposing] = useState(false);
   // Once the card has been near, its editor stays built.
@@ -247,7 +268,7 @@ export const ReviewFileCard = memo(function ReviewFileCard({
         >
           Comment on file
         </button>
-        {load.state === "ready" && <span className="review-language">{load.data.difftastic.language}</span>}
+        {load.state === "ready" && <DifftasticLanguage language={load.data.difftastic.language} />}
         <label className="review-viewed">
           <input
             type="checkbox"
@@ -274,7 +295,7 @@ export const ReviewFileCard = memo(function ReviewFileCard({
                 <CommentForm
                   placeholder={`Comment on ${file.path}`}
                   save="Comment"
-                  saving="Saving…"
+                  saving="Sending…"
                   onSubmit={(body) =>
                     actions
                       .add({ path: file.path, old_path: file.old_path, side: "file", start_line: 0, end_line: 0, body })

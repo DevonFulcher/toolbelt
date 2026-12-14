@@ -63,8 +63,12 @@ describe("test files", () => {
     const marks = setViewed(localStorage, 5, {}, test_file, false);
     expect(isViewed(marks, test_file)).toBe(false);
     expect(isViewed(loadViewed(localStorage, 5), test_file)).toBe(false);
-    // A new diff of the file is viewed again.
-    expect(isViewed(marks, file("tests/a.py", "a:c"))).toBe(true);
+  });
+
+  test("a test file edited after it was marked is not viewed any more", () => {
+    const viewed = setViewed(localStorage, 5, {}, file("tests/a.py"), true);
+    expect(isViewed(viewed, file("tests/a.py"))).toBe(true);
+    expect(isViewed(viewed, file("tests/a.py", "a:c"))).toBe(false);
   });
 
   test("the lines left are those of the files not viewed", () => {

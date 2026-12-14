@@ -25,10 +25,10 @@ const unviewedMark = (file: ReviewChangedFile): string => `unviewed:${file.blob}
 /** Whether a path is a test file: `test` or `tests` is a word of its name or of a directory (`tests/`, `test_x.py`, `x.test.ts`, `x_test.go`). */
 export const isTestPath = (path: string): boolean => /(^|[^a-z0-9])tests?([^a-z0-9]|$)/i.test(path);
 
-/** Viewed by the reviewer, or a test file that they have not un-viewed. */
+/** Viewed by the reviewer at the file's current contents, or a test file nobody has marked (a mark of older contents, or an un-view, makes it not viewed). */
 export function isViewed(marks: ViewedMarks, file: ReviewChangedFile): boolean {
   const mark = marks[file.path];
-  return mark === file.blob || (isTestPath(file.path) && mark !== unviewedMark(file));
+  return mark === undefined ? isTestPath(file.path) : mark === file.blob;
 }
 
 /** The lines of the files not yet viewed, and the lines of all of them. */

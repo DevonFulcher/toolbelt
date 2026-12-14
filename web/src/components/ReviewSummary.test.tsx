@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, test, vi } from "vitest";
-import type { ReviewComment, ReviewDrafts } from "../api/generated";
+import type { ReviewComment, ReviewCommentList } from "../api/generated";
 import type { ReviewOutcome } from "../logic/reviewComments";
 import { ReviewSummary } from "./ReviewSummary";
 
@@ -12,11 +12,14 @@ const comment = (id: number, over: Partial<ReviewComment> = {}): ReviewComment =
   start_line: 3,
   end_line: 3,
   body: "Why?",
+  state: "sending",
+  reply: null,
+  error: null,
   outdated: false,
   ...over,
 });
 
-const drafts = (over: Partial<ReviewDrafts> = {}): ReviewDrafts => ({
+const commentList = (over: Partial<ReviewCommentList> = {}): ReviewCommentList => ({
   comments: [comment(1), comment(2, { path: "b.py", body: "Rename", outdated: true })],
   target: "personal",
   submitting: null,
@@ -28,7 +31,7 @@ const outcome = (over: Partial<ReviewOutcome>): ReviewOutcome => ({ n: 1, state:
 
 function panel(over: Partial<Parameters<typeof ReviewSummary>[0]> = {}) {
   const props = {
-    drafts: drafts(),
+    commentList: commentList(),
     order: ["a.py", "b.py"],
     outcome: null,
     inView: "a.py",
@@ -41,7 +44,7 @@ function panel(over: Partial<Parameters<typeof ReviewSummary>[0]> = {}) {
 }
 
 describe("the review summary panel", () => {
-  test("lists the drafts by file, marks an outdated one, and a click jumps to the line", () => {
+  test("lists the comments by file, marks an outdated one, and a click jumps to the line", () => {
     const { props } = panel();
 
     expect(screen.getByText("a.py")).toBeInTheDocument();
@@ -94,24 +97,24 @@ describe("the review summary panel", () => {
   });
 
   test("Request changes needs a summary or a comment", () => {
-    panel({ drafts: drafts({ comments: [] }) });
+    panel({ commentList: commentList({ comments: [] }) });
 
     expect(screen.getByRole("button", { name: "Approve all files" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Request changes" })).toBeDisabled();
   });
 
   test("a branch awaiting its personal review can be approved and a branch with nowhere to go has no live buttons", () => {
-    const { view } = panel({ drafts: drafts({ target: "personal" }) });
+    const { view } = panel({ commentList: commentList({ target: "personal" }) });
     expect(screen.getByRole("button", { name: "Approve all files" })).toBeEnabled();
     view.unmount();
 
-    panel({ drafts: drafts({ target: "none", reason: "No open PR." }) });
+    panel({ commentList: commentList({ target: "none", reason: "No open PR." }) });
     expect(screen.getByText("No open PR.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Approve all files" })).toBeDisabled();
   });
 
   test("a review begun before a reload shows in progress", () => {
-    panel({ drafts: drafts({ submitting: "request_changes" }) });
+    panel({ commentList: commentList({ submitting: "request_changes" }) });
 
     expect(screen.getByRole("button", { name: "Requesting changes…" })).toBeDisabled();
   });

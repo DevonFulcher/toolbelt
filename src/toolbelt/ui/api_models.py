@@ -2293,7 +2293,7 @@ type ReviewVerdict = Literal["approve", "request_changes", "comment"]
 class ReviewSubmitEvent(Model):
     """A review submitted from the Review view began (``started``), was posted
     (``done``; ``url`` is where, for a PR) or was not (``failed``, and
-    ``reason`` says why). The draft comments are gone after ``done`` and kept
+    ``reason`` says why). The comments are gone after ``done`` and kept
     after ``failed``."""
 
     type: Literal["review_submit"]
@@ -2304,6 +2304,18 @@ class ReviewSubmitEvent(Model):
     state: Literal["started", "done", "failed"]
     reason: str | None
     url: str | None
+
+
+class ReviewCommentEvent(Model):
+    """A comment on a branch's diff changed where it is on its way to an
+    answer (see ``ReviewComment.state``): the page reads the branch's comments
+    again."""
+
+    type: Literal["review_comment"]
+    v: int
+    repo_id: int
+    #: The branch the Review view showed (its ``head``).
+    head: str
 
 
 class UntrackedEvent(Model):
@@ -2348,7 +2360,8 @@ type ServerEvent = Annotated[
     | WorkFailedEvent
     | RunConversationEvent
     | RunMessageFailedEvent
-    | ReviewSubmitEvent,
+    | ReviewSubmitEvent
+    | ReviewCommentEvent,
     Field(discriminator="type"),
 ]
 
@@ -2419,9 +2432,10 @@ class ApproveAllRequest(Model):
 
 
 class ReviewComment(Model):
-    """A draft comment on a branch's diff: one line or a range of lines on the
-    old or the new side of a file, or the file as a whole. It stays on the
-    server until the review is submitted."""
+    """A comment on a branch's diff: one line or a range of lines on the old or
+    the new side of a file, or the file as a whole. It is sent to an agent when
+    written; ``state`` says where it is on its way to an answer. It stays on the
+    server until a personal review is submitted or it is dismissed."""
 
     id: int
     path: str
@@ -2432,18 +2446,24 @@ class ReviewComment(Model):
     start_line: int
     end_line: int
     body: str
+    #: ``sending``: not yet handed to an agent (it may wait for a run in front
+    #: of it); ``working``: the agent is on it; ``answered``: ``reply`` is its
+    #: answer; ``failed``: ``error`` says why, and it can be sent again.
+    state: Literal["sending", "working", "answered", "failed"]
+    reply: str | None
+    error: str | None
     #: The lines were written on another commit and the file no longer has
     #: them where they were.
     outdated: bool
 
 
-class ReviewDrafts(Model):
-    """The draft comments of the branch the Review view shows, and where its
-    review can go."""
+class ReviewCommentList(Model):
+    """The comments of the branch the Review view shows, and where its review
+    can go."""
 
     comments: list[ReviewComment]
     #: ``personal``: the branch awaits its personal review (no PR yet); ``none``:
-    #: it does not, drafts are kept only. A review is never posted to GitHub.
+    #: it does not, comments are kept only. A review is never posted to GitHub.
     target: Literal["personal", "none"]
     #: The verdict being submitted now (``None``: nothing is).
     submitting: ReviewVerdict | None
@@ -2455,7 +2475,7 @@ class ReviewCommentCreate(Model):
     """The body of ``POST /api/review/comments``."""
 
     repo: int
-    #: The branch the page shows (its ``head``): what the drafts are kept for.
+    #: The branch the page shows (its ``head``): what the comments are kept for.
     branch: str
     #: The commits ``base`` and ``head`` resolved to (see ``ReviewFiles``).
     base: str
@@ -2465,12 +2485,6 @@ class ReviewCommentCreate(Model):
     side: Literal["old", "new", "file"]
     start_line: int
     end_line: int
-    body: str
-
-
-class ReviewCommentEdit(Model):
-    """The body of ``PATCH /api/review/comments/{id}``."""
-
     body: str
 
 
@@ -2687,10 +2701,9 @@ class Wire(Model):
     personal_review_state: PersonalReviewState
     file_approval_request: FileApprovalRequest
     approve_all_request: ApproveAllRequest
-    review_drafts: ReviewDrafts
+    review_comment_list: ReviewCommentList
     review_comment: ReviewComment
     review_comment_create: ReviewCommentCreate
-    review_comment_edit: ReviewCommentEdit
     review_threads: ReviewThreads
     review_submit_request: ReviewSubmitRequest
     merge_queue_info: MergeQueueInfo

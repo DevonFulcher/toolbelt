@@ -8,6 +8,7 @@
 .review-chip-pr { text-decoration: none; }
 .review-chip-pr:hover { border-color: var(--accent); }
 .review-remaining { font: 12px ui-monospace, monospace; color: var(--muted); }
+.review-percent { font: 12px ui-monospace, monospace; color: var(--muted); min-width: 3ch; text-align: right; }
 .review-progress { width: 120px; height: 8px; accent-color: var(--green, #3fb950); }
 .review-chip-range { background: none; color: var(--muted); }
 .review-viewed-count { font-size: 12px; color: var(--muted); }
@@ -97,6 +98,12 @@
 .review-thread { border-left-color: var(--purple); }
 .review-thread[data-resolved="true"] { opacity: 0.7; }
 .review-comment-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; }
+.review-badge[data-state="sending"], .review-badge[data-state="working"] { color: var(--amber); border-color: var(--amber); }
+.review-badge[data-state="answered"] { color: var(--teal); border-color: var(--teal); }
+.review-badge[data-state="failed"] { color: var(--red); border-color: var(--red); }
+.review-comment[data-state="failed"] { border-left-color: var(--red); }
+.review-comment[data-state="answered"] { border-left-color: var(--teal); }
+.review-comment-reply { display: grid; gap: 2px; border-top: 1px solid var(--line); padding-top: 4px; font-size: 12px; }
 .review-comment-actions { display: inline-flex; gap: 6px; align-items: center; margin-left: auto; }
 .review-comment-form .review-comment-actions { margin-left: 0; }
 .review-comment-body { white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -115,3 +122,4 @@
 .review-conversation textarea { width: 100%; box-sizing: border-box; font: inherit; }
 /* A line added or removed whole is not underlined; only a change inside a line is. */
 .review-diff .review-whole-line .cm-changedText { background: none; }
+.review-language-warning { cursor: help; }

@@ -1,9 +1,11 @@
-"""Draft comments in the Review view and submitting a review from it: the
-drafts' store and outdated marking, the GitHub review a branch with a PR gets
-(through a fake transport: nothing here reaches GitHub), and a branch with no
-PR going through its personal review."""
+"""Comments in the Review view and submitting a review from it: each comment
+sent to an agent (through a fake session: no agent runs), outdated marking, the
+PR's existing threads (through a fake transport: nothing here reaches GitHub),
+and a branch with no PR going through its personal review."""
 
+import asyncio
 import json
+from dataclasses import dataclass
 
 import httpx
 import pytest
@@ -12,6 +14,46 @@ from test_personal_review import Rig, commit, files_of
 
 from toolbelt.ui.github_requests import GithubRequests
 from toolbelt.ui.live_status import TrackedBranch
+from toolbelt.ui.personal_review import ReviewRefused
+from toolbelt.ui.review_comments import SentCommentStore, default_review_comments_path
+
+
+@dataclass
+class FakeRun:
+    state: str = "running"
+    summary: str | None = None
+    error: str | None = None
+
+
+class FakeChat:
+    """The branch's agent session: remembers what it was sent, and a run ends
+    when the test says so."""
+
+    def __init__(self) -> None:
+        self.sent: list[str] = []
+        self.refuse: str | None = None
+        self.runs: dict[str, FakeRun] = {}
+        self._ended: dict[str, asyncio.Event] = {}
+
+    async def send(self, repo_id: int, branch: str, text: str) -> str:
+        if self.refuse is not None:
+            raise ReviewRefused(self.refuse)
+        self.sent.append(text)
+        run_id = f"run{len(self.sent)}"
+        self.runs[run_id] = FakeRun()
+        self._ended[run_id] = asyncio.Event()
+        return run_id
+
+    async def finished(self, run_id: str) -> None:
+        await self._ended[run_id].wait()
+
+    def run_of(self, run_id: str) -> FakeRun | None:
+        return self.runs.get(run_id)
+
+    def end(self, r, run_id: str, run: FakeRun) -> None:
+        """Ends the run the way ``run`` says."""
+        self.runs[run_id] = run
+        r.client.portal.call(self._ended[run_id].set)
 
 
 class FakeGithub:
@@ -68,7 +110,12 @@ def github() -> FakeGithub:
 
 
 @pytest.fixture
-def rig(repo, git_remote, github):
+def chat() -> FakeChat:
+    return FakeChat()
+
+
+@pytest.fixture
+def rig(repo, git_remote, github, chat):
     async def token() -> str:
         return "t"
 
@@ -76,13 +123,14 @@ def rig(repo, git_remote, github):
         repo,
         git_remote,
         GithubRequests(token=token, transport=httpx.MockTransport(github.handler)),
+        branch_chat=chat,
     )
     from fastapi.testclient import TestClient
 
     with TestClient(r.app) as client:
         r.client = client  # type: ignore[attr-defined]
         r.events = r.app.state.hub.subscribe()  # type: ignore[attr-defined]
-        r.wait_for(lambda: drafts(r)["target"] == "personal", "the personal review")
+        r.wait_for(lambda: listed(r)["target"] == "personal", "the personal review")
         yield r
 
 
@@ -95,7 +143,7 @@ def revisions(r) -> dict:
     }
 
 
-def drafts(r) -> dict:
+def listed(r) -> dict:
     # Before the page has the commits, the branch's name stands for them.
     base = git("merge-base", "main", "devon/a", cwd=r.repo)
     return r.client.get(
@@ -146,6 +194,18 @@ def next_event(r, state: str) -> dict:
     return found[0]
 
 
+def state_of_comment(r, comment_id: int) -> dict:
+    return next(c for c in listed(r)["comments"] if c["id"] == comment_id)
+
+
+def wait_for_state(r, comment_id: int, state: str) -> dict:
+    r.wait_for(
+        lambda: state_of_comment(r, comment_id)["state"] == state,
+        f"the comment to be {state}",
+    )
+    return state_of_comment(r, comment_id)
+
+
 def open_the_pr(r) -> None:
     r.has_pr = True
     r.client.portal.call(
@@ -161,53 +221,142 @@ def open_the_pr(r) -> None:
     )
 
 
-def test_a_draft_is_kept_edited_and_deleted(rig):
+def test_a_comment_is_sent_to_the_agent_and_its_answer_shown(rig, chat):
+    r = rig
+    commit(r.repo, "a.txt", "one\ntwo\nthree\n", "Grow a")
+
+    added = comment(r, start=2, end=3, body="  Why these?  ")
+
+    assert added.status_code == 202
+    assert added.json()["body"] == "Why these?"
+    assert added.json()["state"] == "sending"
+    wait_for_state(r, added.json()["id"], "working")
+    [sent] = chat.sent
+    assert "a.txt:2-3" in sent
+    assert "```\ntwo\nthree\n```" in sent
+    assert "Comment: Why these?" in sent
+    assert "Change code only if the comment asks" in sent
+
+    chat.end(r, "run1", FakeRun("succeeded", summary="They are the fixtures."))
+
+    answered = wait_for_state(r, added.json()["id"], "answered")
+    assert answered["reply"] == "They are the fixtures."
+    assert answered["error"] is None
+    r.client.delete(f"/api/review/comments/{added.json()['id']}")
+    assert listed(r)["comments"] == []
+
+
+def test_the_page_is_told_each_time_a_comment_moves_on(rig, chat):
     r = rig
 
-    added = comment(r, body="  Why?  ")
-    assert added.status_code == 200
-    assert added.json()["body"] == "Why?"
-    assert [(c["path"], c["side"], c["outdated"]) for c in drafts(r)["comments"]] == [
-        ("a.txt", "new", False)
-    ]
+    comment(r)
+    r.wait_for(lambda: chat.sent, "the comment to be sent")
+    chat.end(r, "run1", FakeRun("succeeded", summary="Because."))
 
-    edited = r.client.patch(
-        f"/api/review/comments/{added.json()['id']}", json={"body": "Why not?"}
+    seen: list[str] = []
+
+    def told() -> bool:
+        while not r.events.empty():
+            name, payload = r.events.get_nowait()
+            if name == "review_comment":
+                assert (payload["repo_id"], payload["head"]) == (r.repo_id, "devon/a")
+                seen.append(name)
+        return len(seen) >= 3
+
+    r.wait_for(told, "events for sending, sent and answered")
+
+
+def test_a_comment_the_agent_cannot_take_fails_and_can_be_sent_again(rig, chat):
+    r = rig
+    chat.refuse = "An agent is working on this now: stop it first."
+
+    added = comment(r).json()
+
+    failed = wait_for_state(r, added["id"], "failed")
+    assert failed["error"] == chat.refuse
+    assert chat.sent == []
+
+    chat.refuse = None
+    assert r.client.post(f"/api/review/comments/{added['id']}/send").status_code == 202
+    wait_for_state(r, added["id"], "working")
+    assert len(chat.sent) == 1
+    # Only a comment that failed is sent again.
+    assert r.client.post(f"/api/review/comments/{added['id']}/send").status_code == 409
+
+
+def test_a_run_that_fails_fails_its_comment(rig, chat):
+    r = rig
+    added = comment(r).json()
+    wait_for_state(r, added["id"], "working")
+
+    chat.end(r, "run1", FakeRun("failed", error="The budget ran out."))
+
+    assert wait_for_state(r, added["id"], "failed")["error"] == "The budget ran out."
+
+
+def test_comments_go_to_the_agent_one_run_at_a_time(rig, chat):
+    r = rig
+    first = comment(r, body="First").json()
+    second = comment(r, start=1, end=1, body="Second").json()
+    wait_for_state(r, first["id"], "working")
+
+    assert state_of_comment(r, second["id"])["state"] == "sending"
+    assert len(chat.sent) == 1
+
+    chat.end(r, "run1", FakeRun("succeeded", summary="One."))
+
+    wait_for_state(r, second["id"], "working")
+    assert "Comment: Second" in chat.sent[1]
+
+
+def test_a_comment_left_sending_by_a_restart_reads_as_failed(rig):
+    r = rig
+    store = SentCommentStore(default_review_comments_path())
+    stale = store.add(
+        repo_id=r.repo_id,
+        head="devon/a",
+        path="a.txt",
+        old_path=None,
+        side="file",
+        start_line=0,
+        end_line=0,
+        commit_id="",
+        line_text="",
+        body="Lost",
     )
-    assert edited.json()["body"] == "Why not?"
-    assert drafts(r)["comments"][0]["body"] == "Why not?"
+    store.close()
 
-    assert (
-        r.client.delete(f"/api/review/comments/{added.json()['id']}").status_code == 204
-    )
-    assert drafts(r)["comments"] == []
+    failed = state_of_comment(r, stale.id)
+
+    assert failed["state"] == "failed"
+    assert "restarted" in failed["error"]
 
 
-def test_a_draft_needs_text_and_lines_the_file_has(rig):
+def test_a_comment_needs_text_and_lines_the_file_has(rig):
     r = rig
 
     assert comment(r, body=" ").status_code == 409
     too_far = comment(r, start=1, end=9)
     assert too_far.status_code == 409
     assert "no lines 1-9" in too_far.json()["detail"]
-    assert comment(r, path="a.txt", side="file", start=0, end=0).status_code == 200
+    assert comment(r, path="a.txt", side="file", start=0, end=0).status_code == 202
 
 
-def test_a_draft_is_outdated_when_its_lines_changed_and_not_when_they_did_not(rig):
+def test_a_comment_is_outdated_when_its_lines_changed_and_not_when_they_did_not(rig):
     r = rig
     commit(r.repo, "a.txt", "one\ntwo\n", "Grow a")
     same = comment(r, start=1, end=1).json()
     changed = comment(r, start=2, end=2).json()
-    assert [c["outdated"] for c in drafts(r)["comments"]] == [False, False]
+    assert [c["outdated"] for c in listed(r)["comments"]] == [False, False]
 
     commit(r.repo, "a.txt", "one\nTWO\n", "Edit line 2")
 
-    by_id = {c["id"]: c["outdated"] for c in drafts(r)["comments"]}
+    by_id = {c["id"]: c["outdated"] for c in listed(r)["comments"]}
     assert by_id == {same["id"]: False, changed["id"]: True}
 
     commit(r.repo, "a.txt", "zero\none\nTWO\n", "Move the lines down")
 
-    assert {c["id"]: c["outdated"] for c in drafts(r)["comments"]}[same["id"]] is True
+    assert {c["id"]: c["outdated"] for c in listed(r)["comments"]}[same["id"]] is True
 
 
 def test_the_prs_existing_threads_are_listed(rig):
@@ -244,7 +393,7 @@ def test_a_branch_with_no_pr_has_changes_requested_through_its_personal_review(
     assert state.state == "changes_requested"
     assert state.note == "Almost.\n\na.txt:1: Rename this"
     assert files_of(r)["b.txt"].state == "unreviewed"
-    assert drafts(r)["comments"] == []
+    assert listed(r)["comments"] == []
 
 
 def test_changes_requested_without_comments_go_to_the_file_in_view(rig):
@@ -301,4 +450,4 @@ def test_a_review_is_never_posted_to_a_branchs_pr(rig, github):
     assert refused.status_code == 409
     assert "nothing is posted to GitHub" in refused.json()["detail"]
     assert github.reviews == []
-    assert len(drafts(r)["comments"]) == 1
+    assert len(listed(r)["comments"]) == 1
