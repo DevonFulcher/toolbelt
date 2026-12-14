@@ -90,6 +90,7 @@
 .review-diff .cm-lineNumbers .cm-gutterElement { cursor: pointer; }
 .review-diff .cm-lineNumbers .cm-gutterElement:hover { color: var(--accent); font-weight: 700; }
 .review-diff .review-commented-line { box-shadow: inset 3px 0 var(--amber); }
+.review-diff .review-selecting-line { background: color-mix(in srgb, var(--amber) 22%, transparent); }
 .review-diff .review-thread-line { box-shadow: inset 3px 0 var(--purple); }
 .review-inline { padding: 6px 12px 8px 40px; background: var(--card); font-family: system-ui, sans-serif; font-size: 13px; line-height: 1.4; white-space: normal; }
 .review-comment { border: 1px solid var(--line); border-left: 3px solid var(--amber); border-radius: 6px; padding: 6px 10px; background: var(--bg); display: grid; gap: 4px; }

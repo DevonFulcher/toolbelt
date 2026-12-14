@@ -1,5 +1,5 @@
-// Comments in a diff editor: click a line number (shift-click for a range) to
-// open a box under the line; your drafts and the PR's threads show under their
+// Comments in a diff editor: click a line number (shift-click, or drag down the
+// numbers, for a range) to open a box under the line; your drafts and the PR's threads show under their
 // lines. The widgets are React trees rendered into CodeMirror's block widgets.
 import { type EditorState, type Extension, type Range, StateEffect, StateField } from "@codemirror/state";
 import { type BlockInfo, Decoration, type DecorationSet, EditorView, WidgetType } from "@codemirror/view";
@@ -18,6 +18,8 @@ interface Open {
 
 const setItems = StateEffect.define<InlineItem[]>();
 const openBox = StateEffect.define<Open | null>();
+/** The lines being dragged over, or null when no drag is going. */
+const dragLines = StateEffect.define<{ from: number; to: number } | null>();
 
 const roots = new WeakMap<HTMLElement, Root>();
 
@@ -80,8 +82,18 @@ export function commentEditor(config: CommentEditorConfig): CommentEditor {
   const { side, path, oldPath, actions } = config;
   const clamp = (state: EditorState, line: number): number => Math.min(Math.max(line, 1), state.doc.lines);
 
-  function build(state: EditorState, items: InlineItem[], open: Open | null): DecorationSet {
+  function build(
+    state: EditorState,
+    items: InlineItem[],
+    open: Open | null,
+    drag: { from: number; to: number } | null,
+  ): DecorationSet {
     const ranges: Range<Decoration>[] = [];
+    if (drag !== null) {
+      for (let n = clamp(state, drag.from); n <= clamp(state, drag.to); n++) {
+        ranges.push(Decoration.line({ class: "review-selecting-line" }).range(state.doc.line(n).from));
+      }
+    }
     const lineClass = { draft: "review-commented-line", thread: "review-thread-line" };
     const place = (from: number, to: number, kind: "draft" | "thread", widget: Decoration): void => {
       for (let n = clamp(state, from); n <= clamp(state, to); n++) {
@@ -139,12 +151,18 @@ export function commentEditor(config: CommentEditorConfig): CommentEditor {
   interface Held {
     items: InlineItem[];
     open: Open | null;
+    drag: { from: number; to: number } | null;
     decorations: DecorationSet;
   }
   const field = StateField.define<Held>({
-    create: (state) => ({ items: config.items, open: null, decorations: build(state, config.items, null) }),
+    create: (state) => ({
+      items: config.items,
+      open: null,
+      drag: null,
+      decorations: build(state, config.items, null, null),
+    }),
     update(held, transaction) {
-      let { items, open } = held;
+      let { items, open, drag } = held;
       let changed = transaction.docChanged;
       for (const effect of transaction.effects) {
         if (effect.is(setItems)) {
@@ -153,9 +171,12 @@ export function commentEditor(config: CommentEditorConfig): CommentEditor {
         } else if (effect.is(openBox)) {
           open = effect.value;
           changed = true;
+        } else if (effect.is(dragLines)) {
+          drag = effect.value;
+          changed = true;
         }
       }
-      return changed ? { items, open, decorations: build(transaction.state, items, open) } : held;
+      return changed ? { items, open, drag, decorations: build(transaction.state, items, open, drag) } : held;
     },
     provide: (f) => EditorView.decorations.from(f, (held) => held.decorations),
   });
@@ -165,8 +186,29 @@ export function commentEditor(config: CommentEditorConfig): CommentEditor {
     onLineNumber: (view, line, event) => {
       const number = view.state.doc.lineAt(line.from).number;
       const open = view.state.field(field).open;
-      const anchor = (event as MouseEvent).shiftKey && open !== null ? open.anchor : number;
-      view.dispatch({ effects: openBox.of({ from: Math.min(anchor, number), to: Math.max(anchor, number), anchor }) });
+      const mouse = event as MouseEvent;
+      const anchor = mouse.shiftKey && open !== null ? open.anchor : number;
+      // Keep the page from selecting text while the pointer moves down the numbers.
+      mouse.preventDefault();
+      const range = (end: number): { from: number; to: number } => ({
+        from: Math.min(anchor, end),
+        to: Math.max(anchor, end),
+      });
+      let end = number;
+      view.dispatch({ effects: [openBox.of(null), dragLines.of(range(end))] });
+      const move = (e: MouseEvent): void => {
+        const pos = view.posAtCoords({ x: e.clientX, y: e.clientY }, false);
+        end = view.state.doc.lineAt(pos).number;
+        view.dispatch({ effects: dragLines.of(range(end)) });
+      };
+      const up = (): void => {
+        document.removeEventListener("mousemove", move);
+        document.removeEventListener("mouseup", up);
+        const { from, to } = range(end);
+        view.dispatch({ effects: [dragLines.of(null), openBox.of({ from, to, anchor })] });
+      };
+      document.addEventListener("mousemove", move);
+      document.addEventListener("mouseup", up);
       return true;
     },
   };
