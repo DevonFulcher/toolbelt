@@ -287,6 +287,8 @@ const CONCURRENT_DIFFS = 4;
 /** Cards this far from the screen count as near: their diff is fetched and built. */
 const NEAR_MARGIN = "1500px 0px";
 /** The band of the screen (from its top) in which the card in it is the active one. */
+/** A next file whose top is above this many pixels (under the top bar) is scrolled back into view. */
+const NEXT_FILE_TOP = 90;
 const ACTIVE_BAND = "-12% 0px -75% 0px";
 /** How long the page holds on to a file the reader asked for while things above it settle. */
 const PIN_MS = 3000;
@@ -426,9 +428,22 @@ export function ReviewPage({ counts }: { counts: Counts }) {
   }, [repoId]);
   const markViewed = useCallback(
     (changed: ReviewChangedFile, viewed: boolean) => {
-      if (repoId !== null) setMarks((previous) => setViewed(localStorage, repoId, previous, changed, viewed));
+      if (repoId === null) return;
+      setMarks((previous) => setViewed(localStorage, repoId, previous, changed, viewed));
+      if (!viewed) return;
+      // The card collapses and the page below it moves up: bring the next file
+      // still to view back to the top, unless it is already on screen.
+      const after = ordered.slice(ordered.findIndex((f) => f.path === changed.path) + 1);
+      const next = after.find((f) => !isViewed(marks, f));
+      if (next === undefined) return;
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          const top = document.querySelector(`[data-path="${CSS.escape(next.path)}"]`)?.getBoundingClientRect().top;
+          if (top !== undefined && (top < NEXT_FILE_TOP || top > window.innerHeight * 0.8)) scrollTo(next.path);
+        }),
+      );
     },
-    [repoId],
+    [repoId, ordered, marks, scrollTo],
   );
   const viewedPaths = useMemo(() => new Set(ordered.filter((f) => isViewed(marks, f)).map((f) => f.path)), [ordered, marks]);
 
