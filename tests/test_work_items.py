@@ -410,6 +410,61 @@ def test_create_prints_the_id_and_json_has_the_api_field_names(work_cli):
     assert set(item) >= {"blocks", "comment_count", "ready", "claims", "created_by"}
 
 
+def test_park_hides_an_item_from_list_and_ready_until_the_time_or_unpark(work_cli):
+    work_cli("create", "Stays")
+    work_cli("create", "Waits")
+
+    parked = work_cli(
+        "park", "w-2", "--until", "2027-01-04T09:00+00:00", "--why", "away"
+    )
+    assert parked.exit_code == 0 and parked.output.startswith("parked w-2 until")
+
+    assert [i["id"] for i in json.loads(work_cli("list", "--json").output)] == ["w-1"]
+    assert [i["id"] for i in json.loads(work_cli("ready", "--json").output)] == ["w-1"]
+    shown = work_cli("list", "--parked")
+    assert "Waits" in shown.output and "parked until 2027-01-04" in shown.output
+    assert ": away)" in shown.output
+    assert len(json.loads(work_cli("ready", "--parked", "--json").output)) == 2
+
+    assert work_cli("unpark", "w-2").output.strip() == "unparked w-2"
+    assert len(json.loads(work_cli("list", "--json").output)) == 2
+    assert "was not parked" in work_cli("unpark", "w-2").output
+
+
+def test_park_ends_by_itself_when_the_time_passes(tmp_path: Path):
+    now = [NOW]
+    opened = WorkStore(tmp_path / "work.db", now=lambda: now[0])
+    item = create(opened, "Waits")
+    opened.park(item.id, until_at=NOW + timedelta(days=1), note="")
+
+    assert list(opened.parks()) == ["w-1"]
+    now[0] = NOW + timedelta(days=1)
+    assert opened.parks() == {}
+    opened.close()
+
+
+def test_parking_again_replaces_the_park_and_delete_removes_it(store):
+    item = create(store, "Waits")
+    store.park(item.id, until_at=NOW + timedelta(days=1), note="first")
+    store.park(item.id, until_at=NOW + timedelta(days=2), note="second")
+
+    assert store.parks()[item.id].note == "second"
+    store.delete_items([item.id])
+    assert store.parks() == {}
+
+
+@pytest.mark.parametrize(
+    "until", ["tomorrow", "2000-01-01T09:00+00:00"], ids=["not-a-date", "past"]
+)
+def test_park_rejects_a_bad_or_past_time(work_cli, until):
+    work_cli("create", "Waits")
+
+    result = work_cli("park", "w-1", "--until", until)
+
+    assert result.exit_code == 1
+    assert work_cli("unpark", "w-9").exit_code == 1
+
+
 def test_list_filters_and_sorts_by_priority_then_id(work_cli):
     work_cli("create", "Low", "-p", "4")
     work_cli("create", "High", "-p", "0")

@@ -21,6 +21,9 @@ version (`PRAGMA user_version` and ordered migrations, as `stacks.db` does).
   again replaces the kind. Self-edges and cycles among `blocks` edges are
   rejected.
 - **work_comment**: `item_id`, `author`, `body`, `created_at`.
+- **work_park**: `item_id`, `until_at`, `note`, `created_at`, `ended_at`: an
+  item set aside until a time (`tt work park`). Rows are kept; a park holds
+  while `ended_at` is empty and `until_at` is ahead.
 
 There is no stored in-progress status. Derived per item:
 
@@ -41,8 +44,10 @@ same field names as the API). Errors print `tt work: <why>` on stderr and exit
 ```
 tt work create "Fix the retry loop" -d "Why and what" -p P1 \
     --parent w-3 --dep w-5 --discovered-from w-7   # prints the id; --silent: only the id
-tt work list [--status open|closed|all] [--ready] [--blocked] [--claimed] [--unclaimed] [--parent w-3]
-tt work ready [--unclaimed]          # list --ready, by priority then id
+tt work list [--status open|closed|all] [--ready] [--blocked] [--claimed] [--unclaimed] [--parent w-3] [--parked]
+tt work ready [--unclaimed] [--parked]   # list --ready, by priority then id
+tt work park w-12 --until 2027-01-04T09:00 [--why "note"]   # hide w-12 until then
+tt work unpark w-12
 tt work show w-12                    # fields, dependencies both ways, comments, claim holders
 tt work update w-12 [--title --description --priority --parent]   # `none` clears --parent
 tt work close w-12 w-13 --reason "done"
@@ -57,7 +62,12 @@ tt work release w-12 [--force]       # the same as `tt task release w-12`
 tt work prime                        # agent instructions, for a SessionStart hook
 ```
 
-`list` shows open items by default, sorted by priority then id. `ready
+`list` shows open items by default, sorted by priority then id. Parked items
+are left out of `list` and `ready` (so an agent does not pick them up) unless
+`--parked` is given; the text listing then marks them with the date and note.
+`--until` takes a date (9:00) or a datetime, in local time unless it carries an
+offset, and must be ahead. Parking again replaces the park; it ends by itself
+when the time passes, or with `unpark`. `--json` output has no parked field. `ready
 --unclaimed` is the queue an agent picks from.
 
 ## The claim contract

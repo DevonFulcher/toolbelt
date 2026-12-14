@@ -42,6 +42,16 @@ def parse_priority(text: str) -> int:
 
 
 @dataclass(frozen=True)
+class WorkPark:
+    """An item set aside until a time. Times are ISO strings with an offset."""
+
+    item_id: WorkItemId
+    until_at: str
+    note: str
+    created_at: str
+
+
+@dataclass(frozen=True)
 class Dependency:
     """The other end of an edge: ``id`` is the item on the far side."""
 

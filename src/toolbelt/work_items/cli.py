@@ -86,7 +86,27 @@ def _json(value: Any) -> str:
     return json.dumps(value.model_dump(mode="json"), indent=2)
 
 
-def _summary(item: Any) -> str:
+def _parse_until(text: str, now: datetime) -> datetime:
+    """``2027-01-04`` (9:00) or ``2027-01-04T09:00``; without an offset it is
+    local time. Must be ahead of ``now``."""
+    from toolbelt.work_items.model import WorkItemError
+
+    try:
+        moment = datetime.fromisoformat(text)
+    except ValueError as error:
+        raise WorkItemError(
+            f"{text!r} is not a date or datetime (2027-01-04 or 2027-01-04T09:00)"
+        ) from error
+    if len(text.strip()) <= 10:
+        moment = moment.replace(hour=9)
+    if moment.tzinfo is None:
+        moment = moment.astimezone()
+    if moment <= now:
+        raise WorkItemError("that time has already passed")
+    return moment
+
+
+def _summary(item: Any, park: Any = None) -> str:
     """One line of ``list``: id, priority, state, title, and why not."""
     if item.status == "closed":
         state = "closed"
@@ -102,6 +122,10 @@ def _summary(item: Any) -> str:
         line += f"  (depends on {', '.join(waiting)})"
     if item.claims:
         line += f"  [{', '.join(c.holder for c in item.claims)}]"
+    if park is not None:
+        until = datetime.fromisoformat(park.until_at).astimezone()
+        line += f"  (parked until {until:%Y-%m-%d %H:%M}"
+        line += f": {park.note})" if park.note else ")"
     return line
 
 
@@ -215,6 +239,7 @@ def build_work_typer(environment: Callable[[], WorkEnvironment]) -> typer.Typer:
         claimed: bool,
         unclaimed: bool,
         parent: str | None,
+        parked: bool,
         as_json: bool,
     ) -> None:
         if status not in {"open", "closed", "all"}:
@@ -224,13 +249,15 @@ def build_work_typer(environment: Callable[[], WorkEnvironment]) -> typer.Typer:
             opened = store()
             try:
                 records = opened.items()
+                parks = opened.parks()
             finally:
                 opened.close()
             items = wire_of(records)
         chosen = [
             item
             for item in items
-            if (status == "all" or item.status == status)
+            if (parked or item.id not in parks)
+            and (status == "all" or item.status == status)
             and (not ready or item.ready)
             and (not blocked or item.blocked)
             and (not claimed or item.claims)
@@ -241,7 +268,7 @@ def build_work_typer(environment: Callable[[], WorkEnvironment]) -> typer.Typer:
         if as_json:
             typer.echo(_json(chosen))
         elif chosen:
-            typer.echo("\n".join(_summary(item) for item in chosen))
+            typer.echo("\n".join(_summary(item, parks.get(item.id)) for item in chosen))
         else:
             typer.echo("no work items")
 
@@ -263,6 +290,9 @@ def build_work_typer(environment: Callable[[], WorkEnvironment]) -> typer.Typer:
         parent: Annotated[
             str | None, typer.Option(help="Only children of this item.")
         ] = None,
+        parked: Annotated[
+            bool, typer.Option("--parked", help="Also show parked items.")
+        ] = False,
         as_json: Json = False,
     ):
         listing(
@@ -272,6 +302,7 @@ def build_work_typer(environment: Callable[[], WorkEnvironment]) -> typer.Typer:
             claimed=claimed,
             unclaimed=unclaimed,
             parent=parent,
+            parked=parked,
             as_json=as_json,
         )
 
@@ -283,6 +314,9 @@ def build_work_typer(environment: Callable[[], WorkEnvironment]) -> typer.Typer:
         parent: Annotated[
             str | None, typer.Option(help="Only children of this item.")
         ] = None,
+        parked: Annotated[
+            bool, typer.Option("--parked", help="Also show parked items.")
+        ] = False,
         as_json: Json = False,
     ):
         listing(
@@ -292,7 +326,44 @@ def build_work_typer(environment: Callable[[], WorkEnvironment]) -> typer.Typer:
             claimed=False,
             unclaimed=unclaimed,
             parent=parent,
+            parked=parked,
             as_json=as_json,
+        )
+
+    @work_typer.command(
+        help="Set an item aside until a date (hidden from list and ready until then)."
+    )
+    def park(
+        item_id: Annotated[str, typer.Argument(metavar="ID")],
+        until: Annotated[
+            str,
+            typer.Option(
+                help="2027-01-04 (9:00) or 2027-01-04T09:00, local time unless it has an offset."
+            ),
+        ],
+        why: Annotated[str, typer.Option(help="Why, shown in list --parked.")] = "",
+    ):
+        with _reporting():
+            moment = _parse_until(until, environment().now())
+            opened = store()
+            try:
+                parked = opened.park(item_id, until_at=moment, note=why)
+            finally:
+                opened.close()
+        typer.echo(f"parked {parked.item_id} until {moment:%Y-%m-%d %H:%M}")
+
+    @work_typer.command(help="Take an item back from a park.")
+    def unpark(item_id: Annotated[str, typer.Argument(metavar="ID")]):
+        with _reporting():
+            opened = store()
+            try:
+                ended = opened.unpark(item_id)
+            finally:
+                opened.close()
+        typer.echo(
+            f"unparked {item_id.casefold()}"
+            if ended
+            else f"{item_id.casefold()} was not parked"
         )
 
     @work_typer.command(help="Show one item in full.")

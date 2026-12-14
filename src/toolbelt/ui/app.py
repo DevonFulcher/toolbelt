@@ -1110,7 +1110,6 @@ def create_app(
         wall_clock=wall_clock,
         tick=min(tick, CLAIMS_TICK_SECONDS) if claims_tick is None else claims_tick,
     )
-    parking.reload()
 
     work_board = WorkBoard(
         db_path=work_db_path,
@@ -2097,6 +2096,8 @@ def create_app(
     )
     app.state.hub = hub
     app.state.refresher = refresher
+    # The parks' world reads the status refresher and the task feed, so it is read once they exist.
+    parking.reload()
     app.state.task_feed = task_feed
     app.state.parking = parking
     app.state.claims_feed = claims

@@ -76,6 +76,16 @@ task (by `task_id`, not the branch name), with its condition, note, when it
 began and when and why it ended. Rows are never deleted: the ended ones are the
 history.
 
+## Work items
+
+A work item (`w-6`, see `docs/work-items.md`) can be parked from the CLI:
+`tt work park w-6 --until 2027-01-04T09:00 --why "note"`, and `tt work unpark
+w-6`. This is separate from the branch parks above: work items live in
+`work.db`, not the stack database, so the park is a `work_park` row there
+(time condition only; it ends at the time or on unpark, with no feed involved).
+`tt work list` and `ready` leave parked items out unless `--parked` is given.
+The Tasks tab does not show parks yet.
+
 ## History
 
 The `park` lane (`timeline_lanes.ParkLane`) draws each park as a span from when

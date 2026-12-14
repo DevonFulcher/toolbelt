@@ -26,6 +26,7 @@ from toolbelt.work_items.model import (
     WorkComment,
     WorkItemError,
     WorkItemRecord,
+    WorkPark,
     format_id,
     parse_id,
 )
@@ -86,6 +87,22 @@ _MIGRATIONS: list[tuple[str, ...]] = [
         "ALTER TABLE work_item DROP COLUMN kind",
         "ALTER TABLE work_item DROP COLUMN external_ref",
         "ALTER TABLE work_item DROP COLUMN notes",
+    ),
+    # An item set aside until a time (``tt work park``). A row is one park;
+    # ``ended_at`` is set by ``tt work unpark`` or by parking again. A park whose
+    # ``until_at`` has passed is over without a write.
+    (
+        """
+        CREATE TABLE work_park (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            item_id INTEGER NOT NULL REFERENCES work_item (id),
+            until_at TEXT NOT NULL,
+            note TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            ended_at TEXT
+        )
+        """,
+        "CREATE INDEX work_park_item ON work_park (item_id)",
     ),
 ]
 
@@ -470,11 +487,69 @@ class WorkStore:
                     (row_id, row_id),
                 )
                 conn.execute("DELETE FROM work_comment WHERE item_id = ?", (row_id,))
+                conn.execute("DELETE FROM work_park WHERE item_id = ?", (row_id,))
                 conn.execute(
                     "UPDATE work_item SET parent_id = NULL WHERE parent_id = ?",
                     (row_id,),
                 )
                 conn.execute("DELETE FROM work_item WHERE id = ?", (row_id,))
+
+    # -- parking ---------------------------------------------------------------
+
+    def park(self, item_id: str, *, until_at: datetime, note: str) -> WorkPark:
+        """Sets the item aside until ``until_at``. An item is parked at most
+        once at a time: an active park of it is ended first, so parking again
+        replaces the time and the note."""
+        row_id = parse_id(item_id)
+        now = self._timestamp()
+        with self._write() as conn:
+            self._require(row_id)
+            conn.execute(
+                "UPDATE work_park SET ended_at = ? "
+                "WHERE item_id = ? AND ended_at IS NULL",
+                (now, row_id),
+            )
+            conn.execute(
+                "INSERT INTO work_park (item_id, until_at, note, created_at) "
+                "VALUES (?, ?, ?, ?)",
+                (row_id, until_at.isoformat(timespec="seconds"), note.strip(), now),
+            )
+        return WorkPark(
+            item_id=format_id(row_id),
+            until_at=until_at.isoformat(timespec="seconds"),
+            note=note.strip(),
+            created_at=now,
+        )
+
+    def unpark(self, item_id: str) -> bool:
+        """Ends the item's active park; ``False`` when it was not parked."""
+        row_id = parse_id(item_id)
+        with self._write() as conn:
+            self._require(row_id)
+            changed = conn.execute(
+                "UPDATE work_park SET ended_at = ? "
+                "WHERE item_id = ? AND ended_at IS NULL",
+                (self._timestamp(), row_id),
+            ).rowcount
+        return changed > 0
+
+    def parks(self) -> dict[str, WorkPark]:
+        """The parks that hold now (not unparked, ``until_at`` still ahead), by
+        item id."""
+        now = self._now()
+        held: dict[str, WorkPark] = {}
+        for row in self._conn.execute(
+            "SELECT * FROM work_park WHERE ended_at IS NULL ORDER BY id"
+        ):
+            if datetime.fromisoformat(row["until_at"]) > now:
+                item_id = format_id(row["item_id"])
+                held[item_id] = WorkPark(
+                    item_id=item_id,
+                    until_at=row["until_at"],
+                    note=row["note"],
+                    created_at=row["created_at"],
+                )
+        return held
 
     def _blocks_path(self, start: int, target: int) -> bool:
         """Whether ``start`` depends on ``target`` through ``blocks`` edges."""
