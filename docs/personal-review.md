@@ -52,7 +52,7 @@ reads **Deciding** first. The pass/fail result does not decide this: a `fail`
 means the agent would ask for changes, and you read its summary and decide. The
 task stays in personal review until its PR exists; Jira stays "In Progress".
 
-The card's Next is a link to the **Review** view of the branch against its
+The card's **Review progress** slot shows how much of the branch's diff is viewed (see [diff review](diff-review.md#review-progress-on-the-branches-tab)); it is there for every branch, validated or not. The card's Next is a link to the **Review** view of the branch against its
 parent. Above the diff, the personal review bar shows the run's result, how many
 files are approved, and for the file you have open: **Approve `<file>`** and
 **Request changes** (a note is required). **Approve all** approves every file's

@@ -1470,6 +1470,22 @@ class RemoveInfo(Model):
     notice: str | None
 
 
+class ReviewProgress(Model):
+    """How much of a branch's diff against its base is viewed in the Review
+    view (the numbers its top bar shows)."""
+
+    #: What the diff is against (the branch's parent).
+    base: str
+    files: int
+    viewed_files: int
+    #: Lines of the files not yet viewed.
+    added: int
+    deleted: int
+    #: Lines of every changed file, and of those not yet viewed.
+    total_lines: int
+    remaining_lines: int
+
+
 class BranchExtras(Model):
     """The parts of a task card that do not come with its PR status."""
 
@@ -1490,6 +1506,9 @@ class BranchExtras(Model):
     #: What removing it does and a removal in flight (``None``: the stack DB
     #: has no parent recorded for it).
     remove: RemoveInfo | None = None
+    #: How much of its diff against its parent is viewed in the Review view
+    #: (``None``: no diff to review, or not worked out yet).
+    review_progress: ReviewProgress | None = None
 
 
 class CardExtras(Model):
@@ -2318,6 +2337,14 @@ class ReviewCommentEvent(Model):
     head: str
 
 
+class ReviewViewedEvent(Model):
+    """A repo's Viewed marks changed: an open Review view reads them again."""
+
+    type: Literal["review_viewed"]
+    v: int
+    repo_id: int
+
+
 class UntrackedEvent(Model):
     """The list of open PRs that toolbelt does not track changed."""
 
@@ -2361,7 +2388,8 @@ type ServerEvent = Annotated[
     | RunConversationEvent
     | RunMessageFailedEvent
     | ReviewSubmitEvent
-    | ReviewCommentEvent,
+    | ReviewCommentEvent
+    | ReviewViewedEvent,
     Field(discriminator="type"),
 ]
 
@@ -2546,6 +2574,38 @@ class ReviewFiles(Model):
     old_commit: str
     new_commit: str
     files: list[ReviewChangedFile]
+
+
+class ReviewViewedState(Model):
+    """A repo's Viewed marks (see ``review_viewed``)."""
+
+    #: The blob id each viewed path was marked at (``unviewed:<blob>``: a test
+    #: or deleted file the reviewer un-viewed).
+    marks: dict[str, str]
+    #: The branch head commit each viewed path was marked at.
+    viewed_at: dict[str, str]
+
+
+class ReviewViewedSet(Model):
+    """The body of ``PUT /api/review/viewed``: the reviewer ticked or unticked
+    a file."""
+
+    repo: int
+    #: The file as the review lists it (its status and lines decide whether it
+    #: starts viewed).
+    file: ReviewChangedFile
+    viewed: bool
+    #: The branch head the file was viewed at (``None`` when un-viewing).
+    commit: str | None
+
+
+class ReviewViewedImport(Model):
+    """The body of ``POST /api/review/viewed/import``: the marks a browser
+    kept before they lived on the server."""
+
+    repo: int
+    marks: dict[str, str]
+    viewed_at: dict[str, str]
 
 
 class ViewedFile(Model):
@@ -2735,6 +2795,9 @@ class Wire(Model):
     review_files: ReviewFiles
     review_since_viewed_request: ReviewSinceViewedRequest
     review_since_viewed_list: ReviewSinceViewedList
+    review_viewed_state: ReviewViewedState
+    review_viewed_set: ReviewViewedSet
+    review_viewed_import: ReviewViewedImport
     review_file: ReviewFile
     review_hover: ReviewHover
     review_definition: ReviewDefinition

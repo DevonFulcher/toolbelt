@@ -19,6 +19,9 @@ import {
   fetchSinceViewed,
   fetchReviewText,
   fetchReviewThreads,
+  fetchViewedState,
+  importViewed,
+  putViewed,
   type ReviewRevisions,
   type ReviewSide,
   sendReviewCommentAgain,
@@ -40,19 +43,29 @@ import { buildTree, treeFiles } from "../logic/reviewTree";
 import {
   type DiffMode,
   loadDiffMode,
-  loadViewedRevisions,
+  forgetLegacyViewedRevisions,
+  legacyViewedRevisions,
   parseSinceKey,
   saveDiffMode,
   setViewedRevision,
   viewedSinceRequests,
   type ViewedRevisions,
 } from "../logic/reviewSince";
-import { countViewed, isViewed, loadViewed, remainingLines, setViewed, type ViewedMarks } from "../logic/reviewViewed";
+import {
+  countViewed,
+  forgetLegacyViewed,
+  isViewed,
+  legacyViewed,
+  remainingLines,
+  setViewed,
+  type ViewedMarks,
+} from "../logic/reviewViewed";
 import type { Counts } from "../store/selectors";
 import { useApp, useAppStore } from "../store/StoreContext";
 import { FilterBar } from "./FilterBar";
 import { ReviewFileCard, type ReviewJump, type ReviewLayout } from "./ReviewFileCard";
 import type { CommentActions } from "./ReviewComments";
+import { ReviewProgressBar } from "./ReviewProgressBar";
 import { ReviewSummary } from "./ReviewSummary";
 import { ReviewFileTree } from "./ReviewFileTree";
 import { ReviewInCritButton } from "./ReviewInCritButton";
@@ -461,11 +474,32 @@ export function ReviewPage({ counts }: { counts: Counts }) {
   );
   const [marks, setMarks] = useState<ViewedMarks>({});
   const [viewedAt, setViewedAt] = useState<ViewedRevisions>({});
+  // The marks live on the server: read them again when they change (a mark made in another tab, the Branches tab's numbers follow the same ones).
+  const viewedEvents = useApp((s) => (repoId === null ? 0 : (s.reviewViewedEvents[repoId] ?? 0)));
+  // Ticks sent and not yet answered: the page's own copy is the truth until they are.
+  const marksInFlight = useRef(0);
+  const [viewedProblem, setViewedProblem] = useState<string | null>(null);
   useEffect(() => {
     if (repoId === null) return;
-    setMarks(loadViewed(localStorage, repoId));
-    setViewedAt(loadViewedRevisions(localStorage, repoId));
-  }, [repoId]);
+    let current = true;
+    const read = async (): Promise<void> => {
+      // Marks an older page kept in this browser go to the server once.
+      const legacy = legacyViewed(localStorage, repoId);
+      if (legacy !== null) {
+        await importViewed({ repo: repoId, marks: legacy, viewed_at: legacyViewedRevisions(localStorage, repoId) });
+        forgetLegacyViewed(localStorage, repoId);
+        forgetLegacyViewedRevisions(localStorage, repoId);
+      }
+      const state = await fetchViewedState(repoId);
+      if (!current || marksInFlight.current > 0) return;
+      setMarks(state.marks);
+      setViewedAt(state.viewed_at);
+    };
+    read().catch((failure: unknown) => current && setViewedProblem(failure instanceof Error ? failure.message : String(failure)));
+    return () => {
+      current = false;
+    };
+  }, [repoId, viewedEvents]);
   const sinceRequests = useMemo(() => viewedSinceRequests(marks, viewedAt, ordered), [marks, viewedAt, ordered]);
   const [sinceViewed, setSinceViewed] = useState<ReadonlyMap<string, ReviewSinceViewed>>(new Map());
   const [sinceProblem, setSinceProblem] = useState<string | null>(null);
@@ -490,11 +524,26 @@ export function ReviewPage({ counts }: { counts: Counts }) {
   const markViewed = useCallback(
     (changed: ReviewChangedFile, viewed: boolean) => {
       if (repoId === null) return;
-      setMarks((previous) => setViewed(localStorage, repoId, previous, changed, viewed));
+      setMarks((previous) => setViewed(previous, changed, viewed));
       // The head the file was viewed at: later edits are diffed from it. Un-viewing forgets it.
-      setViewedAt((previous) =>
-        setViewedRevision(localStorage, repoId, previous, changed.path, viewed && revisions !== null ? revisions.head : null),
-      );
+      const commit = viewed && revisions !== null ? revisions.head : null;
+      setViewedAt((previous) => setViewedRevision(previous, changed.path, commit));
+      // Optimistic: the box is ticked now, the server keeps it (and tells the Branches tab).
+      marksInFlight.current += 1;
+      putViewed({ repo: repoId, file: changed, viewed, commit })
+        .then(() => setViewedProblem(null))
+        .catch((failure: unknown) => {
+          setViewedProblem(failure instanceof Error ? failure.message : String(failure));
+          // Put the server's marks back.
+          return fetchViewedState(repoId).then((state) => {
+            setMarks(state.marks);
+            setViewedAt(state.viewed_at);
+          });
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          marksInFlight.current -= 1;
+        });
       if (!viewed) return;
       // The card collapses and the page below it moves up: bring the next file
       // still to view back to the top, unless it is already on screen.
@@ -669,18 +718,12 @@ export function ReviewPage({ counts }: { counts: Counts }) {
               </a>
             )}
             <span className="review-topbar-spacer" />
-            <span className="review-remaining" title="Lines of the files not yet viewed">
-              <span className="review-added">{`+${remaining.added}`}</span> <span className="review-deleted">{`-${remaining.deleted}`}</span> left
-            </span>
-            <progress
-              className="review-progress"
-              aria-label="Share of changed lines viewed"
-              max={remaining.totalLines || 1}
-              value={remaining.totalLines - remaining.remainingLines}
+            <ReviewProgressBar
+              added={remaining.added}
+              deleted={remaining.deleted}
+              totalLines={remaining.totalLines}
+              remainingLines={remaining.remainingLines}
             />
-            <span className="review-percent" title="Share of changed lines viewed">
-              {`${remaining.totalLines === 0 ? 100 : Math.floor(((remaining.totalLines - remaining.remainingLines) / remaining.totalLines) * 100)}%`}
-            </span>
             <span className="review-viewed-count" aria-live="polite">{`${countViewed(marks, ordered)} / ${total} files viewed`}</span>
             <div
               className="review-layout"
@@ -730,6 +773,7 @@ export function ReviewPage({ counts }: { counts: Counts }) {
               }
             />
             {problem !== null ? <div className="notice">{problem}</div> : null}
+            {viewedProblem !== null ? <div className="notice">{`Could not save the viewed marks: ${viewedProblem}`}</div> : null}
             {sinceProblem !== null ? <div className="notice">{`Could not read what changed since viewed: ${sinceProblem}`}</div> : null}
             {listProblem !== null ? <div className="notice">{listProblem}</div> : null}
             {total === 0 ? <div className="empty">No changes.</div> : null}

@@ -16,6 +16,7 @@ import type {
   SlackInfo,
   TimelineLane,
   Tone,
+  ReviewProgress,
 } from "../api/generated";
 import { acknowledgeComments } from "../api/client";
 import { sessionLink } from "../logic/claimSession";
@@ -34,6 +35,7 @@ import { DecisionsDialog } from "./DecisionsDialog";
 import { RefreshButton } from "./RefreshButton";
 import { RemoveBranchControls } from "./RemoveBranchControls";
 import { ReviewInCritButton } from "./ReviewInCritButton";
+import { ReviewProgressBar } from "./ReviewProgressBar";
 import { SetParentControls } from "./SetParentControls";
 import { SlackDialog } from "./SlackDialog";
 import { Timeline } from "./Timeline";
@@ -438,6 +440,9 @@ export const Card = memo(
                 <PersonalReviewButton id={id} />
               ))}
           </LaneSlot>
+          <Slot id="review_progress" label="Review progress" state={extras?.review_progress ? "ok" : "na"}>
+            {branch.removed ? NO_BRANCH : extras?.review_progress ? <ReviewProgressLink id={id} progress={extras.review_progress} /> : "–"}
+          </Slot>
           <LaneSlot id="siblings" catalog={catalog} states={states}>
             {siblings && <SiblingConflictSummary siblings={siblings} />}
           </LaneSlot>
@@ -790,6 +795,32 @@ function ReviewInToolbeltLink({ id }: { id: string }) {
       }}
     >
       Review in toolbelt
+    </a>
+  );
+}
+
+/** How much of the branch's diff against its parent is viewed in the Review tab (the same numbers as its top bar): a link that opens it. */
+function ReviewProgressLink({ id, progress }: { id: string; progress: ReviewProgress }) {
+  const store = useAppStore();
+  const branch = useApp((s) => s.branchesById[id]);
+  const view = useApp((s) => s.view);
+  const target: ViewState = { ...view, view: "review", repo: String(branch.repo_id), base: progress.base, head: branch.name, file: "" };
+  return (
+    <a
+      className="review-progress-link"
+      href={serializeState(target)}
+      title={`${progress.viewed_files} / ${progress.files} files viewed against ${progress.base}. Open it in the Review tab`}
+      onClick={(event) => {
+        event.preventDefault();
+        store.getState().setView(target);
+      }}
+    >
+      <ReviewProgressBar
+        added={progress.added}
+        deleted={progress.deleted}
+        totalLines={progress.total_lines}
+        remainingLines={progress.remaining_lines}
+      />
     </a>
   );
 }

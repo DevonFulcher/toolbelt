@@ -1,6 +1,17 @@
-import { beforeEach, describe, expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import type { ReviewChangedFile } from "../api/generated";
-import { countViewed, isTestPath, isViewed, loadViewed, remainingLines, setViewed } from "./reviewViewed";
+import cases from "./reviewViewedCases.json";
+import {
+  countViewed,
+  forgetLegacyViewed,
+  isViewed,
+  legacyViewed,
+  markFor,
+  remainingLines,
+  setViewed,
+  type ViewedMarks,
+  viewedPercent,
+} from "./reviewViewed";
 
 const file = (path: string, blob = "a:b"): ReviewChangedFile => ({
   path,
@@ -12,72 +23,27 @@ const file = (path: string, blob = "a:b"): ReviewChangedFile => ({
   blob,
 });
 
-beforeEach(() => localStorage.clear());
-
-describe("viewed marks", () => {
-  test("a mark is saved for the repo and read back", () => {
-    const marks = setViewed(localStorage, 5, {}, file("a.py"), true);
-
-    expect(loadViewed(localStorage, 5)).toEqual(marks);
-    expect(loadViewed(localStorage, 6)).toEqual({});
-    expect(isViewed(marks, file("a.py"))).toBe(true);
+// The table the server's rules are tested against too (tests/test_review_viewed.py).
+describe("the viewed rules shared with the server", () => {
+  test.each(cases.is_viewed)("$name", ({ file: changed, marks, viewed }) => {
+    expect(isViewed(marks as ViewedMarks, changed as ReviewChangedFile)).toBe(viewed);
   });
 
-  test("a file whose contents changed is not viewed any more", () => {
-    const marks = setViewed(localStorage, 5, {}, file("a.py", "a:b"), true);
-
-    expect(isViewed(marks, file("a.py", "a:c"))).toBe(false);
-  });
-
-  test("unmarking removes the mark and the counter counts the files still viewed", () => {
-    const files = [file("a.py"), file("b.py"), file("c.py")];
-    let marks = setViewed(localStorage, 5, {}, files[0], true);
-    marks = setViewed(localStorage, 5, marks, files[1], true);
-    expect(countViewed(marks, files)).toBe(2);
-
-    marks = setViewed(localStorage, 5, marks, files[0], false);
-    expect(countViewed(marks, files)).toBe(1);
-    expect(loadViewed(localStorage, 5)).toEqual({ "b.py": "a:b" });
-  });
-
-  test("garbage in storage reads as no marks", () => {
-    localStorage.setItem("toolbelt.review.viewed.5", "{nope");
-
-    expect(loadViewed(localStorage, 5)).toEqual({});
+  test.each(cases.set)("$name", ({ file: changed, viewed, mark }) => {
+    expect(markFor(changed as ReviewChangedFile, viewed)).toBe(mark);
   });
 });
 
-describe("test files", () => {
-  test.each(["tests/unit/a.py", "src/test_a.py", "a_test.go", "web/a.test.ts", "test/a.py"])("%s is a test file", (path) => {
-    expect(isTestPath(path)).toBe(true);
-  });
+describe("viewed marks", () => {
+  test("unmarking removes the mark and the counter counts the files still viewed", () => {
+    const files = [file("a.py"), file("b.py"), file("c.py")];
+    let marks = setViewed({}, files[0], true);
+    marks = setViewed(marks, files[1], true);
+    expect(countViewed(marks, files)).toBe(2);
 
-  test.each(["src/latest.py", "src/contest/a.py", "attest.py"])("%s is not", (path) => {
-    expect(isTestPath(path)).toBe(false);
-  });
-
-  test("a test file is viewed until the reviewer un-views it, and stays so", () => {
-    const test_file = file("tests/a.py");
-    expect(isViewed({}, test_file)).toBe(true);
-
-    const marks = setViewed(localStorage, 5, {}, test_file, false);
-    expect(isViewed(marks, test_file)).toBe(false);
-    expect(isViewed(loadViewed(localStorage, 5), test_file)).toBe(false);
-  });
-
-  test("a deleted file is viewed until the reviewer un-views it, like a test file", () => {
-    const deleted = { ...file("src/old.py"), status: "D" as const };
-    expect(isViewed({}, deleted)).toBe(true);
-
-    const marks = setViewed(localStorage, 5, {}, deleted, false);
-    expect(isViewed(marks, deleted)).toBe(false);
-    expect(isViewed({}, file("src/old.py"))).toBe(false);
-  });
-
-  test("a test file edited after it was marked is not viewed any more", () => {
-    const viewed = setViewed(localStorage, 5, {}, file("tests/a.py"), true);
-    expect(isViewed(viewed, file("tests/a.py"))).toBe(true);
-    expect(isViewed(viewed, file("tests/a.py", "a:c"))).toBe(false);
+    marks = setViewed(marks, files[0], false);
+    expect(countViewed(marks, files)).toBe(1);
+    expect(marks).toEqual({ "b.py": "a:b" });
   });
 
   test("the lines left are those of the files not viewed", () => {
@@ -86,8 +52,32 @@ describe("test files", () => {
       { ...file("tests/a.py"), added: 50, deleted: 5 },
       { ...file("b.py"), added: 3, deleted: 1 },
     ];
-    const marks = setViewed(localStorage, 5, {}, files[2], true);
+    const marks = setViewed({}, files[2], true);
 
     expect(remainingLines(marks, files)).toEqual({ added: 10, deleted: 2, totalLines: 71, remainingLines: 12 });
+  });
+
+  test("the percent viewed is whole, and a branch with no lines is all viewed", () => {
+    expect(viewedPercent(0, 0)).toBe(100);
+    expect(viewedPercent(3, 2)).toBe(33);
+    expect(viewedPercent(10, 0)).toBe(100);
+  });
+});
+
+describe("marks an older page kept in the browser", () => {
+  test("are read once and forgotten", () => {
+    localStorage.clear();
+    expect(legacyViewed(localStorage, 5)).toBeNull();
+    localStorage.setItem("toolbelt.review.viewed.5", '{"a.py":"a:b"}');
+    expect(legacyViewed(localStorage, 5)).toEqual({ "a.py": "a:b" });
+
+    forgetLegacyViewed(localStorage, 5);
+    expect(legacyViewed(localStorage, 5)).toBeNull();
+  });
+
+  test("garbage reads as no marks", () => {
+    localStorage.setItem("toolbelt.review.viewed.5", "{nope");
+    expect(legacyViewed(localStorage, 5)).toEqual({});
+    localStorage.clear();
   });
 });

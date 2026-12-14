@@ -7,8 +7,6 @@ import { isUnviewedMark, type ViewedMarks } from "./reviewViewed";
 
 const REVISIONS_PREFIX = "toolbelt.review.viewedAt.";
 const MODE_KEY = "toolbelt.review.diffMode";
-/** The oldest go first past this many for a repo (as the marks do). */
-const MAX_REVISIONS = 3000;
 
 /** The branch head commit each viewed path was marked at. */
 export type ViewedRevisions = Record<string, string>;
@@ -16,7 +14,8 @@ export type ViewedRevisions = Record<string, string>;
 /** Which diff every file shows: against the base branch, or since it was viewed. */
 export type DiffMode = "branch" | "since";
 
-export function loadViewedRevisions(storage: Storage, repo: number): ViewedRevisions {
+/** The revisions an older page kept in the browser (they live on the server now: the page uploads these once). */
+export function legacyViewedRevisions(storage: Storage, repo: number): ViewedRevisions {
   try {
     const parsed: unknown = JSON.parse(storage.getItem(`${REVISIONS_PREFIX}${repo}`) ?? "{}");
     return typeof parsed === "object" && parsed !== null ? (parsed as ViewedRevisions) : {};
@@ -25,24 +24,15 @@ export function loadViewedRevisions(storage: Storage, repo: number): ViewedRevis
   }
 }
 
-/** The revisions with ``path`` marked at ``commit`` (``null``: un-viewed, so it has none), saved for the repo. */
-export function setViewedRevision(
-  storage: Storage,
-  repo: number,
-  revisions: ViewedRevisions,
-  path: string,
-  commit: string | null,
-): ViewedRevisions {
+export function forgetLegacyViewedRevisions(storage: Storage, repo: number): void {
+  storage.removeItem(`${REVISIONS_PREFIX}${repo}`);
+}
+
+/** The revisions with ``path`` marked at ``commit`` (``null``: un-viewed, so it has none). */
+export function setViewedRevision(revisions: ViewedRevisions, path: string, commit: string | null): ViewedRevisions {
   const next: ViewedRevisions = { ...revisions };
   delete next[path];
   if (commit !== null) next[path] = commit;
-  const paths = Object.keys(next);
-  for (const stale of paths.slice(0, Math.max(0, paths.length - MAX_REVISIONS))) delete next[stale];
-  try {
-    storage.setItem(`${REVISIONS_PREFIX}${repo}`, JSON.stringify(next));
-  } catch {
-    // Storage full or blocked: the revisions last for this page only.
-  }
   return next;
 }
 

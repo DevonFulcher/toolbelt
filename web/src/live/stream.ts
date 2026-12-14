@@ -15,6 +15,7 @@
 //              message sent to a run that could not be delivered
 //   review_submit  a review submitted from the Review view began, was posted, or failed
 //   review_comment  a comment on a branch's diff moved on towards an agent's answer
+//   review_viewed  a repo's Viewed marks in the Review view changed
 //   untracked  the open PRs toolbelt does not track changed
 //
 // The stream is only open while the page is being looked at (see
@@ -57,6 +58,7 @@ const EVENT_TYPES = [
   "run_message_failed",
   "review_submit",
   "review_comment",
+  "review_viewed",
 ] as const;
 const CLOSED = 2; // EventSource.CLOSED
 
@@ -149,6 +151,9 @@ export function startLiveUpdates(deps: LiveDeps): LiveUpdates {
         return undefined;
       case "review_comment":
         state.reviewCommentChanged(event);
+        return undefined;
+      case "review_viewed":
+        state.reviewViewedChanged(event);
         return undefined;
       case "structure":
         return loadSnapshot();

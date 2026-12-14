@@ -232,6 +232,12 @@ from toolbelt.ui.review_submit import (
     ReviewSubmitter,
     ReviewTarget,
 )
+from toolbelt.ui.review_viewed import (
+    ReviewProgressFeed,
+    ViewedStore,
+    default_review_viewed_path,
+)
+from toolbelt.ui.review_viewed_routes import review_viewed_router
 from toolbelt.ui.set_parent import (
     SetParentOutcome,
     SetParentTracker,
@@ -1186,6 +1192,19 @@ def create_app(
 
     removals = RemoveTracker(runner=remover, changed=remove_changed)
 
+    def _repo_paths() -> dict[int, Path]:
+        store = StackStore(default_db_path())
+        try:
+            return {repo.id: repo.path for repo in store.repos()}
+        finally:
+            store.close()
+
+    review_progress = ReviewProgressFeed(
+        repo_paths=_repo_paths,
+        open_store=lambda: ViewedStore(default_review_viewed_path()),
+        changed=lambda: views.notify("extras"),
+    )
+
     views = PushedViews(
         hub=hub,
         dispatcher=dispatcher,
@@ -1204,6 +1223,7 @@ def create_app(
         ),
         set_parent=set_parents.state,
         remove=removals.state,
+        review_progress=review_progress.summaries,
         working_hours=working_hours,
         estimate_hub=estimate_hub,
         priors=lambda: configured_priors(default_config_path()),
@@ -1905,6 +1925,7 @@ def create_app(
         await refresher.restore()
         tasks = [
             asyncio.create_task(refresher.run()),
+            asyncio.create_task(review_progress.run()),
             asyncio.create_task(task_feed.run()),
             asyncio.create_task(claims.run()),
             asyncio.create_task(work.run()),
@@ -1968,6 +1989,17 @@ def create_app(
     app.state.github = requests
     app.state.views = views
     app.include_router(review_router(review_sessions))
+
+    def review_viewed_changed(repo_id: int) -> None:
+        hub.publish("review_viewed", {"repo_id": repo_id})
+        views.notify("extras")
+
+    app.include_router(
+        review_viewed_router(
+            open_store=lambda: ViewedStore(default_review_viewed_path()),
+            changed=review_viewed_changed,
+        )
+    )
     app.include_router(
         review_comment_router(
             comments_of=review_comments,

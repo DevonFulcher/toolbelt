@@ -3,6 +3,7 @@
 from datetime import UTC, datetime, timedelta
 
 from test_dispatcher import NOW, PrSnapshot, holder, rig, status
+from test_pr_lanes import facts
 from test_token_spend import call, claim
 
 from toolbelt.git.stack.store import (
@@ -13,6 +14,7 @@ from toolbelt.git.stack.store import (
 )
 from toolbelt.ui import api_models as api
 from toolbelt.ui.card_extras import build_card_extras
+from toolbelt.ui.review_viewed import ProgressRequest
 
 
 def tracked_store(branch: str = "a") -> tuple[StackStore, int, str]:
@@ -61,6 +63,54 @@ def test_a_branch_an_agent_may_take_says_what_it_would_do_with_no_reason():
     assert (branch.agent.has_action, branch.agent.trigger) == (True, "fix_ci")
     assert branch.agent.reason is None and branch.agent.latest_run is None
     assert branch.agent.recent_runs == []
+
+
+def test_a_branch_carries_its_review_progress_against_its_parent():
+    r = rig(a=PrSnapshot(status(), None))
+    r.tick()
+    store, repo_id, _ = tracked_store()
+    asked: list[list[ProgressRequest]] = []
+    progress = api.ReviewProgress(
+        base="main",
+        files=2,
+        viewed_files=1,
+        added=4,
+        deleted=1,
+        total_lines=9,
+        remaining_lines=5,
+    )
+
+    def review_progress(requests):
+        asked.append(list(requests))
+        return {(repo_id, "a"): progress}
+
+    (branch,) = build_card_extras(
+        r.dispatcher, store, NOW, review_progress=review_progress
+    ).branches
+
+    assert asked == [[ProgressRequest(repo_id=repo_id, branch="a", base="main")]]
+    assert branch.review_progress == progress
+
+
+def test_a_branch_whose_pr_is_merged_is_not_asked_about_for_review_progress():
+    r = rig(a=PrSnapshot(status(), None))
+    r.tick()
+    store, _, _ = tracked_store()
+    asked: list[list[ProgressRequest]] = []
+
+    def merged_pr(repo_id, name):
+        return facts(state="MERGED", merged_at=NOW), "none"
+
+    def review_progress(requests):
+        asked.append(list(requests))
+        return {}
+
+    (branch,) = build_card_extras(
+        r.dispatcher, store, NOW, pr_facts=merged_pr, review_progress=review_progress
+    ).branches
+
+    assert asked == [[]]
+    assert branch.review_progress is None
 
 
 def test_a_held_back_branch_carries_the_reason_and_whether_a_person_can_override_it():

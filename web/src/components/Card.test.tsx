@@ -38,6 +38,7 @@ const SLOT_LABELS: Record<string, string> = {
   task_title: "Task title",
   slack_age: "Post age",
   assigned_review: "Assigned Review",
+  review_progress: "Review progress",
   agent_status: "Autonomous agent",
   agent: "Agent runs",
   agent_runs: "Number of Autonomous Runs",
@@ -357,7 +358,7 @@ describe("a card's labelled slots", () => {
       expect(keys).toEqual([
         ["repo", "branch", "ancestors", "descendants"],
         ["title", "pr", "review", "ci", "git", "comments", "conflict_commit", "lines", "pr_age", "in_draft", "review_requested", "ci_failures"],
-        ["next", "blockers", "task_age", "estimate", "task", "task_title", "slack_age", "assigned_review"],
+        ["next", "blockers", "task_age", "estimate", "task", "task_title", "slack_age", "assigned_review", "review_progress"],
         ["agent_status", "agent_runs", "agent", "agent_run_summary", "cost", "agent_cost"],
       ]);
       // The timeline is its own box, the last child, not one of the groups.
@@ -375,7 +376,7 @@ describe("a card's labelled slots", () => {
 
     expect(labels(found)).toEqual(SLOT_LABELS);
     for (const key of Object.keys(SLOT_LABELS)) {
-      if (["repo", "branch", "ancestors", "descendants", "task", "task_title", "slack_age", "assigned_review", "session", "task_age", "estimate", "agent_status", "agent_runs", "agent", "agent_run_summary", "cost", "agent_cost"].includes(key)) continue;
+      if (["repo", "branch", "ancestors", "descendants", "task", "task_title", "slack_age", "assigned_review", "review_progress", "session", "task_age", "estimate", "agent_status", "agent_runs", "agent", "agent_run_summary", "cost", "agent_cost"].includes(key)) continue;
       expect(found[key].slice(1), key).toEqual(["na", "loading…"]);
     }
   });
@@ -450,6 +451,34 @@ describe("a card's labelled slots", () => {
 
     expect(slotsOf("devon/a").jira).toEqual(["Jira status", "ok", "In Progress"]);
     expect(document.querySelector('[data-slot="jira"] .pill')).toHaveClass("tone-accent");
+  });
+
+  test("the review progress is the Review tab's indicator for the branch, a link to that tab", () => {
+    const { store } = showCards([branch(1, "devon/a", { status: noPr(), parent: "devon/base" })]);
+    expect(slotsOf("devon/a").review_progress).toEqual(["Review progress", "na", "–"]);
+
+    act(() => {
+      store.getState().extrasChanged(
+        cardExtras(
+          branchExtras("1:devon/a", {
+            review_progress: {
+              base: "devon/base",
+              files: 4,
+              viewed_files: 1,
+              added: 12,
+              deleted: 3,
+              total_lines: 60,
+              remaining_lines: 15,
+            },
+          }),
+        ),
+      );
+    });
+
+    expect(slotsOf("devon/a").review_progress).toEqual(["Review progress", "ok", "+12 -3 left75%"]);
+    const link = screen.getByTitle(/1 \/ 4 files viewed against devon\/base/);
+    expect(link).toHaveAttribute("href", expect.stringContaining("view=review"));
+    expect(link.querySelector("progress")).toHaveAttribute("value", "45");
   });
 
   test("a branch with no task has nothing in the title", () => {

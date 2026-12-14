@@ -13,14 +13,47 @@ merge view. You can comment and give a verdict in the view itself (see
 opens the branch in Crit. A branch card's **review changes →** opens the view
 for that branch against its parent.
 
-**Viewed** marks are kept in the browser, per repo and per file *contents*: a
-new commit that changes the file clears its mark, an unrelated commit or a
-rebase keeps it.
+**Viewed** marks are kept on the server (`review_viewed.db` in the state dir),
+per repo and per file *contents*: a new commit that changes the file clears its
+mark, an unrelated commit or a rebase keeps it. Ticking the box shows at once
+and is saved in the background (`PUT /api/review/viewed`; a failure is shown
+above the files and the server's marks come back). A `review_viewed` event tells
+other open pages to read the marks again (`GET /api/review/viewed?repo=`).
+Marks an older version of the page kept in the browser's local storage are
+uploaded once (`POST /api/review/viewed/import`, which never replaces a mark
+the server has) and then forgotten.
+
+A file **starts viewed** (no mark counts as viewed) when it is a test file (a
+`test` or `tests` word in its name or a directory), a deleted file, or an empty
+file (no lines added or removed and not binary, such as a new empty
+`__init__.py`): there is nothing to read in it. Un-viewing one keeps an
+`unviewed:<blob>` mark so it is not marked again; an edit (its blob changes)
+clears either kind. The rules are in `ViewedMarks` (`review_viewed.py`) and
+`web/src/logic/reviewViewed.ts`; both are tested against the same table,
+`web/src/logic/reviewViewedCases.json`.
+
+## Review progress on the Branches tab
+
+Every tracked branch whose PR has not landed or closed shows a **Review
+progress** slot on its card (Task box, after the personal review slot): the
+same `+added -deleted left`, progress bar and percent as the Review view's top
+bar, for the branch against its parent (a stack root against `origin/main`), as
+a link that opens the Review view. `BranchExtras.review_progress` carries the
+numbers.
+
+The server works them out in `ReviewProgressFeed`: the branch's changed files
+(`RevisionPair.changed_files`, with blob ids and line counts) are kept by the
+commit ids of the two tips (one `git for-each-ref` per repo finds them), so
+only a branch whose head or base moved is diffed again, in the background, at
+most three at a time; the marks (a few rows) are applied at each summary. A
+branch whose files are not worked out yet reads "–" (or keeps the numbers of
+its previous tips until the new ones are in). Ticking a file in the Review view
+changes the card's numbers through the same `extras` event.
 
 ## Diff since reviewed
 
 Ticking **Viewed** also records the branch head commit the file was viewed at
-(in the browser, beside the mark; un-viewing forgets it). When a later commit
+(on the server, beside the mark; un-viewing forgets it). When a later commit
 changes the file, its mark is cleared (the card reopens, as above), and the
 card says what happened since: *Changed since viewed · abc1234..def5678 (N
 commits)*, with N the commits between the two that touch the file.

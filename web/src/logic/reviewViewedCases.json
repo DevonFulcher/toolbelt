@@ -1,0 +1,314 @@
+{
+  "is_viewed": [
+    {
+      "name": "no mark: an ordinary file is not viewed",
+      "file": {
+        "path": "src/a.py",
+        "status": "M",
+        "old_path": null,
+        "added": 3,
+        "deleted": 1,
+        "binary": false,
+        "blob": "a:b"
+      },
+      "marks": {},
+      "viewed": false
+    },
+    {
+      "name": "marked at its current contents",
+      "file": {
+        "path": "src/a.py",
+        "status": "M",
+        "old_path": null,
+        "added": 3,
+        "deleted": 1,
+        "binary": false,
+        "blob": "a:b"
+      },
+      "marks": {
+        "src/a.py": "a:b"
+      },
+      "viewed": true
+    },
+    {
+      "name": "an edit clears the mark",
+      "file": {
+        "path": "src/a.py",
+        "status": "M",
+        "old_path": null,
+        "added": 3,
+        "deleted": 1,
+        "binary": false,
+        "blob": "a:c"
+      },
+      "marks": {
+        "src/a.py": "a:b"
+      },
+      "viewed": false
+    },
+    {
+      "name": "a test file starts viewed",
+      "file": {
+        "path": "tests/unit/a.py",
+        "status": "M",
+        "old_path": null,
+        "added": 3,
+        "deleted": 1,
+        "binary": false,
+        "blob": "a:b"
+      },
+      "marks": {},
+      "viewed": true
+    },
+    {
+      "name": "test_x.py starts viewed",
+      "file": {
+        "path": "src/test_a.py",
+        "status": "M",
+        "old_path": null,
+        "added": 3,
+        "deleted": 1,
+        "binary": false,
+        "blob": "a:b"
+      },
+      "marks": {},
+      "viewed": true
+    },
+    {
+      "name": "x.test.ts starts viewed",
+      "file": {
+        "path": "web/a.test.ts",
+        "status": "M",
+        "old_path": null,
+        "added": 3,
+        "deleted": 1,
+        "binary": false,
+        "blob": "a:b"
+      },
+      "marks": {},
+      "viewed": true
+    },
+    {
+      "name": "latest.py is not a test file",
+      "file": {
+        "path": "src/latest.py",
+        "status": "M",
+        "old_path": null,
+        "added": 3,
+        "deleted": 1,
+        "binary": false,
+        "blob": "a:b"
+      },
+      "marks": {},
+      "viewed": false
+    },
+    {
+      "name": "contest/ is not a test dir",
+      "file": {
+        "path": "src/contest/a.py",
+        "status": "M",
+        "old_path": null,
+        "added": 3,
+        "deleted": 1,
+        "binary": false,
+        "blob": "a:b"
+      },
+      "marks": {},
+      "viewed": false
+    },
+    {
+      "name": "an un-viewed test file is not viewed",
+      "file": {
+        "path": "tests/a.py",
+        "status": "M",
+        "old_path": null,
+        "added": 3,
+        "deleted": 1,
+        "binary": false,
+        "blob": "a:b"
+      },
+      "marks": {
+        "tests/a.py": "unviewed:a:b"
+      },
+      "viewed": false
+    },
+    {
+      "name": "a test file edited after a mark is not viewed",
+      "file": {
+        "path": "tests/a.py",
+        "status": "M",
+        "old_path": null,
+        "added": 3,
+        "deleted": 1,
+        "binary": false,
+        "blob": "a:c"
+      },
+      "marks": {
+        "tests/a.py": "a:b"
+      },
+      "viewed": false
+    },
+    {
+      "name": "a deleted file starts viewed",
+      "file": {
+        "path": "src/a.py",
+        "status": "D",
+        "old_path": null,
+        "added": 0,
+        "deleted": 9,
+        "binary": false,
+        "blob": "a:b"
+      },
+      "marks": {},
+      "viewed": true
+    },
+    {
+      "name": "an un-viewed deleted file is not viewed",
+      "file": {
+        "path": "src/a.py",
+        "status": "D",
+        "old_path": null,
+        "added": 0,
+        "deleted": 9,
+        "binary": false,
+        "blob": "a:b"
+      },
+      "marks": {
+        "src/a.py": "unviewed:a:b"
+      },
+      "viewed": false
+    },
+    {
+      "name": "an empty file starts viewed",
+      "file": {
+        "path": "src/a.py",
+        "status": "A",
+        "old_path": null,
+        "added": 0,
+        "deleted": 0,
+        "binary": false,
+        "blob": "a:b"
+      },
+      "marks": {},
+      "viewed": true
+    },
+    {
+      "name": "an un-viewed empty file is not viewed",
+      "file": {
+        "path": "src/a.py",
+        "status": "A",
+        "old_path": null,
+        "added": 0,
+        "deleted": 0,
+        "binary": false,
+        "blob": "a:b"
+      },
+      "marks": {
+        "src/a.py": "unviewed:a:b"
+      },
+      "viewed": false
+    },
+    {
+      "name": "an empty file that gets contents is not viewed",
+      "file": {
+        "path": "src/a.py",
+        "status": "M",
+        "old_path": null,
+        "added": 2,
+        "deleted": 0,
+        "binary": false,
+        "blob": "0:c"
+      },
+      "marks": {
+        "src/a.py": "unviewed:a:b"
+      },
+      "viewed": false
+    },
+    {
+      "name": "a binary file with no counted lines is not empty",
+      "file": {
+        "path": "src/a.py",
+        "status": "M",
+        "old_path": null,
+        "added": 0,
+        "deleted": 0,
+        "binary": true,
+        "blob": "a:b"
+      },
+      "marks": {},
+      "viewed": false
+    }
+  ],
+  "set": [
+    {
+      "name": "ticking keeps the blob",
+      "file": {
+        "path": "src/a.py",
+        "status": "M",
+        "old_path": null,
+        "added": 3,
+        "deleted": 1,
+        "binary": false,
+        "blob": "a:b"
+      },
+      "viewed": true,
+      "mark": "a:b"
+    },
+    {
+      "name": "unticking an ordinary file keeps nothing",
+      "file": {
+        "path": "src/a.py",
+        "status": "M",
+        "old_path": null,
+        "added": 3,
+        "deleted": 1,
+        "binary": false,
+        "blob": "a:b"
+      },
+      "viewed": false,
+      "mark": null
+    },
+    {
+      "name": "unticking a test file keeps an unviewed mark",
+      "file": {
+        "path": "tests/a.py",
+        "status": "M",
+        "old_path": null,
+        "added": 3,
+        "deleted": 1,
+        "binary": false,
+        "blob": "a:b"
+      },
+      "viewed": false,
+      "mark": "unviewed:a:b"
+    },
+    {
+      "name": "unticking a deleted file keeps an unviewed mark",
+      "file": {
+        "path": "src/a.py",
+        "status": "D",
+        "old_path": null,
+        "added": 0,
+        "deleted": 2,
+        "binary": false,
+        "blob": "a:b"
+      },
+      "viewed": false,
+      "mark": "unviewed:a:b"
+    },
+    {
+      "name": "unticking an empty file keeps an unviewed mark",
+      "file": {
+        "path": "src/a.py",
+        "status": "A",
+        "old_path": null,
+        "added": 0,
+        "deleted": 0,
+        "binary": false,
+        "blob": "a:b"
+      },
+      "viewed": false,
+      "mark": "unviewed:a:b"
+    }
+  ]
+}

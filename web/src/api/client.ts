@@ -32,6 +32,9 @@ import type {
   ReviewFile,
   ReviewFiles,
   ReviewSinceViewedList,
+  ReviewViewedImport,
+  ReviewViewedSet,
+  ReviewViewedState,
   ReviewHover,
   Spend,
 } from "./generated";
@@ -451,6 +454,18 @@ export const fetchSinceViewed = (
   viewed: { path: string; commit: string }[],
   fetchImpl: typeof fetch = fetch,
 ) => postJson<ReviewSinceViewedList>(`${REVIEW_URL}/since-viewed`, { repo, head, viewed }, fetchImpl);
+
+/** The repo's Viewed marks, kept on the server. */
+export const fetchViewedState = (repo: number, fetchImpl: typeof fetch = fetch) =>
+  reviewGet<ReviewViewedState>("viewed", { repo }, fetchImpl);
+
+/** Tick or untick a file (the server decides the mark; rejects with its reason). */
+export const putViewed = (body: ReviewViewedSet, fetchImpl: typeof fetch = fetch) =>
+  sendJson<void>("PUT", `${REVIEW_URL}/viewed`, body, fetchImpl);
+
+/** Hand the server the marks this browser kept before they lived there. */
+export const importViewed = (body: ReviewViewedImport, fetchImpl: typeof fetch = fetch) =>
+  postJson<void>(`${REVIEW_URL}/viewed/import`, body, fetchImpl);
 
 export const fetchReviewFile = (
   revisions: ReviewRevisions,

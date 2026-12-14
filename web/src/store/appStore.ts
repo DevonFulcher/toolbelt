@@ -26,6 +26,7 @@ import type {
   LiveStatus,
   Repo,
   ReviewCommentEvent,
+  ReviewViewedEvent,
   ReviewSubmitEvent,
   Snapshot,
   TaskLive,
@@ -106,6 +107,8 @@ export interface AppState {
   reviewSubmits: Record<string, ReviewOutcome>;
   /** How many `review_comment` events came for the branch's comments, by `repo:head`: the Review view reads them again when it changes. */
   reviewCommentEvents: Record<string, number>;
+  /** How many `review_viewed` events came for a repo's Viewed marks, by repo id: the Review view reads the marks again when it changes. */
+  reviewViewedEvents: Record<number, number>;
   /** The Tasks view's "New task" form is open. */
   workFormOpen: boolean;
   /** A task to scroll to and focus once it is drawn (the one just created). */
@@ -163,6 +166,7 @@ export interface AppState {
   reviewSubmitted(event: ReviewSubmitEvent): void;
   /** A comment on a branch's diff moved on towards an agent's answer. */
   reviewCommentChanged(event: ReviewCommentEvent): void;
+  reviewViewedChanged(event: ReviewViewedEvent): void;
   /** Drop the failure (or the in-progress mark) of `key`. */
   workActionDismissed(key: string): void;
   setWorkFormOpen(open: boolean): void;
@@ -276,6 +280,7 @@ export function createAppStore(init: StoreInit = {}): AppStore {
     workOps: {},
     reviewSubmits: {},
     reviewCommentEvents: {},
+    reviewViewedEvents: {},
     workFormOpen: false,
     workFocus: null,
     spendViews: {},
@@ -478,6 +483,13 @@ export function createAppStore(init: StoreInit = {}): AppStore {
       set({
         version: event.v,
         reviewCommentEvents: { ...get().reviewCommentEvents, [key]: (get().reviewCommentEvents[key] ?? 0) + 1 },
+      });
+    },
+
+    reviewViewedChanged(event) {
+      set({
+        version: event.v,
+        reviewViewedEvents: { ...get().reviewViewedEvents, [event.repo_id]: (get().reviewViewedEvents[event.repo_id] ?? 0) + 1 },
       });
     },
 

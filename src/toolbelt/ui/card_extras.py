@@ -3,7 +3,7 @@ the branch (what an agent would do, why none is on it, its latest run) and
 what the task has cost. Read from the dispatcher's last decisions, the run
 records and the spend ledger when the page asks."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 
@@ -24,6 +24,7 @@ from toolbelt.ui.estimate_feed import LiveTask, ModelHub, live_estimates
 from toolbelt.ui.lane_history import build_lanes, with_pr_lanes
 from toolbelt.ui.personal_review import validated_tasks
 from toolbelt.ui.pr_activity import PrFacts
+from toolbelt.ui.review_viewed import DEFAULT_BASE, ProgressRequest
 from toolbelt.ui.snapshot import row_id
 from toolbelt.ui.timeline_lanes import LaneInputs, PrHistory, current_states
 
@@ -240,12 +241,17 @@ def build_card_extras(
         None,
     ),
     remove: Callable[[int, str], tuple[bool, str | None]] = lambda *_: (False, None),
+    review_progress: Callable[
+        [Sequence[ProgressRequest]], dict[tuple[int, str], api.ReviewProgress]
+    ] = lambda _: {},
 ) -> api.CardExtras:
     """``opening_pr(repo_id, branch)``: whether the PR of an approved branch is
     being opened, and why it could not be. ``set_parent(repo_id, branch)``: the
     parent being set on the branch now, and why the last change failed.
     ``remove(repo_id, branch)``: whether the branch is being removed, and why
-    the last removal failed."""
+    the last removal failed. ``review_progress(requests)``: how much of each
+    branch's diff against its parent is viewed (a branch whose PR has landed or
+    closed is not asked about: it has nothing left to review)."""
     repo_names = {repo.id: repo.name for repo in store.repos()}
     runs_by_branch: dict[tuple[int, str], list[AgentRun]] = {}
     for run in store.agent_runs():
@@ -284,9 +290,23 @@ def build_card_extras(
     branches = []
     all_parents: dict[int, Parents] = {}
     for facts in tracked:
-        key = (facts.repo_id, facts.name)
         if facts.repo_id not in all_parents:
             all_parents[facts.repo_id] = store.all_parents(facts.repo_id)
+    progress_requests = []
+    for facts in tracked:
+        looked_up = pr_facts(facts.repo_id, facts.name)
+        if looked_up is not None and looked_up[0].state != "OPEN":
+            continue
+        progress_requests.append(
+            ProgressRequest(
+                repo_id=facts.repo_id,
+                branch=facts.name,
+                base=all_parents[facts.repo_id].get(facts.name) or DEFAULT_BASE,
+            )
+        )
+    progress = review_progress(progress_requests)
+    for facts in tracked:
+        key = (facts.repo_id, facts.name)
         runs = runs_by_branch.get(key, [])
         own = {run.run_id for run in runs}
         shown = sorted(
@@ -347,6 +367,7 @@ def build_card_extras(
                     ),
                 ),
                 estimate=estimates.get(facts.task_id),
+                review_progress=progress.get(key),
                 set_parent=_set_parent_info(
                     all_parents[facts.repo_id], facts.name, set_parent(*key)
                 ),

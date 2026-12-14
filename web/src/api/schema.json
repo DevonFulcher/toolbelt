@@ -1287,6 +1287,17 @@
           ],
           "default": null
         },
+        "review_progress": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReviewProgress"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "set_parent": {
           "anyOf": [
             {
@@ -5948,6 +5959,44 @@
       "title": "ReviewHover",
       "type": "object"
     },
+    "ReviewProgress": {
+      "additionalProperties": false,
+      "description": "How much of a branch's diff against its base is viewed in the Review\nview (the numbers its top bar shows).",
+      "properties": {
+        "added": {
+          "type": "integer"
+        },
+        "base": {
+          "type": "string"
+        },
+        "deleted": {
+          "type": "integer"
+        },
+        "files": {
+          "type": "integer"
+        },
+        "remaining_lines": {
+          "type": "integer"
+        },
+        "total_lines": {
+          "type": "integer"
+        },
+        "viewed_files": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "base",
+        "files",
+        "viewed_files",
+        "added",
+        "deleted",
+        "total_lines",
+        "remaining_lines"
+      ],
+      "title": "ReviewProgress",
+      "type": "object"
+    },
     "ReviewSinceViewed": {
       "additionalProperties": false,
       "description": "What changed in one viewed file between the commit it was viewed at and\nthe review's head.",
@@ -6253,6 +6302,114 @@
         "comment"
       ],
       "type": "string"
+    },
+    "ReviewViewedEvent": {
+      "additionalProperties": false,
+      "description": "A repo's Viewed marks changed: an open Review view reads them again.",
+      "properties": {
+        "repo_id": {
+          "type": "integer"
+        },
+        "type": {
+          "const": "review_viewed",
+          "type": "string"
+        },
+        "v": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "type",
+        "v",
+        "repo_id"
+      ],
+      "title": "ReviewViewedEvent",
+      "type": "object"
+    },
+    "ReviewViewedImport": {
+      "additionalProperties": false,
+      "description": "The body of ``POST /api/review/viewed/import``: the marks a browser\nkept before they lived on the server.",
+      "properties": {
+        "marks": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "repo": {
+          "type": "integer"
+        },
+        "viewed_at": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "repo",
+        "marks",
+        "viewed_at"
+      ],
+      "title": "ReviewViewedImport",
+      "type": "object"
+    },
+    "ReviewViewedSet": {
+      "additionalProperties": false,
+      "description": "The body of ``PUT /api/review/viewed``: the reviewer ticked or unticked\na file.",
+      "properties": {
+        "commit": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "file": {
+          "$ref": "#/$defs/ReviewChangedFile"
+        },
+        "repo": {
+          "type": "integer"
+        },
+        "viewed": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "repo",
+        "file",
+        "viewed",
+        "commit"
+      ],
+      "title": "ReviewViewedSet",
+      "type": "object"
+    },
+    "ReviewViewedState": {
+      "additionalProperties": false,
+      "description": "A repo's Viewed marks (see ``review_viewed``).",
+      "properties": {
+        "marks": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "viewed_at": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "marks",
+        "viewed_at"
+      ],
+      "title": "ReviewViewedState",
+      "type": "object"
     },
     "RunConversationEvent": {
       "additionalProperties": false,
@@ -6594,6 +6751,7 @@
           "refreshed": "#/$defs/RefreshedEvent",
           "review_comment": "#/$defs/ReviewCommentEvent",
           "review_submit": "#/$defs/ReviewSubmitEvent",
+          "review_viewed": "#/$defs/ReviewViewedEvent",
           "run_conversation": "#/$defs/RunConversationEvent",
           "run_message_failed": "#/$defs/RunMessageFailedEvent",
           "spend": "#/$defs/SpendEvent",
@@ -6661,6 +6819,9 @@
         },
         {
           "$ref": "#/$defs/ReviewCommentEvent"
+        },
+        {
+          "$ref": "#/$defs/ReviewViewedEvent"
         }
       ]
     },
@@ -9578,6 +9739,15 @@
     "review_threads": {
       "$ref": "#/$defs/ReviewThreads"
     },
+    "review_viewed_import": {
+      "$ref": "#/$defs/ReviewViewedImport"
+    },
+    "review_viewed_set": {
+      "$ref": "#/$defs/ReviewViewedSet"
+    },
+    "review_viewed_state": {
+      "$ref": "#/$defs/ReviewViewedState"
+    },
     "run_message": {
       "$ref": "#/$defs/RunMessage"
     },
@@ -9652,6 +9822,9 @@
     "review_files",
     "review_since_viewed_request",
     "review_since_viewed_list",
+    "review_viewed_state",
+    "review_viewed_set",
+    "review_viewed_import",
     "review_file",
     "review_hover",
     "review_definition",

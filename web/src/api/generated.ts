@@ -167,7 +167,8 @@ export type ServerEvent =
   | RunConversationEvent
   | RunMessageFailedEvent
   | ReviewSubmitEvent
-  | ReviewCommentEvent;
+  | ReviewCommentEvent
+  | ReviewViewedEvent;
 export type SiblingConflictState = "conflict" | "inherited" | "unknown";
 export type SlackPostKind = "post" | "bump" | "reassign";
 export type LiveStatus = LoadingStatus | FailedStatus | LoadedStatus;
@@ -246,6 +247,9 @@ export interface Wire {
   review_since_viewed_request: ReviewSinceViewedRequest;
   review_submit_request: ReviewSubmitRequest;
   review_threads: ReviewThreads;
+  review_viewed_import: ReviewViewedImport;
+  review_viewed_set: ReviewViewedSet;
+  review_viewed_state: ReviewViewedState;
   run_message: RunMessage;
   run_message_accepted: RunMessageAccepted;
   slack_accepted: SlackAccepted;
@@ -1262,6 +1266,7 @@ export interface BranchExtras {
   lane_states: LaneState[];
   lanes: TimelineLane[];
   remove?: RemoveInfo | null;
+  review_progress?: ReviewProgress | null;
   set_parent?: SetParentInfo | null;
   spend: CardSpend;
 }
@@ -1346,6 +1351,19 @@ export interface RemoveInfo {
   notice: string | null;
   parent: string | null;
   removing: boolean;
+}
+/**
+ * How much of a branch's diff against its base is viewed in the Review
+ * view (the numbers its top bar shows).
+ */
+export interface ReviewProgress {
+  added: number;
+  base: string;
+  deleted: number;
+  files: number;
+  remaining_lines: number;
+  total_lines: number;
+  viewed_files: number;
 }
 /**
  * Where a branch hangs in its stack, and a change of that in flight.
@@ -1712,6 +1730,14 @@ export interface ReviewCommentEvent {
   v: number;
 }
 /**
+ * A repo's Viewed marks changed: an open Review view reads them again.
+ */
+export interface ReviewViewedEvent {
+  repo_id: number;
+  type: "review_viewed";
+  v: number;
+}
+/**
  * The body of ``POST /api/review/file``: approve one file's diff, or
  * request changes to it with a note.
  */
@@ -1921,6 +1947,40 @@ export interface ReviewThread {
 export interface ReviewThreadComment {
   author: string;
   body: string;
+}
+/**
+ * The body of ``POST /api/review/viewed/import``: the marks a browser
+ * kept before they lived on the server.
+ */
+export interface ReviewViewedImport {
+  marks: {
+    [k: string]: string;
+  };
+  repo: number;
+  viewed_at: {
+    [k: string]: string;
+  };
+}
+/**
+ * The body of ``PUT /api/review/viewed``: the reviewer ticked or unticked
+ * a file.
+ */
+export interface ReviewViewedSet {
+  commit: string | null;
+  file: ReviewChangedFile;
+  repo: number;
+  viewed: boolean;
+}
+/**
+ * A repo's Viewed marks (see ``review_viewed``).
+ */
+export interface ReviewViewedState {
+  marks: {
+    [k: string]: string;
+  };
+  viewed_at: {
+    [k: string]: string;
+  };
 }
 /**
  * The body of ``POST /api/agents/runs/{run_id}/messages``.

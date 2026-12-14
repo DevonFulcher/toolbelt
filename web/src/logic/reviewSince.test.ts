@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, test } from "vitest";
 import type { ReviewChangedFile, ReviewSinceViewed } from "../api/generated";
 import {
   loadDiffMode,
-  loadViewedRevisions,
+  forgetLegacyViewedRevisions,
+  legacyViewedRevisions,
   parseSinceKey,
   saveDiffMode,
   setViewedRevision,
@@ -34,25 +35,32 @@ const since = (over: Partial<ReviewSinceViewed> = {}): ReviewSinceViewed => ({
 beforeEach(() => localStorage.clear());
 
 describe("viewed revisions", () => {
-  test("a revision is saved for the repo and un-viewing clears it", () => {
-    const marked = setViewedRevision(localStorage, 5, {}, "a.py", "c1");
+  test("un-viewing clears the revision", () => {
+    const marked = setViewedRevision({}, "a.py", "c1");
 
-    expect(loadViewedRevisions(localStorage, 5)).toEqual({ "a.py": "c1" });
-    expect(loadViewedRevisions(localStorage, 6)).toEqual({});
-    expect(setViewedRevision(localStorage, 5, marked, "a.py", null)).toEqual({});
-    expect(loadViewedRevisions(localStorage, 5)).toEqual({});
+    expect(marked).toEqual({ "a.py": "c1" });
+    expect(setViewedRevision(marked, "a.py", null)).toEqual({});
   });
 
   test("viewing again at a later commit replaces the revision", () => {
-    const first = setViewedRevision(localStorage, 5, {}, "a.py", "c1");
+    const first = setViewedRevision({}, "a.py", "c1");
 
-    expect(setViewedRevision(localStorage, 5, first, "a.py", "c2")).toEqual({ "a.py": "c2" });
+    expect(setViewedRevision(first, "a.py", "c2")).toEqual({ "a.py": "c2" });
+  });
+
+  test("revisions an older page kept in the browser are read and forgotten", () => {
+    localStorage.setItem("toolbelt.review.viewedAt.5", '{"a.py":"c1"}');
+    expect(legacyViewedRevisions(localStorage, 5)).toEqual({ "a.py": "c1" });
+    expect(legacyViewedRevisions(localStorage, 6)).toEqual({});
+
+    forgetLegacyViewedRevisions(localStorage, 5);
+    expect(legacyViewedRevisions(localStorage, 5)).toEqual({});
   });
 
   test("a broken saved value reads as no revisions", () => {
     localStorage.setItem("toolbelt.review.viewedAt.5", "{nope");
 
-    expect(loadViewedRevisions(localStorage, 5)).toEqual({});
+    expect(legacyViewedRevisions(localStorage, 5)).toEqual({});
   });
 });
 

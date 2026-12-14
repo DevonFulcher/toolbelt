@@ -191,7 +191,10 @@ a.pill:focus-visible, .pill-button:focus-visible { outline: 2px solid var(--acce
 /* Lane slots that carry their lane's controls: they wrap instead of cutting them off. */
 .s-pr .slot-value, .s-review .slot-value, .s-comments .slot-value, .s-slack .slot-value,
 .s-merge_queue .slot-value, .s-decision .slot-value, .s-personal_review .slot-value,
-.s-claim .slot-value, .s-siblings .slot-value, .s-agent .slot-value { white-space: normal; overflow: visible; }
+.s-claim .slot-value, .s-siblings .slot-value, .s-agent .slot-value, .s-review_progress .slot-value { white-space: normal; overflow: visible; }
+/* The Review tab's progress (lines left, bar, percent) on a card: one link to that tab. */
+.review-progress-link { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: inherit; text-decoration: none; }
+.review-progress-link:hover { text-decoration: underline; }
 .s-slack, .s-merge_queue, .s-claim, .s-siblings { grid-column: 1 / -1; }
 .review-submissions { margin-top: 4px; color: var(--muted); font-size: 10px; }
 .review-submissions summary { cursor: pointer; }

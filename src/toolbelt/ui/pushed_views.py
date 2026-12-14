@@ -11,7 +11,7 @@ each change as it is found.
 """
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import datetime
 from pathlib import Path
 
@@ -29,6 +29,7 @@ from toolbelt.ui.conversation_feed import CONVERSATION_TICK_SECONDS, Conversatio
 from toolbelt.ui.estimate_feed import ModelHub
 from toolbelt.ui.live_status import EventHub
 from toolbelt.ui.pr_activity import PrFacts
+from toolbelt.ui.review_viewed import ProgressRequest
 from toolbelt.ui.spend_feed import BREAKDOWN_DAYS, SpendFeed
 
 
@@ -60,6 +61,9 @@ class PushedViews:
             False,
             None,
         ),
+        review_progress: Callable[
+            [Sequence[ProgressRequest]], dict[tuple[int, str], api.ReviewProgress]
+        ] = lambda _: {},
         working_hours: Callable[[], WorkingHours] = WorkingHours,
         estimate_hub: ModelHub | None = None,
         priors: Callable[[], dict[str, Prior]] = dict,
@@ -74,6 +78,7 @@ class PushedViews:
         self._opening_pr = opening_pr
         self._set_parent = set_parent
         self._remove = remove
+        self._review_progress = review_progress
         self._working_hours = working_hours
         self._repo_slug = repo_slug
         self._pr_facts = pr_facts
@@ -124,6 +129,7 @@ class PushedViews:
                 self.breakdowns,
                 self._set_parent,
                 self._remove,
+                self._review_progress,
             )
         finally:
             store.close()

@@ -4,19 +4,24 @@
 import type { ReviewChangedFile } from "../api/generated";
 
 const KEY_PREFIX = "toolbelt.review.viewed.";
-/** The oldest marks go first past this many for a repo. */
-const MAX_MARKS = 3000;
 
 /** The blob id each viewed path was marked at. */
 export type ViewedMarks = Record<string, string>;
 
-export function loadViewed(storage: Storage, repo: number): ViewedMarks {
+/** The marks an older page kept in the browser (they live on the server now: the page uploads these once). */
+export function legacyViewed(storage: Storage, repo: number): ViewedMarks | null {
+  const stored = storage.getItem(`${KEY_PREFIX}${repo}`);
+  if (stored === null) return null;
   try {
-    const parsed: unknown = JSON.parse(storage.getItem(`${KEY_PREFIX}${repo}`) ?? "{}");
+    const parsed: unknown = JSON.parse(stored);
     return typeof parsed === "object" && parsed !== null ? (parsed as ViewedMarks) : {};
   } catch {
     return {};
   }
+}
+
+export function forgetLegacyViewed(storage: Storage, repo: number): void {
+  storage.removeItem(`${KEY_PREFIX}${repo}`);
 }
 
 /** The mark of a test file the reviewer un-viewed, so it is not marked again on load. */
@@ -28,8 +33,9 @@ export const isUnviewedMark = (mark: string): boolean => mark.startsWith("unview
 /** Whether a path is a test file: `test` or `tests` is a word of its name or of a directory (`tests/`, `test_x.py`, `x.test.ts`, `x_test.go`). */
 export const isTestPath = (path: string): boolean => /(^|[^a-z0-9])tests?([^a-z0-9]|$)/i.test(path);
 
-/** A file that starts viewed: a test file, or a deleted one (there is nothing new to read in it). */
-const startsViewed = (file: ReviewChangedFile): boolean => isTestPath(file.path) || file.status === "D";
+/** A file that starts viewed: a test file, a deleted one, or an empty one (no lines added or removed, not binary): there is nothing new to read in it. */
+const startsViewed = (file: ReviewChangedFile): boolean =>
+  isTestPath(file.path) || file.status === "D" || (file.added === 0 && file.deleted === 0 && !file.binary);
 
 /** Viewed by the reviewer at the file's current contents, or a test or deleted file nobody has marked (a mark of older contents, or an un-view, makes it not viewed). */
 export function isViewed(marks: ViewedMarks, file: ReviewChangedFile): boolean {
@@ -54,25 +60,21 @@ export function countViewed(marks: ViewedMarks, files: readonly ReviewChangedFil
   return files.filter((file) => isViewed(marks, file)).length;
 }
 
-/** The marks with `file` marked (or not), saved for the repo. */
-export function setViewed(
-  storage: Storage,
-  repo: number,
-  marks: ViewedMarks,
-  file: ReviewChangedFile,
-  viewed: boolean,
-): ViewedMarks {
+/** The mark kept after `file` is ticked or unticked (`null`: none): what the server keeps too (`ViewedMarks.mark_for` in `review_viewed.py`). */
+export function markFor(file: ReviewChangedFile, viewed: boolean): string | null {
+  if (viewed) return file.blob;
+  return startsViewed(file) ? unviewedMark(file) : null;
+}
+
+/** The marks with `file` marked (or not). */
+export function setViewed(marks: ViewedMarks, file: ReviewChangedFile, viewed: boolean): ViewedMarks {
   const next: ViewedMarks = { ...marks };
-  // Delete first so a re-marked file counts as the newest.
   delete next[file.path];
-  if (viewed) next[file.path] = file.blob;
-  else if (startsViewed(file)) next[file.path] = unviewedMark(file);
-  const paths = Object.keys(next);
-  for (const stale of paths.slice(0, Math.max(0, paths.length - MAX_MARKS))) delete next[stale];
-  try {
-    storage.setItem(`${KEY_PREFIX}${repo}`, JSON.stringify(next));
-  } catch {
-    // Storage full or blocked: the marks last for this page only.
-  }
+  const mark = markFor(file, viewed);
+  if (mark !== null) next[file.path] = mark;
   return next;
 }
+
+/** The share of changed lines viewed, in whole percent (a branch with no lines is all viewed). */
+export const viewedPercent = (totalLines: number, remaining: number): number =>
+  totalLines === 0 ? 100 : Math.floor(((totalLines - remaining) / totalLines) * 100);
