@@ -1,7 +1,8 @@
 // The review's summary panel at the top of the Review view: your
 // comments by file (click to jump to the line), an overall summary, and the
-// verdict: Approve, Request changes, Comment. Submitting is in the background:
-// the buttons say what they are doing and the outcome arrives as an event.
+// verdict. "Acknowledge all files" marks every file acknowledged (on any branch, posting
+// nothing); "Request changes" is submitted in the background: the buttons say
+// what they are doing and the outcome arrives as an event.
 import { useEffect, useRef, useState } from "react";
 import type { ReviewComment, ReviewCommentList, ReviewVerdict } from "../api/generated";
 import { groupByPath, lineLabel, type ReviewOutcome } from "../logic/reviewComments";
@@ -17,8 +18,10 @@ export function ReviewSummary({
   order,
   outcome,
   inView,
+  fileCount,
   onJump,
   onSubmit,
+  onApproveAll,
 }: {
   commentList: ReviewCommentList | null;
   /** The files' paths in the tree's order. */
@@ -27,13 +30,19 @@ export function ReviewSummary({
   outcome: ReviewOutcome | null;
   /** The file in view. */
   inView: string | null;
+  /** How many files the review lists. */
+  fileCount: number;
   onJump: (comment: ReviewComment) => void;
   /** Starts the submit: resolves once the server accepted it, rejects with why not. */
   onSubmit: (verdict: ReviewVerdict, summary: string, path: string | null) => Promise<void>;
+  /** Marks every file acknowledged: resolves once the server kept the marks, rejects with why not. */
+  onApproveAll: () => Promise<void>;
 }) {
   const [summary, setSummary] = useState("");
   const [busy, setBusy] = useState<ReviewVerdict | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [approving, setApproving] = useState(false);
+  const [approved, setApproved] = useState<number | null>(null);
   const [posted, setPosted] = useState<string | null>(null);
   // An event older than the page's mount is not about a review made here.
   const seen = useRef(outcome?.n ?? 0);
@@ -64,17 +73,17 @@ export function ReviewSummary({
       setProblem(failure instanceof Error ? failure.message : String(failure));
     });
   };
-  const idle = active === null && commentList !== null && target !== "none";
-  const button = (verdict: ReviewVerdict, label: string, needsText: boolean) => (
-    <button
-      type="button"
-      disabled={!idle || (needsText && summary.trim() === "" && count === 0)}
-      title={needsText && summary.trim() === "" && count === 0 ? "Write a summary or add a comment first" : undefined}
-      onClick={() => submit(verdict)}
-    >
-      {active === verdict ? IN_PROGRESS[verdict] : label}
-    </button>
-  );
+  const approveAll = (): void => {
+    setApproving(true);
+    setProblem(null);
+    setApproved(null);
+    onApproveAll()
+      .then(() => setApproved(fileCount))
+      .catch((failure: unknown) => setProblem(failure instanceof Error ? failure.message : String(failure)))
+      .finally(() => setApproving(false));
+  };
+  const idle = active === null && !approving && commentList !== null && target !== "none";
+  const needsText = summary.trim() === "" && count === 0;
   return (
     <section className="review-conversation" aria-label="Review summary">
       <div className="review-summary-head">
@@ -100,23 +109,35 @@ export function ReviewSummary({
       ))}
       <textarea
         aria-label="Review summary"
-        placeholder="An overall summary (optional for Approve)"
+        placeholder="An overall summary (for Request changes)"
         value={summary}
         rows={3}
         disabled={active !== null}
         onChange={(event) => setSummary(event.target.value)}
       />
       <div className="review-verdict-actions">
-        {button("approve", "Approve all files", false)}
-        {button("request_changes", "Request changes", true)}
+        <button type="button" disabled={approving || active !== null} onClick={approveAll}>
+          {approving ? "Acknowledging…" : "Acknowledge all files"}
+        </button>
+        <button
+          type="button"
+          disabled={!idle || needsText}
+          title={needsText ? "Write a summary or add a comment first" : undefined}
+          onClick={() => submit("request_changes")}
+        >
+          {active === "request_changes" ? IN_PROGRESS.request_changes : "Request changes"}
+        </button>
       </div>
       {target === "none" && commentList?.reason != null && <div className="muted">{commentList.reason}</div>}
+      <div className="muted">
+        Acknowledge all files acknowledges every file's current diff; nothing is posted or submitted. Files already acknowledged stay as they are.
+      </div>
       {target === "personal" && (
         <div className="muted">
-          Approve all files approves every file's current diff. Request changes goes to the files with comments, or to the file in view when none has one;
-          the summary and the comments become the note.
+          Request changes goes to the files with comments, or to the file in view when none has one; the summary and the comments become the note.
         </div>
       )}
+      {approved !== null && <div className="muted">{`All ${approved} file${approved === 1 ? "" : "s"} acknowledged`}</div>}
       {active !== null && <div className="muted">Recording your review…</div>}
       {posted !== null && (
         <div className="muted">

@@ -437,7 +437,7 @@ def test_a_branch_that_is_neither_has_nowhere_to_submit(rig):
     ).json()
 
     assert other["target"] == "none"
-    assert "nowhere to submit" in other["reason"]
+    assert "not awaiting its personal review" in other["reason"]
 
 
 def test_a_review_is_never_posted_to_a_branchs_pr(rig, github):

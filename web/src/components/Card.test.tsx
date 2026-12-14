@@ -448,7 +448,7 @@ describe("a card's labelled slots", () => {
     });
 
     expect(slotsOf("devon/a").review_progress).toEqual(["Review progress", "ok", "+12 -3 left75%"]);
-    const link = screen.getByTitle(/1 \/ 4 files viewed against devon\/base/);
+    const link = screen.getByTitle(/1 \/ 4 files acknowledged against devon\/base/);
     expect(link).toHaveAttribute("href", expect.stringContaining("view=review"));
     expect(link.querySelector("progress")).toHaveAttribute("value", "45");
   });

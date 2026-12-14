@@ -2,24 +2,28 @@
 
 The **Review** view of `tt ui` shows what changed between two revisions of a
 tracked repo (`base...head`: from where `head` forked off `base`, to `head`).
-The page is laid out as a top bar (the branch, `N / M files viewed`, a
+The page is laid out as a top bar (the branch, `N / M files acknowledged`, a
 Split | Unified toggle), a file tree on
 the left (directories nested, each file's `+added -deleted`, a mark on the one
-in view and on viewed ones), and one card per file with its path, kind of
-change and a **Viewed** checkbox. Each file is
+in view and on acknowledged ones), and one card per file with its path, kind of
+change and an **Acknowledge** checkbox. Each file is
 [difftastic](https://difftastic.wilfred.dev)'s structural diff in a read-only
 merge view. You can comment and give a verdict in the view itself (see
 [Comments and a verdict](#comments-and-a-verdict)). A branch card's **review changes →** opens the view
 for that branch against its parent.
 
-**Viewed** marks are kept on the server (`review_viewed.db` in the state dir),
-per repo, **head branch** and file *contents*: a file viewed on one branch is
-not viewed on another (stacked branches share paths and ancestors, so a mark
-or a viewed-at commit from a sibling would otherwise show a stale "changed since
-viewed" diff). A new commit that changes the file clears its mark, an unrelated
+**Acknowledge** marks are kept on the server (`review_viewed.db` in the state dir),
+per repo, **head branch** and file *contents*: a file acknowledged on one branch is
+not acknowledged on another (stacked branches share paths and ancestors, so a mark
+or an acknowledged-at commit from a sibling would otherwise show a stale "changed since
+acknowledged" diff). A new commit that changes the file clears its mark, an unrelated
 commit or a rebase keeps it. Ticking the box shows at once and is saved in the
 background (`PUT /api/review/viewed`, with the branch; a failure is shown above
-the files and the server's marks come back). A `review_viewed` event (repo and
+the files and the server's marks come back). The summary panel's
+**Acknowledge all files** acknowledges every file in one request
+(`PUT /api/review/viewed/all`, on any branch with or without a PR; it posts
+nothing; files already acknowledged keep their marks and acknowledged-at commit; the cards
+do not collapse). A `review_viewed` event (repo and
 branch) tells other open pages of that branch to read the marks again
 (`GET /api/review/viewed?repo=&base=&head=`).
 
@@ -27,12 +31,12 @@ Marks kept per repo before marks were per branch, and those an older version of
 the page kept in the browser's local storage (uploaded once by
 `POST /api/review/viewed/import`), wait in a per-repo pool. A branch takes from
 it, the first time its marks are read (by the Review view or the Branches
-tab), only the marks made at the blob its own file has now (a Viewed or an
-un-viewed mark): a mark made at other contents was made on some other branch's
+tab), only the marks made at the blob its own file has now (an acknowledged or an
+un-acknowledged mark): a mark made at other contents was made on some other branch's
 version of the file and is dropped for this branch. The branch's own marks
 always win, and a branch takes from the pool once.
 
-A file **starts viewed** (no mark counts as viewed) when it is a test file (a
+A file **starts acknowledged** (no mark counts as acknowledged) when it is a test file (a
 `test` or `tests` word in its name or a directory), a deleted file, or an empty
 file (no lines added or removed and not binary, such as a new empty
 `__init__.py`): there is nothing to read in it. Un-viewing one keeps an
@@ -61,8 +65,8 @@ changes the card's numbers through the same `extras` event.
 
 ### Review is the gate before a PR is opened or published
 
-A branch's review is **finished** when every file of its diff is viewed
-(`review_viewed.review_finished`: each file viewed under the rules above, so
+A branch's review is **finished** when every file of its diff is acknowledged
+(`review_viewed.review_finished`: each file acknowledged under the rules above, so
 an empty diff, or only test, deleted and empty files, counts; 0 lines left).
 Until it is, the card's **Next reads Review** (kind `review`, who: you) for a
 branch with no PR (instead of Open PR or Personal review) and for a draft PR
@@ -74,7 +78,7 @@ review is finished.
 
 The server enforces it, not only the card. `POST /api/slack/publish` (with or
 without a Slack post) answers `409` with the reason ("The review is not
-finished: 2 files (140 lines) not viewed yet...") for a draft whose review is
+finished: 2 files (140 lines) not acknowledged yet...") for a draft whose review is
 not finished, and the personal review's last approval does not open the PR
 (see [personal review](personal-review.md#3-publish)). Both read the diff at the
 branch's current tips and the current marks, not the card's last summary. A
@@ -85,30 +89,30 @@ is not replayed with it: past spans read as before.
 
 ## Diff since reviewed
 
-Ticking **Viewed** also records the branch head commit the file was viewed at
+Ticking **Acknowledge** also records the branch head commit the file was acknowledged at
 (on the server, beside the mark; un-viewing forgets it). When a later commit
 changes the file, its mark is cleared (the card reopens, as above), and the
-card says what happened since: *Changed since viewed · abc1234..def5678 (N
+card says what happened since: *Changed since acknowledged · abc1234..def5678 (N
 commits)*, with N the commits between the two that touch the file.
 
 The **Branch | Since reviewed** toggle in the top bar (kept in the browser)
 picks what such a file shows:
 
 - *Branch*: the file against where the branch left its base, as before.
-- *Since reviewed*: the file from the revision you viewed (that commit's version
+- *Since reviewed*: the file from the revision you acknowledged (that commit's version
   of it; a file that did not exist then is a new file) to the current head. The
   card's `+N -M` are the lines of that diff.
 
-Every card's header says which pair it shows: `vs base` or `vs viewed abc1234`.
-The button in the card's *Changed since viewed* line turns that one file to the
+Every card's header says which pair it shows: `vs base` or `vs acknowledged abc1234`.
+The button in the card's *Changed since acknowledged* line turns that one file to the
 other diff, whatever the toggle says (until the page is reloaded). A file that
-was not viewed, or reads as it did when viewed, always shows the base diff.
-If the viewed commit is no longer on the branch's history (a rebase or
-force-push rewrote it), the card says *Viewed revision no longer on the branch*
+was not acknowledged, or reads as it did when acknowledged, always shows the base diff.
+If the acknowledged commit is no longer on the branch's history (a rebase or
+force-push rewrote it), the card says *Acknowledged revision no longer on the branch*
 and shows the base diff.
 
-The `+N -M left` counts, the progress bar and `N / M files viewed` stay against
-the base: they say how much of the branch is viewed. In a diff since viewed the
+The `+N -M left` counts, the progress bar and `N / M files acknowledged` stay against
+the base: they say how much of the branch is acknowledged. In a diff since acknowledged the
 old side is an earlier revision of the file, not the branch's base, so it takes
 no comments (comments are kept against the base); comments already on the old
 side are listed on the card. Hover and definitions on the old side read that
@@ -118,7 +122,7 @@ earlier revision.
 `(path, viewed commit)` pairs (only files whose contents changed since viewing)
 and answers for each `changed` (with the file's change since, as a
 `ReviewChangedFile`, and the commit count), `unchanged` or `gone`. The diff
-itself is the ordinary `/api/review/file` request with the viewed commit as
+itself is the ordinary `/api/review/file` request with the acknowledged commit as
 `base`, so it is built by difftastic once and kept in the file cache like any
 other (the cache key is the two commit ids and the file).
 
@@ -163,10 +167,12 @@ they are doing while the server works (`docs/async-ui.md`):
 
 A review is a personal review: it is never posted to GitHub.
 
-| Branch | Approve | Request changes | Comment |
-| --- | --- | --- | --- |
-| awaiting its [personal review](personal-review.md) (no PR yet) | approves every file's current diff, the summary and comments are the note | requests changes to the files with comments (or to the file in view when none has one), the summary and that file's comments are the note | not offered |
-| has a PR, or is not awaiting its review | disabled: the panel says why | | |
+**Acknowledge all files** works on every branch, with or without a PR: it
+acknowledges every file's current diff and posts nothing. **Request changes**
+is only for a branch awaiting its [personal review](personal-review.md) (no PR
+yet): it goes to the files with comments (or to the file in view when none has
+one), the summary and that file's comments are the note. On a branch with a PR,
+or one not awaiting its review, it is disabled and the panel says why.
 
 A submit answers `202` and the work happens in the background. A `review_submit`
 event says it `started`, then `done` (the comments are cleared) or `failed` (the
@@ -185,7 +191,7 @@ those commits). A file's diff is fetched, and its editor built, only when its
 card is within about a screen and a half of the viewport, at most four at a time
 and the newest wish first; a card scrolled past before its turn is cancelled,
 and the server drops a request whose client has left before difftastic starts.
-A collapsed or viewed card builds no editor. Language servers and their
+A collapsed or acknowledged card builds no editor. Language servers and their
 checkouts start on the first hover or Cmd/Ctrl-click, never on opening.
 
 The server keeps each file's serialized diff by (repo, old commit, new commit,

@@ -253,6 +253,80 @@ class TestRoutes:
         }
         assert told == [(4, "a"), (4, "a")]
 
+    def test_approving_all_marks_the_unviewed_files_and_keeps_the_viewed_ones(
+        self, tmp_path: Path
+    ) -> None:
+        told: list[tuple[int, str]] = []
+        client = self.client(tmp_path, told)
+        store = ViewedStore(tmp_path / "v.db")
+        store.set(4, "a", "done.py", "a:b", "c0")
+        store.set(4, "a", "edited.py", "a:old", "c0")
+        store.set(4, "a", "tests/t.py", "unviewed:a:b", "c0")
+        files = [
+            changed("done.py"),
+            changed("edited.py"),
+            changed("new.py", blob="n:1"),
+            changed("tests/t.py"),
+        ]
+
+        done = client.put(
+            "/api/review/viewed/all",
+            json={
+                "repo": 4,
+                "head": "a",
+                "files": [f.model_dump() for f in files],
+                "commit": "c1",
+            },
+        )
+
+        assert done.status_code == 204
+        assert self.marks(client, "a") == {
+            "marks": {
+                "done.py": "a:b",
+                "edited.py": "a:b",
+                "new.py": "n:1",
+                "tests/t.py": "a:b",
+            },
+            "viewed_at": {
+                "done.py": "c0",
+                "edited.py": "c1",
+                "new.py": "c1",
+                "tests/t.py": "c1",
+            },
+        }
+        assert told == [(4, "a")]
+
+    def test_approving_all_stores_what_ticking_each_file_stores(
+        self, tmp_path: Path
+    ) -> None:
+        files = [changed("a.py", blob="a:1"), changed("tests/t.py", blob="t:1")]
+        single = self.client(tmp_path / "single", [])
+        for file in files:
+            single.put(
+                "/api/review/viewed",
+                json={
+                    "repo": 4,
+                    "head": "a",
+                    "file": file.model_dump(),
+                    "viewed": True,
+                    "commit": "c1",
+                },
+            )
+        bulk = self.client(tmp_path / "bulk", [])
+
+        bulk.put(
+            "/api/review/viewed/all",
+            json={
+                "repo": 4,
+                "head": "a",
+                "files": [f.model_dump() for f in files],
+                "commit": "c1",
+            },
+        )
+
+        assert self.marks(bulk, "a") == self.marks(single, "a")
+        assert self.marks(bulk, "a")["viewed_at"] == {"a.py": "c1", "tests/t.py": "c1"}
+
     def test_a_browsers_old_marks_wait_for_the_branches_they_match(
         self, tmp_path: Path
     ) -> None:
@@ -472,7 +546,7 @@ def test_the_gap_says_what_is_left_or_that_nothing_could_be_worked_out() -> None
     assert review_gap(
         progress(viewed_files=2, added=2, deleted=1, remaining_lines=3)
     ) == (
-        "The review is not finished: 1 file (3 lines) not viewed yet. Mark "
-        "every file Viewed in the Review tab first."
+        "The review is not finished: 1 file (3 lines) not acknowledged yet. "
+        "Acknowledge every file in the Review tab first."
     )
     assert "could not be worked out" in (review_gap(None) or "")

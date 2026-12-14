@@ -37,6 +37,8 @@ function panel(over: Partial<Parameters<typeof ReviewSummary>[0]> = {}) {
     inView: "a.py",
     onJump: vi.fn(),
     onSubmit: vi.fn(() => Promise.resolve()),
+    onApproveAll: vi.fn(() => Promise.resolve()),
+    fileCount: 2,
     ...over,
   };
   const view = render(<ReviewSummary {...props} />);
@@ -62,7 +64,7 @@ describe("the review summary panel", () => {
 
     expect(props.onSubmit).toHaveBeenCalledWith("request_changes", "Please look.", "a.py");
     expect(screen.getByRole("button", { name: "Requesting changes…" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Approve all files" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Acknowledge all files" })).toBeDisabled();
   });
 
   test("a failure the server reports is shown and the buttons come back", () => {
@@ -79,7 +81,7 @@ describe("the review summary panel", () => {
   test("a recorded review clears the summary", () => {
     const { rerender } = panel();
     fireEvent.change(screen.getByLabelText("Review summary", { selector: "textarea" }), { target: { value: "Fine." } });
-    fireEvent.click(screen.getByRole("button", { name: "Approve all files" }));
+    fireEvent.click(screen.getByRole("button", { name: "Request changes" }));
 
     rerender({ outcome: outcome({ n: 2 }) });
 
@@ -87,30 +89,53 @@ describe("the review summary panel", () => {
     expect(screen.getByLabelText("Review summary", { selector: "textarea" })).toHaveValue("");
   });
 
+  test("Acknowledge all files marks every file viewed, says it is approving meanwhile, and submits nothing", async () => {
+    let finish: () => void = () => undefined;
+    const { props } = panel({ onApproveAll: vi.fn(() => new Promise<void>((resolve) => (finish = resolve))) });
+
+    fireEvent.click(screen.getByRole("button", { name: "Acknowledge all files" }));
+
+    expect(props.onApproveAll).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Acknowledging…" })).toBeDisabled();
+    finish();
+    expect(await screen.findByText("All 2 files acknowledged")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Acknowledge all files" })).toBeEnabled();
+    expect(props.onSubmit).not.toHaveBeenCalled();
+  });
+
+  test("a failure to mark the files is shown on the panel", async () => {
+    panel({ onApproveAll: vi.fn(() => Promise.reject(new Error("The server is down."))) });
+
+    fireEvent.click(screen.getByRole("button", { name: "Acknowledge all files" }));
+
+    expect(await screen.findByText("The server is down.")).toBeInTheDocument();
+    expect(screen.queryByText(/files acknowledged/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Acknowledge all files" })).toBeEnabled();
+  });
+
   test("a request refused by the server is shown at once", async () => {
     panel({ onSubmit: vi.fn(() => Promise.reject(new Error("Write a summary or add a comment first."))) });
+    fireEvent.change(screen.getByLabelText("Review summary", { selector: "textarea" }), { target: { value: "x" } });
 
-    fireEvent.click(screen.getByRole("button", { name: "Approve all files" }));
+    fireEvent.click(screen.getByRole("button", { name: "Request changes" }));
 
     expect(await screen.findByText("Write a summary or add a comment first.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Approve all files" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Request changes" })).toBeEnabled();
   });
 
   test("Request changes needs a summary or a comment", () => {
     panel({ commentList: commentList({ comments: [] }) });
 
-    expect(screen.getByRole("button", { name: "Approve all files" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Acknowledge all files" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Request changes" })).toBeDisabled();
   });
 
-  test("a branch awaiting its personal review can be approved and a branch with nowhere to go has no live buttons", () => {
-    const { view } = panel({ commentList: commentList({ target: "personal" }) });
-    expect(screen.getByRole("button", { name: "Approve all files" })).toBeEnabled();
-    view.unmount();
+  test("Acknowledge all files works on a branch with a PR, where Request changes does not", () => {
+    panel({ commentList: commentList({ target: "none", reason: "Request changes is not available: this branch has a PR." }) });
 
-    panel({ commentList: commentList({ target: "none", reason: "No open PR." }) });
-    expect(screen.getByText("No open PR.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Approve all files" })).toBeDisabled();
+    expect(screen.getByText("Request changes is not available: this branch has a PR.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Acknowledge all files" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Request changes" })).toBeDisabled();
   });
 
   test("a review begun before a reload shows in progress", () => {

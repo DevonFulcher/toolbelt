@@ -44,7 +44,7 @@
           "kind": "next_review",
           "label": "Review",
           "tone": "accent",
-          "meaning": "Not every file of the diff is viewed yet: finish the review before the PR is opened or published.",
+          "meaning": "Not every file of the diff is acknowledged yet: finish the review before the PR is opened or published.",
           "drawn": true
         },
         {
@@ -1030,7 +1030,7 @@
     "next_review": {
       "label": "Review",
       "tone": "accent",
-      "legend": "Not every file of the diff is viewed yet: finish the review before the PR is opened or published."
+      "legend": "Not every file of the diff is acknowledged yet: finish the review before the PR is opened or published."
     },
     "next_personal_review": {
       "label": "Personal review",

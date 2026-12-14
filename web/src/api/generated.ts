@@ -259,6 +259,7 @@ export interface Wire {
   review_threads: ReviewThreads;
   review_viewed_import: ReviewViewedImport;
   review_viewed_set: ReviewViewedSet;
+  review_viewed_set_all: ReviewViewedSetAll;
   review_viewed_state: ReviewViewedState;
   run_message: RunMessage;
   run_message_accepted: RunMessageAccepted;
@@ -2012,6 +2013,16 @@ export interface ReviewViewedSet {
   head: string;
   repo: number;
   viewed: boolean;
+}
+/**
+ * The body of ``PUT /api/review/viewed/all``: the reviewer approved every
+ * file of the review. Files already viewed keep their marks.
+ */
+export interface ReviewViewedSetAll {
+  commit: string;
+  files: ReviewChangedFile[];
+  head: string;
+  repo: number;
 }
 /**
  * A branch's Viewed marks (see ``review_viewed``).

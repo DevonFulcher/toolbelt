@@ -36,6 +36,7 @@ import type {
   ReviewSinceViewedList,
   ReviewViewedImport,
   ReviewViewedSet,
+  ReviewViewedSetAll,
   ReviewViewedState,
   ReviewHover,
   Spend,
@@ -467,6 +468,10 @@ export const fetchViewedState = (repo: number, base: string, head: string, fetch
 /** Tick or untick a file (the server decides the mark; rejects with its reason). */
 export const putViewed = (body: ReviewViewedSet, fetchImpl: typeof fetch = fetch) =>
   sendJson<void>("PUT", `${REVIEW_URL}/viewed`, body, fetchImpl);
+
+/** Mark every file of the review Viewed; the ones already viewed keep their marks. */
+export const putAllViewed = (body: ReviewViewedSetAll, fetchImpl: typeof fetch = fetch) =>
+  sendJson<void>("PUT", `${REVIEW_URL}/viewed/all`, body, fetchImpl);
 
 /** Hand the server the marks this browser kept before they lived there. */
 export const importViewed = (body: ReviewViewedImport, fetchImpl: typeof fetch = fetch) =>

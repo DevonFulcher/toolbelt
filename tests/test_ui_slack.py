@@ -673,7 +673,7 @@ def test_a_draft_whose_review_is_not_finished_is_not_published_and_reads_review(
 
     assert without_post.status_code == 409
     assert (
-        "The review is not finished: 1 file (7 lines) not viewed"
+        "The review is not finished: 1 file (7 lines) not acknowledged"
         in (without_post.json()["detail"])
     )
     assert with_post.status_code == 409

@@ -1,5 +1,5 @@
 // One changed file of the review: a header (collapse, path,
-// kind of change, lines, "Viewed") over the file's diff. The diff is fetched
+// kind of change, lines, "Acknowledge") over the file's diff. The diff is fetched
 // once the card is near the screen and the editor is built then, so a review of
 // a hundred files costs what the few on screen cost.
 import { MergeView, unifiedMergeView } from "@codemirror/merge";
@@ -289,8 +289,8 @@ export const ReviewFileCard = memo(function ReviewFileCard({
             </>
           )}
         </span>
-        <span className="review-vs" data-since={sinceViewed} title={sinceViewed ? "The diff starts from the revision you viewed" : "The diff starts from where the branch left its base"}>
-          {chosen.viewedCommit === null ? "vs base" : `vs viewed ${shortCommit(chosen.viewedCommit)}`}
+        <span className="review-vs" data-since={sinceViewed} title={sinceViewed ? "The diff starts from the revision you acknowledged" : "The diff starts from where the branch left its base"}>
+          {chosen.viewedCommit === null ? "vs base" : `vs acknowledged ${shortCommit(chosen.viewedCommit)}`}
         </span>
         <button
           type="button"
@@ -313,7 +313,7 @@ export const ReviewFileCard = memo(function ReviewFileCard({
               setOpen(!event.target.checked);
             }}
           />
-          Viewed
+          Acknowledge
         </label>
       </header>
       {(chosen.changedSince !== null || chosen.viewedGone) && (
@@ -321,14 +321,14 @@ export const ReviewFileCard = memo(function ReviewFileCard({
           {chosen.changedSince !== null ? (
             <>
               <span>
-                {`Changed since viewed · ${shortCommit(chosen.changedSince.viewedCommit)}..${shortCommit(revisions.head)} (${chosen.changedSince.commits} ${chosen.changedSince.commits === 1 ? "commit" : "commits"})`}
+                {`Changed since acknowledged · ${shortCommit(chosen.changedSince.viewedCommit)}..${shortCommit(revisions.head)} (${chosen.changedSince.commits} ${chosen.changedSince.commits === 1 ? "commit" : "commits"})`}
               </span>
               <button type="button" onClick={() => onFlip(file.path)}>
-                {sinceViewed ? "Show branch diff" : "Show diff since viewed"}
+                {sinceViewed ? "Show branch diff" : "Show diff since acknowledged"}
               </button>
             </>
           ) : (
-            <span>Viewed revision no longer on the branch: showing the diff against the base.</span>
+            <span>Acknowledged revision no longer on the branch: showing the diff against the base.</span>
           )}
         </div>
       )}

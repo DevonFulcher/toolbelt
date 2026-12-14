@@ -236,6 +236,37 @@ class ViewedStore:
         self._trim(repo_id, head)
         self._conn.execute("COMMIT")
 
+    def set_unviewed_files(
+        self,
+        repo_id: int,
+        head: str,
+        files: Sequence[api.ReviewChangedFile],
+        commit_id: str,
+    ) -> None:
+        """Mark each file as viewed at its current blob and ``commit_id``
+        (what ticking it records), in one transaction. A file already marked
+        at its current blob keeps its mark and the commit it was viewed at."""
+        self._conn.execute("BEGIN IMMEDIATE")
+        rows = self._conn.execute(
+            "SELECT path, mark FROM review_viewed WHERE repo_id = ? AND head = ?",
+            (repo_id, head),
+        ).fetchall()
+        current = {row["path"]: row["mark"] for row in rows}
+        for file in files:
+            if current.get(file.path) == file.blob:
+                continue
+            self._conn.execute(
+                "DELETE FROM review_viewed WHERE repo_id = ? AND head = ? AND path = ?",
+                (repo_id, head, file.path),
+            )
+            self._conn.execute(
+                "INSERT INTO review_viewed (repo_id, head, path, mark, commit_id)"
+                " VALUES (?, ?, ?, ?, ?)",
+                (repo_id, head, file.path, file.blob, commit_id),
+            )
+        self._trim(repo_id, head)
+        self._conn.execute("COMMIT")
+
     def import_marks(
         self, repo_id: int, marks: Mapping[str, str], viewed_at: Mapping[str, str]
     ) -> None:
@@ -352,8 +383,8 @@ def review_gap(progress: api.ReviewProgress | None) -> str | None:
     left = progress.files - progress.viewed_files
     return (
         f"The review is not finished: {left} {'file' if left == 1 else 'files'} "
-        f"({progress.remaining_lines} lines) not viewed yet. Mark every file "
-        "Viewed in the Review tab first."
+        f"({progress.remaining_lines} lines) not acknowledged yet. "
+        "Acknowledge every file in the Review tab first."
     )
 
 

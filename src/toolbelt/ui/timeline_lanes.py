@@ -136,7 +136,7 @@ _NEXT_SPANS: dict[str, Span] = {
     na.REVIEW: Span(
         "Review",
         ACCENT,
-        "Not every file of the diff is viewed yet: finish the review before the "
+        "Not every file of the diff is acknowledged yet: finish the review before the "
         "PR is opened or published.",
     ),
     na.PERSONAL_REVIEW: Span(

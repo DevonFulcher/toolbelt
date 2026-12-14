@@ -6589,6 +6589,35 @@
       "title": "ReviewViewedSet",
       "type": "object"
     },
+    "ReviewViewedSetAll": {
+      "additionalProperties": false,
+      "description": "The body of ``PUT /api/review/viewed/all``: the reviewer approved every\nfile of the review. Files already viewed keep their marks.",
+      "properties": {
+        "commit": {
+          "type": "string"
+        },
+        "files": {
+          "items": {
+            "$ref": "#/$defs/ReviewChangedFile"
+          },
+          "type": "array"
+        },
+        "head": {
+          "type": "string"
+        },
+        "repo": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "repo",
+        "head",
+        "files",
+        "commit"
+      ],
+      "title": "ReviewViewedSetAll",
+      "type": "object"
+    },
     "ReviewViewedState": {
       "additionalProperties": false,
       "description": "A branch's Viewed marks (see ``review_viewed``).",
@@ -9966,6 +9995,9 @@
     "review_viewed_set": {
       "$ref": "#/$defs/ReviewViewedSet"
     },
+    "review_viewed_set_all": {
+      "$ref": "#/$defs/ReviewViewedSetAll"
+    },
     "review_viewed_state": {
       "$ref": "#/$defs/ReviewViewedState"
     },
@@ -10050,6 +10082,7 @@
     "review_since_viewed_list",
     "review_viewed_state",
     "review_viewed_set",
+    "review_viewed_set_all",
     "review_viewed_import",
     "review_file",
     "review_hover",

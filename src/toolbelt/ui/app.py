@@ -2005,14 +2005,14 @@ def create_app(
         status = looked_up.status if looked_up is not None else None
         if status is not None and status.pr is not PrState.NONE:
             return NoTarget(
-                "This branch has a PR: your review happens before one is opened, "
-                "and nothing is posted to GitHub. Your comments are kept."
+                "Request changes is not available: this branch has a PR, and "
+                "nothing is posted to GitHub. Your comments are kept."
             )
         if (repo_id, branch) in validated_keys:
             return PersonalTarget()
         return NoTarget(
-            "This branch is not awaiting its personal review, so there is nowhere "
-            "to submit a review. Your comments are kept."
+            "Request changes is not available: this branch is not awaiting its "
+            "personal review. Your comments are kept."
         )
 
     review_comments = ReviewComments(

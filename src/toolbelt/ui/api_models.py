@@ -2652,6 +2652,19 @@ class ReviewViewedSet(Model):
     commit: str | None
 
 
+class ReviewViewedSetAll(Model):
+    """The body of ``PUT /api/review/viewed/all``: the reviewer approved every
+    file of the review. Files already viewed keep their marks."""
+
+    repo: int
+    #: The branch the Review view shows: the marks are its own.
+    head: str
+    #: Every file as the review lists it.
+    files: list[ReviewChangedFile]
+    #: The branch head the files are viewed at.
+    commit: str
+
+
 class ReviewViewedImport(Model):
     """The body of ``POST /api/review/viewed/import``: the marks a browser
     kept before they lived on the server."""
@@ -2852,6 +2865,7 @@ class Wire(Model):
     review_since_viewed_list: ReviewSinceViewedList
     review_viewed_state: ReviewViewedState
     review_viewed_set: ReviewViewedSet
+    review_viewed_set_all: ReviewViewedSetAll
     review_viewed_import: ReviewViewedImport
     review_file: ReviewFile
     review_hover: ReviewHover

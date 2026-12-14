@@ -850,7 +850,7 @@ function ReviewProgressLink({ id, progress }: { id: string; progress: ReviewProg
     <a
       className="review-progress-link"
       href={serializeState(target)}
-      title={`${progress.viewed_files} / ${progress.files} files viewed against ${progress.base}. Open it in the Review tab`}
+      title={`${progress.viewed_files} / ${progress.files} files acknowledged against ${progress.base}. Open it in the Review tab`}
       onClick={(event) => {
         event.preventDefault();
         store.getState().setView(target);
@@ -866,7 +866,7 @@ function ReviewProgressLink({ id, progress }: { id: string; progress: ReviewProg
   );
 }
 
-/** The Next of a branch whose review is not finished: a link that opens its Review tab (against its parent, or origin/main for a stack root), where its files are marked Viewed. The PR is opened or published once every file is. */
+/** The Next of a branch whose review is not finished: a link that opens its Review tab (against its parent, or origin/main for a stack root), where its files are acknowledged. The PR is opened or published once every file is. */
 function ReviewNextButton({ id, label, tone }: { id: string; label: string; tone: Tone }) {
   const store = useAppStore();
   const branch = useApp((s) => s.branchesById[id]);
@@ -877,7 +877,7 @@ function ReviewNextButton({ id, label, tone }: { id: string; label: string; tone
     <a
       className={`pill pill-button pill-solid tone-${tone}`}
       href={serializeState(target)}
-      title={`Review what ${branch.name} changes against ${base}: mark every file Viewed, then publish it`}
+      title={`Review what ${branch.name} changes against ${base}: acknowledge every file, then publish it`}
       onClick={(event) => {
         event.preventDefault();
         store.getState().setView(target);

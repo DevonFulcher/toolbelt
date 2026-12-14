@@ -21,6 +21,7 @@ import {
   fetchReviewThreads,
   fetchViewedState,
   importViewed,
+  putAllViewed,
   putViewed,
   type ReviewRevisions,
   type ReviewSide,
@@ -438,7 +439,7 @@ export function ReviewPage({ counts }: { counts: Counts }) {
       // A diff since the viewed revision names that commit as its old side.
       const since = sinceByPath.current.get(sinceKey.path);
       if (since === undefined || since.file === null || since.viewed_commit !== sinceKey.viewedCommit) {
-        return Promise.reject(new Error(`${sinceKey.path} has no known change since it was viewed.`));
+        return Promise.reject(new Error(`${sinceKey.path} has no known change since it was acknowledged.`));
       }
       return fetchReviewFile({ ...revisions, base: sinceKey.viewedCommit }, since.file, fetch, signal);
     }, CONCURRENT_DIFFS);
@@ -565,6 +566,20 @@ export function ReviewPage({ counts }: { counts: Counts }) {
     },
     [repoId, base, head, revisions, ordered, marks, scrollTo],
   );
+  // Marks every file Viewed in one request: no collapsing or scrolling, the files already viewed keep their marks.
+  const approveAll = useCallback(async () => {
+    if (repoId === null || revisions === null) return;
+    marksInFlight.current += 1;
+    try {
+      await putAllViewed({ repo: repoId, head, files: ordered, commit: revisions.head });
+      setViewedProblem(null);
+      const state = await fetchViewedState(repoId, base, head);
+      setMarks(state.marks);
+      setViewedAt(state.viewed_at);
+    } finally {
+      marksInFlight.current -= 1;
+    }
+  }, [repoId, base, head, revisions, ordered]);
   const viewedPaths = useMemo(() => new Set(ordered.filter((f) => isViewed(marks, f)).map((f) => f.path)), [ordered, marks]);
 
   // Reload the personal review when the card's validation changes (a verdict
@@ -730,12 +745,12 @@ export function ReviewPage({ counts }: { counts: Counts }) {
               totalLines={remaining.totalLines}
               remainingLines={remaining.remainingLines}
             />
-            <span className="review-viewed-count" aria-live="polite">{`${countViewed(marks, ordered)} / ${total} files viewed`}</span>
+            <span className="review-viewed-count" aria-live="polite">{`${countViewed(marks, ordered)} / ${total} files acknowledged`}</span>
             <div
               className="review-layout"
               role="group"
               aria-label="Diff basis"
-              title="Branch: every file against where the branch left its base. Since reviewed: a file you marked Viewed and that changed since is diffed from the revision you viewed."
+              title="Branch: every file against where the branch left its base. Since reviewed: a file you acknowledged and that changed since is diffed from the revision you acknowledged."
             >
               {(["branch", "since"] as const).map((choice) => (
                 <button key={choice} type="button" aria-pressed={diffMode === choice} onClick={() => chooseDiffMode(choice)}>
@@ -764,6 +779,8 @@ export function ReviewPage({ counts }: { counts: Counts }) {
               order={order}
               outcome={outcome}
               inView={active ?? (file === "" ? null : file)}
+              fileCount={ordered.length}
+              onApproveAll={approveAll}
               onJump={jumpTo}
               onSubmit={(verdict: ReviewVerdict, summary, path) =>
                 submitReview({
@@ -778,8 +795,8 @@ export function ReviewPage({ counts }: { counts: Counts }) {
               }
             />
             {problem !== null ? <div className="notice">{problem}</div> : null}
-            {viewedProblem !== null ? <div className="notice">{`Could not save the viewed marks: ${viewedProblem}`}</div> : null}
-            {sinceProblem !== null ? <div className="notice">{`Could not read what changed since viewed: ${sinceProblem}`}</div> : null}
+            {viewedProblem !== null ? <div className="notice">{`Could not save the acknowledged marks: ${viewedProblem}`}</div> : null}
+            {sinceProblem !== null ? <div className="notice">{`Could not read what changed since acknowledged: ${sinceProblem}`}</div> : null}
             {listProblem !== null ? <div className="notice">{listProblem}</div> : null}
             {total === 0 ? <div className="empty">No changes.</div> : null}
             {loader !== null && revisions !== null

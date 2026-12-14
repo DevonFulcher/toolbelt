@@ -88,9 +88,9 @@ describe("ReviewFileCard", () => {
     expect(screen.getByText("-0")).toBeTruthy();
   });
 
-  test("ticking Viewed reports it and collapses the card", () => {
+  test("ticking Acknowledge reports it and collapses the card", () => {
     const { props } = card();
-    fireEvent.click(screen.getByLabelText("Viewed"));
+    fireEvent.click(screen.getByLabelText("Acknowledge"));
 
     expect(props.onViewed).toHaveBeenCalledWith(props.file, true);
     expect(screen.getByRole("button", { name: "Expand src/a.py" })).toBeTruthy();
@@ -127,10 +127,10 @@ describe("ReviewFileCard diff since viewed", () => {
   test("in since mode a file changed since viewed shows that diff: its counts, its revision and the way back", () => {
     const shown = card({ since: changedSince(), mode: "since", revisions, near: true });
 
-    expect(screen.getByText("vs viewed 1234567")).toBeTruthy();
+    expect(screen.getByText("vs acknowledged 1234567")).toBeTruthy();
     expect(screen.getByText("+2")).toBeTruthy();
     expect(screen.getByText("-5")).toBeTruthy();
-    expect(screen.getByRole("status").textContent).toContain("Changed since viewed · 1234567..abcdef0 (3 commits)");
+    expect(screen.getByRole("status").textContent).toContain("Changed since acknowledged · 1234567..abcdef0 (3 commits)");
     expect(shown.calls).toContain(`want src/a.py\0since\0${VIEWED_AT}`);
     fireEvent.click(screen.getByRole("button", { name: "Show branch diff" }));
     expect(shown.props.onFlip).toHaveBeenCalledWith("src/a.py");
@@ -143,7 +143,7 @@ describe("ReviewFileCard diff since viewed", () => {
     expect(screen.getByText("+3")).toBeTruthy();
     expect(screen.getByRole("status").textContent).toContain("(1 commit)");
     expect(shown.calls).toContain("want src/a.py");
-    fireEvent.click(screen.getByRole("button", { name: "Show diff since viewed" }));
+    fireEvent.click(screen.getByRole("button", { name: "Show diff since acknowledged" }));
     expect(shown.props.onFlip).toHaveBeenCalledWith("src/a.py");
   });
 
@@ -151,14 +151,14 @@ describe("ReviewFileCard diff since viewed", () => {
     card({ since: changedSince(), mode: "since", flipped: true, revisions });
 
     expect(screen.getByText("vs base")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Show diff since viewed" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Show diff since acknowledged" })).toBeTruthy();
   });
 
   test("a viewed revision that left the branch says so and shows the base diff", () => {
     card({ since: changedSince({ state: "gone", file: null, commits: 0 }), mode: "since", revisions });
 
     expect(screen.getByText("vs base")).toBeTruthy();
-    expect(screen.getByRole("status").textContent).toContain("Viewed revision no longer on the branch");
+    expect(screen.getByRole("status").textContent).toContain("Acknowledged revision no longer on the branch");
     expect(screen.queryByRole("button", { name: /diff/ })).toBeNull();
   });
 
@@ -188,7 +188,7 @@ describe("ReviewFileTree", () => {
 
     expect(screen.getByText("src/x")).toBeTruthy();
     expect(document.querySelector('[aria-current="true"]')?.textContent).toContain("b.py");
-    expect(screen.getByTitle("Viewed")).toBeTruthy();
+    expect(screen.getByTitle("Acknowledged")).toBeTruthy();
     fireEvent.click(screen.getByText("c.py"));
     expect(opened).toEqual(["src/x/c.py"]);
   });

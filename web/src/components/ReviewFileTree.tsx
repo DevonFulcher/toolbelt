@@ -72,7 +72,7 @@ export function ReviewFileTree({
           <span className={`review-status review-status-${file.status}`}>{file.status}</span>
           <span className="review-tree-name">{node.name}</span>
           {verdict ? <span className="review-tree-verdict">{verdict}</span> : null}
-          {viewedPaths.has(file.path) ? <span className="review-tree-viewed" title="Viewed">✓</span> : null}
+          {viewedPaths.has(file.path) ? <span className="review-tree-viewed" title="Acknowledged">✓</span> : null}
           <Lines added={file.added} deleted={file.deleted} />
         </button>
       </li>

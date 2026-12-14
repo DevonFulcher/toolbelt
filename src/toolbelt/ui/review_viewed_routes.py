@@ -49,6 +49,13 @@ def review_viewed_router(
         finally:
             store.close()
 
+    def write_all(body: api.ReviewViewedSetAll) -> None:
+        store = open_store()
+        try:
+            store.set_unviewed_files(body.repo, body.head, body.files, body.commit)
+        finally:
+            store.close()
+
     def take(body: api.ReviewViewedImport) -> None:
         store = open_store()
         try:
@@ -68,6 +75,12 @@ def review_viewed_router(
     @router.put("", status_code=204)
     async def set_viewed(body: api.ReviewViewedSet) -> None:
         await asyncio.to_thread(write, body)
+        changed(body.repo, body.head)
+
+    @router.put("/all", status_code=204)
+    async def set_all_viewed(body: api.ReviewViewedSetAll) -> None:
+        """Mark every file of the review Viewed (the ones already viewed stay as they are)."""
+        await asyncio.to_thread(write_all, body)
         changed(body.repo, body.head)
 
     @router.post("/import", status_code=204)

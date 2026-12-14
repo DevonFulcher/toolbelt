@@ -5,11 +5,11 @@ steps. Nothing here is inferred or automatic: you decide when a branch
 is ready, and no PR or CI is involved until you approve.
 
 ```
-Review  --every file Viewed-->  Open PR  --Validate-->  (agent run)  -->  Personal review  --every file approved-->  PR open
+Review  --every file acknowledged-->  Open PR  --Validate-->  (agent run)  -->  Personal review  --every file approved-->  PR open
 ```
 
 **Review comes first.** The branch's Next is **Review** (kind `review`, who:
-you; a link to the Review view) until every file of its diff is marked Viewed
+you; a link to the Review view) until every file of its diff is acknowledged
 ([review progress](diff-review.md#review-is-the-gate-before-a-pr-is-opened-or-published)),
 for a branch with no PR and for a draft PR alike (a draft then reads Publish PR
 in GitHub, as before). Validate stays an optional agent step; the human gate is
@@ -59,7 +59,7 @@ reads **Deciding** first. The pass/fail result does not decide this: a `fail`
 means the agent would ask for changes, and you read its summary and decide. The
 task stays in personal review until its PR exists; Jira stays "In Progress".
 
-The card's **Review progress** slot shows how much of the branch's diff is viewed (see [diff review](diff-review.md#review-progress-on-the-branches-tab)); it is there for every branch, validated or not. The card's Next is a link to the **Review** view of the branch against its
+The card's **Review progress** slot shows how much of the branch's diff is acknowledged (see [diff review](diff-review.md#review-progress-on-the-branches-tab)); it is there for every branch, validated or not. The card's Next is a link to the **Review** view of the branch against its
 parent. Above the diff, the personal review bar shows the run's result, how many
 files are approved, and for the file you have open: **Approve `<file>`** and
 **Request changes** (a note is required). **Approve all** approves every file's
@@ -87,10 +87,11 @@ blocks only that file: the task stays in personal review.
 
 The Review view's **summary panel** (see [diff review](diff-review.md#comments-and-a-verdict))
 extends this without a new endpoint family: you can comment on lines of the diff (each comment goes to an agent to answer),
-and **Approve all files** and **Request changes** there go through the same
+and **Request changes** there goes through the same
 decisions as the bar above, with the panel's summary and the comments composed
-into the note (`path:line: text`, one per comment). Approve all files approves every
-file; Request changes goes to each file that has comments, or to the file in view
+into the note (`path:line: text`, one per comment). **Acknowledge all files**
+there only marks every file acknowledged (see diff review): it submits no
+verdict. Request changes goes to each file that has comments, or to the file in view
 when none has one. The comments are cleared once the verdict is recorded. The
 decisions are still per file and per diff hash; the comments are only text in the
 note.
@@ -100,7 +101,7 @@ note.
 Approving the last unapproved file (or **Approve all**) opens the PR for review
 in the background, once the branch's review is finished too. If it is not, the
 approval is refused ("Every file is approved, but the review is not finished:
-..."), the approvals stay recorded, and approving again after the rest is viewed
+..."), the approvals stay recorded, and approving again after the rest is acknowledged
 opens the PR. The PR opens in the background (the Next reads *Opening PR…*, the outcome comes through the
 live stream, a failure is the card's notice, and **Approve all** again retries).
 `personal_review.open_pr`:
