@@ -65,7 +65,7 @@ class AgentLimits(BaseModel):
     classify_timeout_seconds: int = Field(default=60, gt=0)
     classify_usd_per_day: float = Field(default=0.25, gt=0)
     #: One run: dollars (the SDK stops it), turns, and wall-clock seconds.
-    run_usd: float = Field(default=0.25, gt=0)
+    run_usd: float = Field(default=1.50, gt=0)
     run_turns: int = Field(default=40, gt=0)
     run_timeout_seconds: int = Field(default=15 * 60, gt=0)
     #: One chat turn: a message the user sends to a run's session continues it
@@ -77,7 +77,7 @@ class AgentLimits(BaseModel):
     #: in 24 hours.
     task_runs_per_head: int = Field(default=2, gt=0)
     task_runs_per_day: int = Field(default=3, gt=0)
-    task_usd_per_day: float = Field(default=0.50, gt=0)
+    task_usd_per_day: float = Field(default=3.0, gt=0)
     #: All agents: dollars in the last 24 hours and in the calendar month
     #: (UTC), separate from the account's own limit.
     global_usd_per_day: float = Field(default=3.0, gt=0)

@@ -227,7 +227,7 @@ def test_runs_in_24_hours_are_limited_per_task_and_say_when_it_clears():
 
 
 def test_one_tasks_spend_in_24_hours_is_limited():
-    runs = [run(head="h1", started=NOW - timedelta(hours=3), cost=0.60)]
+    runs = [run(head="h1", started=NOW - timedelta(hours=3), cost=3.20)]
 
     assert reason_code(task(head_sha="fresh"), world(runs)) == "task_usd_per_day"
 
@@ -328,7 +328,7 @@ def test_limits_default_to_conservative_values():
 
     assert (limits.model, limits.run_usd, limits.run_turns) == (
         "claude-sonnet-5-5",
-        0.25,
+        1.5,
         40,
     )
     assert limits.run_timeout_seconds == 900

@@ -45,7 +45,7 @@ def test_agents_are_off_until_switched_on():
     assert body.dry_run is True
     assert [b.code for b in body.blockers] == ["disabled"]
     assert body.decisions == []
-    assert body.limits.run_usd == 0.25
+    assert body.limits.run_usd == 1.5
 
 
 def test_decisions_list_tasks_an_agent_may_take_first_then_those_it_may_not():
