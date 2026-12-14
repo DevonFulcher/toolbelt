@@ -19,8 +19,29 @@ export function loadViewed(storage: Storage, repo: number): ViewedMarks {
   }
 }
 
+/** The mark of a test file the reviewer un-viewed, so it is not marked again on load. */
+const unviewedMark = (file: ReviewChangedFile): string => `unviewed:${file.blob}`;
+
+/** Whether a path is a test file: `test` or `tests` is a word of its name or of a directory (`tests/`, `test_x.py`, `x.test.ts`, `x_test.go`). */
+export const isTestPath = (path: string): boolean => /(^|[^a-z0-9])tests?([^a-z0-9]|$)/i.test(path);
+
+/** Viewed by the reviewer, or a test file that they have not un-viewed. */
 export function isViewed(marks: ViewedMarks, file: ReviewChangedFile): boolean {
-  return marks[file.path] === file.blob;
+  const mark = marks[file.path];
+  return mark === file.blob || (isTestPath(file.path) && mark !== unviewedMark(file));
+}
+
+/** The lines of the files not yet viewed, and the lines of all of them. */
+export function remainingLines(marks: ViewedMarks, files: readonly ReviewChangedFile[]) {
+  const sums = { added: 0, deleted: 0, totalLines: 0, remainingLines: 0 };
+  for (const file of files) {
+    sums.totalLines += file.added + file.deleted;
+    if (isViewed(marks, file)) continue;
+    sums.added += file.added;
+    sums.deleted += file.deleted;
+    sums.remainingLines += file.added + file.deleted;
+  }
+  return sums;
 }
 
 export function countViewed(marks: ViewedMarks, files: readonly ReviewChangedFile[]): number {
@@ -39,6 +60,7 @@ export function setViewed(
   // Delete first so a re-marked file counts as the newest.
   delete next[file.path];
   if (viewed) next[file.path] = file.blob;
+  else if (isTestPath(file.path)) next[file.path] = unviewedMark(file);
   const paths = Object.keys(next);
   for (const stale of paths.slice(0, Math.max(0, paths.length - MAX_MARKS))) delete next[stale];
   try {

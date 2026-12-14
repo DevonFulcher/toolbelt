@@ -6,7 +6,7 @@
 // pointer; Cmd/Ctrl-click opens its definition below. Everything is read from git
 // when asked for: nothing here is pushed by the server.
 import { EditorView } from "@codemirror/view";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   approveAllFiles,
   decideFile,
@@ -20,7 +20,7 @@ import {
 import type { PersonalReviewState, ReviewChangedFile, ReviewDefinitionTarget } from "../api/generated";
 import { ReviewDiffLoader } from "../logic/reviewLoader";
 import { buildTree, treeFiles } from "../logic/reviewTree";
-import { countViewed, isViewed, loadViewed, setViewed, type ViewedMarks } from "../logic/reviewViewed";
+import { countViewed, isViewed, loadViewed, remainingLines, setViewed, type ViewedMarks } from "../logic/reviewViewed";
 import type { Counts } from "../store/selectors";
 import { useApp, useAppStore } from "../store/StoreContext";
 import { FilterBar } from "./FilterBar";
@@ -441,7 +441,18 @@ export function ReviewPage({ counts }: { counts: Counts }) {
     }
   }, [file, loader, revisions, goTo]);
 
+  // The top bar wraps on a narrow window: the file headers and the tree stick below its real height.
+  const topbar = useRef<HTMLDivElement>(null);
+  const [barHeight, setBarHeight] = useState(0);
+  useEffect(() => {
+    const bar = topbar.current;
+    if (bar === null) return;
+    const observer = new ResizeObserver(() => setBarHeight(bar.offsetHeight));
+    observer.observe(bar);
+    return () => observer.disconnect();
+  });
   const total = ordered.length;
+  const remaining = remainingLines(marks, ordered);
   return (
     <>
       <FilterBar counts={counts} />
@@ -455,8 +466,8 @@ export function ReviewPage({ counts }: { counts: Counts }) {
       ) : files.state === "error" ? (
         <div className="empty error">{files.message}</div>
       ) : (
-        <div className="review">
-          <div className="review-topbar">
+        <div className="review" style={{ "--review-bar-h": `${barHeight}px` } as CSSProperties}>
+          <div className="review-topbar" ref={topbar}>
             <span className="review-chip" title={`${base}...${head}`}>
               <span aria-hidden>⎇</span> {shortRevision(head)}
             </span>
@@ -473,6 +484,15 @@ export function ReviewPage({ counts }: { counts: Counts }) {
               </a>
             )}
             <span className="review-topbar-spacer" />
+            <span className="review-remaining" title="Lines of the files not yet viewed">
+              <span className="review-added">{`+${remaining.added}`}</span> <span className="review-deleted">{`-${remaining.deleted}`}</span> left
+            </span>
+            <progress
+              className="review-progress"
+              aria-label="Share of changed lines viewed"
+              max={remaining.totalLines || 1}
+              value={remaining.totalLines - remaining.remainingLines}
+            />
             <span className="review-viewed-count" aria-live="polite">{`${countViewed(marks, ordered)} / ${total} files viewed`}</span>
             <div className="review-layout" role="group" aria-label="Diff layout">
               {(["split", "unified"] as const).map((choice) => (

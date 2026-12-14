@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "vitest";
 import type { ReviewChangedFile } from "../api/generated";
-import { countViewed, isViewed, loadViewed, setViewed } from "./reviewViewed";
+import { countViewed, isTestPath, isViewed, loadViewed, remainingLines, setViewed } from "./reviewViewed";
 
 const file = (path: string, blob = "a:b"): ReviewChangedFile => ({
   path,
@@ -44,5 +44,37 @@ describe("viewed marks", () => {
     localStorage.setItem("toolbelt.review.viewed.5", "{nope");
 
     expect(loadViewed(localStorage, 5)).toEqual({});
+  });
+});
+
+describe("test files", () => {
+  test.each(["tests/unit/a.py", "src/test_a.py", "a_test.go", "web/a.test.ts", "test/a.py"])("%s is a test file", (path) => {
+    expect(isTestPath(path)).toBe(true);
+  });
+
+  test.each(["src/latest.py", "src/contest/a.py", "attest.py"])("%s is not", (path) => {
+    expect(isTestPath(path)).toBe(false);
+  });
+
+  test("a test file is viewed until the reviewer un-views it, and stays so", () => {
+    const test_file = file("tests/a.py");
+    expect(isViewed({}, test_file)).toBe(true);
+
+    const marks = setViewed(localStorage, 5, {}, test_file, false);
+    expect(isViewed(marks, test_file)).toBe(false);
+    expect(isViewed(loadViewed(localStorage, 5), test_file)).toBe(false);
+    // A new diff of the file is viewed again.
+    expect(isViewed(marks, file("tests/a.py", "a:c"))).toBe(true);
+  });
+
+  test("the lines left are those of the files not viewed", () => {
+    const files = [
+      { ...file("a.py"), added: 10, deleted: 2 },
+      { ...file("tests/a.py"), added: 50, deleted: 5 },
+      { ...file("b.py"), added: 3, deleted: 1 },
+    ];
+    const marks = setViewed(localStorage, 5, {}, files[2], true);
+
+    expect(remainingLines(marks, files)).toEqual({ added: 10, deleted: 2, totalLines: 71, remainingLines: 12 });
   });
 });
