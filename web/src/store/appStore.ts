@@ -25,12 +25,14 @@ import type {
   FilterSpec,
   LiveStatus,
   Repo,
+  ReviewSubmitEvent,
   Snapshot,
   TaskLive,
   UntrackedPrs,
   WorkItem,
 } from "../api/generated";
 import type { ConnectionState } from "../live/connection";
+import type { ReviewOutcome } from "../logic/reviewComments";
 import { NEW_WORK, workOpDone, type WorkAction, type WorkBase, type WorkOp } from "../logic/workOps";
 import { DEFAULT_STATE, type View, type ViewState } from "../logic/viewState";
 import { runningBuild } from "../live/build";
@@ -99,6 +101,8 @@ export interface AppState {
   work: WorkItem[] | null;
   /** Writes to tasks that were sent and have not shown up yet, or failed, by task id (`NEW_WORK` for a create). */
   workOps: Record<string, WorkOp>;
+  /** The latest event about the review submitted from the Review view of a branch, by `repo:head`. */
+  reviewSubmits: Record<string, ReviewOutcome>;
   /** The Tasks view's "New task" form is open. */
   workFormOpen: boolean;
   /** A task to scroll to and focus once it is drawn (the one just created). */
@@ -152,6 +156,8 @@ export interface AppState {
   workActionFailed(key: string, reason: string): void;
   /** The server reported (as an event) that a write to `itemId` did not happen. */
   workFailed(itemId: string, reason: string): void;
+  /** The server said how a review submitted from the Review view is going. */
+  reviewSubmitted(event: ReviewSubmitEvent): void;
   /** Drop the failure (or the in-progress mark) of `key`. */
   workActionDismissed(key: string): void;
   setWorkFormOpen(open: boolean): void;
@@ -263,6 +269,7 @@ export function createAppStore(init: StoreInit = {}): AppStore {
     proposalsView: null,
     work: null,
     workOps: {},
+    reviewSubmits: {},
     workFormOpen: false,
     workFocus: null,
     spendViews: {},
@@ -449,6 +456,15 @@ export function createAppStore(init: StoreInit = {}): AppStore {
     workActionFailed(key, reason) {
       const op = get().workOps[key];
       set({ workOps: { ...get().workOps, [key]: { action: null, error: reason, base: op?.base ?? { ids: [] } } } });
+    },
+
+    reviewSubmitted(event) {
+      const key = `${event.repo_id}:${event.head}`;
+      const n = (get().reviewSubmits[key]?.n ?? 0) + 1;
+      set({
+        version: event.v,
+        reviewSubmits: { ...get().reviewSubmits, [key]: { n, state: event.state, reason: event.reason, url: event.url } },
+      });
     },
 
     workFailed(itemId, reason) {

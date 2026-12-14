@@ -39,6 +39,7 @@ from toolbelt.git.stack.store import (
 from toolbelt.ui import api_models as api
 from toolbelt.ui import next_action as na
 from toolbelt.ui.app import create_app
+from toolbelt.ui.github_requests import GithubRequests
 from toolbelt.ui.personal_review import (
     APPROVED,
     CHANGES_REQUESTED,
@@ -512,7 +513,9 @@ class Rig:
     """The app over a real clone with a branch, a bare origin and a fake PR
     opener; the branch has been validated."""
 
-    def __init__(self, repo: Path, git_remote: Path):
+    def __init__(
+        self, repo: Path, git_remote: Path, github: GithubRequests | None = None
+    ):
         self.repo = repo
         git("switch", "-c", "devon/a", cwd=repo)
         commit(repo, "a.txt", "one\n", "Add a")
@@ -583,7 +586,7 @@ class Rig:
                 ),
             )
 
-        self.app = create_app(fetch=fetch, tick=0.05, open_pr=open_pr_)
+        self.app = create_app(fetch=fetch, tick=0.05, open_pr=open_pr_, github=github)
         asyncio.run(self.app.state.refresher.run_once())
 
     @property

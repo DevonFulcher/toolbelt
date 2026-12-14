@@ -13,6 +13,7 @@
 //   extras / agents / spend  what the cards, the Agents and Spend views show changed
 //   run_conversation / run_message_failed  a run chat's new entries, and a
 //              message sent to a run that could not be delivered
+//   review_submit  a review submitted from the Review view began, was posted, or failed
 //   untracked  the open PRs toolbelt does not track changed
 //
 // The stream is only open while the page is being looked at (see
@@ -53,6 +54,7 @@ const EVENT_TYPES = [
   "spend",
   "run_conversation",
   "run_message_failed",
+  "review_submit",
 ] as const;
 const CLOSED = 2; // EventSource.CLOSED
 
@@ -139,6 +141,9 @@ export function startLiveUpdates(deps: LiveDeps): LiveUpdates {
         return undefined;
       case "run_message_failed":
         state.runSendFailed(event.run_id, null, event.reason);
+        return undefined;
+      case "review_submit":
+        state.reviewSubmitted(event);
         return undefined;
       case "structure":
         return loadSnapshot();

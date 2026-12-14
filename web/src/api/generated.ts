@@ -165,7 +165,8 @@ export type ServerEvent =
   | WorkEvent
   | WorkFailedEvent
   | RunConversationEvent
-  | RunMessageFailedEvent;
+  | RunMessageFailedEvent
+  | ReviewSubmitEvent;
 export type SiblingConflictState = "conflict" | "inherited" | "unknown";
 export type SlackPostKind = "post" | "bump" | "reassign";
 export type LiveStatus = LoadingStatus | FailedStatus | LoadedStatus;
@@ -206,6 +207,7 @@ export type ProposalStatus = "pending" | "approved" | "rejected";
 export type DependencyKind = "blocks" | "discovered_from" | "related";
 export type WorkStatus = "open" | "closed";
 export type FileApprovalState = "approved" | "changes_requested";
+export type ReviewVerdict = "approve" | "request_changes" | "comment";
 export type Tone = "green" | "red" | "amber" | "gray" | "purple" | "accent" | "teal" | "orange" | "pink";
 export type FilterKey = "next" | "pr" | "ci" | "review" | "comments" | "merge";
 
@@ -232,10 +234,16 @@ export interface Wire {
   merge_queue_request: MergeQueueRequest;
   merge_request: MergeRequest;
   personal_review_state: PersonalReviewState;
+  review_comment: ReviewComment;
+  review_comment_create: ReviewCommentCreate;
+  review_comment_edit: ReviewCommentEdit;
   review_definition: ReviewDefinition;
+  review_drafts: ReviewDrafts;
   review_file: ReviewFile;
   review_files: ReviewFiles;
   review_hover: ReviewHover;
+  review_submit_request: ReviewSubmitRequest;
+  review_threads: ReviewThreads;
   run_message: RunMessage;
   run_message_accepted: RunMessageAccepted;
   slack_accepted: SlackAccepted;
@@ -1676,6 +1684,21 @@ export interface RunMessageFailedEvent {
   v: number;
 }
 /**
+ * A review submitted from the Review view began (``started``), was posted
+ * (``done``; ``url`` is where, for a PR) or was not (``failed``, and
+ * ``reason`` says why). The draft comments are gone after ``done`` and kept
+ * after ``failed``.
+ */
+export interface ReviewSubmitEvent {
+  head: string;
+  reason: string | null;
+  repo_id: number;
+  state: "started" | "done" | "failed";
+  type: "review_submit";
+  url: string | null;
+  v: number;
+}
+/**
  * The body of ``POST /api/review/file``: approve one file's diff, or
  * request changes to it with a note.
  */
@@ -1724,6 +1747,42 @@ export interface FileReviewInfo {
   state: "unreviewed" | "approved" | "changes_requested";
   status: "A" | "M" | "D" | "R";
 }
+/**
+ * A draft comment on a branch's diff: one line or a range of lines on the
+ * old or the new side of a file, or the file as a whole. It stays on the
+ * server until the review is submitted.
+ */
+export interface ReviewComment {
+  body: string;
+  end_line: number;
+  id: number;
+  old_path: string | null;
+  outdated: boolean;
+  path: string;
+  side: "old" | "new" | "file";
+  start_line: number;
+}
+/**
+ * The body of ``POST /api/review/comments``.
+ */
+export interface ReviewCommentCreate {
+  base: string;
+  body: string;
+  branch: string;
+  end_line: number;
+  head: string;
+  old_path?: string | null;
+  path: string;
+  repo: number;
+  side: "old" | "new" | "file";
+  start_line: number;
+}
+/**
+ * The body of ``PATCH /api/review/comments/{id}``.
+ */
+export interface ReviewCommentEdit {
+  body: string;
+}
 export interface ReviewDefinition {
   target: ReviewDefinitionTarget | null;
 }
@@ -1732,6 +1791,17 @@ export interface ReviewDefinitionTarget {
   line: number;
   path: string | null;
   uri: string;
+}
+/**
+ * The draft comments of the branch the Review view shows, and where its
+ * review can go.
+ */
+export interface ReviewDrafts {
+  comments: ReviewComment[];
+  pr_url: string | null;
+  reason: string | null;
+  submitting: ReviewVerdict | null;
+  target: "pr" | "personal" | "none";
 }
 export interface ReviewFile {
   difftastic: DifftasticFile;
@@ -1782,6 +1852,36 @@ export interface ReviewChangedFile {
 }
 export interface ReviewHover {
   text: string | null;
+}
+/**
+ * The body of ``POST /api/review/submit``.
+ */
+export interface ReviewSubmitRequest {
+  base: string;
+  branch: string;
+  head: string;
+  path?: string | null;
+  repo: number;
+  summary: string;
+  verdict: ReviewVerdict;
+}
+export interface ReviewThreads {
+  threads: ReviewThread[];
+}
+/**
+ * A review thread already on the PR, shown read-only.
+ */
+export interface ReviewThread {
+  comments: ReviewThreadComment[];
+  line: number | null;
+  outdated: boolean;
+  path: string;
+  resolved: boolean;
+  side: "old" | "new";
+}
+export interface ReviewThreadComment {
+  author: string;
+  body: string;
 }
 /**
  * The body of ``POST /api/agents/runs/{run_id}/messages``.

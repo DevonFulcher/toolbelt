@@ -2287,6 +2287,25 @@ class RunMessageFailedEvent(Model):
     reason: str
 
 
+type ReviewVerdict = Literal["approve", "request_changes", "comment"]
+
+
+class ReviewSubmitEvent(Model):
+    """A review submitted from the Review view began (``started``), was posted
+    (``done``; ``url`` is where, for a PR) or was not (``failed``, and
+    ``reason`` says why). The draft comments are gone after ``done`` and kept
+    after ``failed``."""
+
+    type: Literal["review_submit"]
+    v: int
+    repo_id: int
+    #: The branch the Review view showed (its ``head``).
+    head: str
+    state: Literal["started", "done", "failed"]
+    reason: str | None
+    url: str | None
+
+
 class UntrackedEvent(Model):
     """The list of open PRs that toolbelt does not track changed."""
 
@@ -2328,7 +2347,8 @@ type ServerEvent = Annotated[
     | WorkEvent
     | WorkFailedEvent
     | RunConversationEvent
-    | RunMessageFailedEvent,
+    | RunMessageFailedEvent
+    | ReviewSubmitEvent,
     Field(discriminator="type"),
 ]
 
@@ -2396,6 +2416,98 @@ class ApproveAllRequest(Model):
     files: dict[str, str]
     note: str
     post_in_slack: bool = False
+
+
+class ReviewComment(Model):
+    """A draft comment on a branch's diff: one line or a range of lines on the
+    old or the new side of a file, or the file as a whole. It stays on the
+    server until the review is submitted."""
+
+    id: int
+    path: str
+    #: Where a renamed file was (``None``: it was not renamed).
+    old_path: str | None
+    #: ``file``: the file as a whole (the lines are 0).
+    side: Literal["old", "new", "file"]
+    start_line: int
+    end_line: int
+    body: str
+    #: The lines were written on another commit and the file no longer has
+    #: them where they were.
+    outdated: bool
+
+
+class ReviewDrafts(Model):
+    """The draft comments of the branch the Review view shows, and where its
+    review can go."""
+
+    comments: list[ReviewComment]
+    #: ``pr``: an open PR gets one GitHub review; ``personal``: the branch awaits
+    #: its personal review (no PR yet); ``none``: neither, drafts are kept only.
+    target: Literal["pr", "personal", "none"]
+    pr_url: str | None
+    #: The verdict being submitted now (``None``: nothing is).
+    submitting: ReviewVerdict | None
+    #: Why ``target`` is ``none`` (``None`` otherwise).
+    reason: str | None
+
+
+class ReviewCommentCreate(Model):
+    """The body of ``POST /api/review/comments``."""
+
+    repo: int
+    #: The branch the page shows (its ``head``): what the drafts are kept for.
+    branch: str
+    #: The commits ``base`` and ``head`` resolved to (see ``ReviewFiles``).
+    base: str
+    head: str
+    path: str
+    old_path: str | None = None
+    side: Literal["old", "new", "file"]
+    start_line: int
+    end_line: int
+    body: str
+
+
+class ReviewCommentEdit(Model):
+    """The body of ``PATCH /api/review/comments/{id}``."""
+
+    body: str
+
+
+class ReviewThreadComment(Model):
+    author: str
+    body: str
+
+
+class ReviewThread(Model):
+    """A review thread already on the PR, shown read-only."""
+
+    path: str
+    #: The line it is on (``None``: it is on the file, or its line is gone).
+    line: int | None
+    side: Literal["old", "new"]
+    resolved: bool
+    outdated: bool
+    comments: list[ReviewThreadComment]
+
+
+class ReviewThreads(Model):
+    threads: list[ReviewThread]
+
+
+class ReviewSubmitRequest(Model):
+    """The body of ``POST /api/review/submit``."""
+
+    repo: int
+    branch: str
+    base: str
+    head: str
+    verdict: ReviewVerdict
+    summary: str
+    #: The file in view: a personal review's request for changes goes to the
+    #: files with comments, or to this one when none has.
+    path: str | None = None
 
 
 class ReviewChangedFile(Model):
@@ -2576,6 +2688,12 @@ class Wire(Model):
     personal_review_state: PersonalReviewState
     file_approval_request: FileApprovalRequest
     approve_all_request: ApproveAllRequest
+    review_drafts: ReviewDrafts
+    review_comment: ReviewComment
+    review_comment_create: ReviewCommentCreate
+    review_comment_edit: ReviewCommentEdit
+    review_threads: ReviewThreads
+    review_submit_request: ReviewSubmitRequest
     merge_queue_info: MergeQueueInfo
     slack_draft_request: SlackDraftRequest
     slack_draft: SlackDraft

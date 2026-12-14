@@ -219,7 +219,18 @@ from toolbelt.ui.remove_branch import (
     run_toolbelt_remove,
 )
 from toolbelt.ui.repo_visibility import visible_repos
+from toolbelt.ui.review_comment_routes import review_comment_router
+from toolbelt.ui.review_comments import DraftCommentStore, default_review_comments_path
 from toolbelt.ui.review_routes import review_router
+from toolbelt.ui.review_submit import (
+    GithubReviews,
+    NoTarget,
+    PersonalTarget,
+    PrTarget,
+    ReviewDrafts,
+    ReviewSubmitter,
+    ReviewTarget,
+)
 from toolbelt.ui.set_parent import (
     SetParentOutcome,
     SetParentTracker,
@@ -1825,6 +1836,37 @@ def create_app(
         changed=review_changed,
     )
 
+    async def review_target(repo_id: int, branch: str) -> ReviewTarget:
+        """Where a review of the branch can go: its open PR, else its personal
+        review (a validated task with no PR yet)."""
+        looked_up = refresher.get(repo_id, branch)
+        status = looked_up.status if looked_up is not None else None
+        if status is not None and status.pr is not PrState.NONE:
+            facts = looked_up.facts if looked_up is not None else None
+            slug = await slug_of(repo_id)
+            if facts is None or status.url is None or slug is None:
+                return NoTarget("The PR is not known yet: reload in a moment.")
+            if facts.state != "OPEN":
+                return NoTarget(f"The PR is {facts.state.lower()}.")
+            return PrTarget(slug=slug, number=facts.number, url=status.url)
+        if (repo_id, branch) in validated_keys:
+            return PersonalTarget()
+        return NoTarget(
+            "This branch has no open PR and is not awaiting its personal review, "
+            "so there is nowhere to submit a review. Your comments are kept."
+        )
+
+    review_drafts = ReviewDrafts(
+        lambda: DraftCommentStore(default_review_comments_path())
+    )
+    github_reviews = GithubReviews(requests)
+    review_submitter = ReviewSubmitter(
+        drafts=review_drafts,
+        reviews=github_reviews,
+        personal=personal_review,
+        publish=lambda event: hub.publish("review_submit", event),
+    )
+
     task_status_sync = TaskStatusSync(
         branches=_tracked_branches,
         fetched=refresher.get,
@@ -1904,6 +1946,14 @@ def create_app(
     app.state.github = requests
     app.state.views = views
     app.include_router(review_router(review_sessions))
+    app.include_router(
+        review_comment_router(
+            drafts=review_drafts,
+            reviews=github_reviews,
+            submitter=review_submitter,
+            target_of=review_target,
+        )
+    )
 
     @app.get("/assets/{path:path}", include_in_schema=False, response_model=None)
     def asset(path: str) -> FileResponse:

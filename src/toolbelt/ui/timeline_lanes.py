@@ -1705,6 +1705,7 @@ NOT_TIMELINE_STATUS: dict[str, str] = {
     "FilterKey": "A filter's name, not a status.",
     "WaitingOnKey": "A grouping of the next lane by who its next action waits on, not a status of its own.",
     "Tone": "A colour token, not a status.",
+    "ReviewVerdict": "A verdict submitted from the Review view (approve, request changes, comment): a review the page sends, not a task's progress.",
     "ValidateResult": "A validate run's verdict: carried in the detail of the run's span on the agent lane.",
     "ProposalStatus": "Whether you decided a proposal: it belongs to no task yet, so it has no timeline.",
     "ProposalTag": "A reason tag on a rejected proposal, not a status.",

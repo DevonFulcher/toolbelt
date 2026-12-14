@@ -5542,6 +5542,136 @@
       "title": "ReviewChangedFile",
       "type": "object"
     },
+    "ReviewComment": {
+      "additionalProperties": false,
+      "description": "A draft comment on a branch's diff: one line or a range of lines on the\nold or the new side of a file, or the file as a whole. It stays on the\nserver until the review is submitted.",
+      "properties": {
+        "body": {
+          "type": "string"
+        },
+        "end_line": {
+          "type": "integer"
+        },
+        "id": {
+          "type": "integer"
+        },
+        "old_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "outdated": {
+          "type": "boolean"
+        },
+        "path": {
+          "type": "string"
+        },
+        "side": {
+          "enum": [
+            "old",
+            "new",
+            "file"
+          ],
+          "type": "string"
+        },
+        "start_line": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "path",
+        "old_path",
+        "side",
+        "start_line",
+        "end_line",
+        "body",
+        "outdated"
+      ],
+      "title": "ReviewComment",
+      "type": "object"
+    },
+    "ReviewCommentCreate": {
+      "additionalProperties": false,
+      "description": "The body of ``POST /api/review/comments``.",
+      "properties": {
+        "base": {
+          "type": "string"
+        },
+        "body": {
+          "type": "string"
+        },
+        "branch": {
+          "type": "string"
+        },
+        "end_line": {
+          "type": "integer"
+        },
+        "head": {
+          "type": "string"
+        },
+        "old_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "path": {
+          "type": "string"
+        },
+        "repo": {
+          "type": "integer"
+        },
+        "side": {
+          "enum": [
+            "old",
+            "new",
+            "file"
+          ],
+          "type": "string"
+        },
+        "start_line": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "repo",
+        "branch",
+        "base",
+        "head",
+        "path",
+        "side",
+        "start_line",
+        "end_line",
+        "body"
+      ],
+      "title": "ReviewCommentCreate",
+      "type": "object"
+    },
+    "ReviewCommentEdit": {
+      "additionalProperties": false,
+      "description": "The body of ``PATCH /api/review/comments/{id}``.",
+      "properties": {
+        "body": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "body"
+      ],
+      "title": "ReviewCommentEdit",
+      "type": "object"
+    },
     "ReviewCommentInfo": {
       "additionalProperties": false,
       "description": "One comment a merged PR received, shown on its Acknowledge card.",
@@ -5622,6 +5752,65 @@
         "character"
       ],
       "title": "ReviewDefinitionTarget",
+      "type": "object"
+    },
+    "ReviewDrafts": {
+      "additionalProperties": false,
+      "description": "The draft comments of the branch the Review view shows, and where its\nreview can go.",
+      "properties": {
+        "comments": {
+          "items": {
+            "$ref": "#/$defs/ReviewComment"
+          },
+          "type": "array"
+        },
+        "pr_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "submitting": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReviewVerdict"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "target": {
+          "enum": [
+            "pr",
+            "personal",
+            "none"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "comments",
+        "target",
+        "pr_url",
+        "submitting",
+        "reason"
+      ],
+      "title": "ReviewDrafts",
       "type": "object"
     },
     "ReviewFile": {
@@ -5756,6 +5945,198 @@
       ],
       "title": "ReviewSubmission",
       "type": "object"
+    },
+    "ReviewSubmitEvent": {
+      "additionalProperties": false,
+      "description": "A review submitted from the Review view began (``started``), was posted\n(``done``; ``url`` is where, for a PR) or was not (``failed``, and\n``reason`` says why). The draft comments are gone after ``done`` and kept\nafter ``failed``.",
+      "properties": {
+        "head": {
+          "type": "string"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "repo_id": {
+          "type": "integer"
+        },
+        "state": {
+          "enum": [
+            "started",
+            "done",
+            "failed"
+          ],
+          "type": "string"
+        },
+        "type": {
+          "const": "review_submit",
+          "type": "string"
+        },
+        "url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "v": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "type",
+        "v",
+        "repo_id",
+        "head",
+        "state",
+        "reason",
+        "url"
+      ],
+      "title": "ReviewSubmitEvent",
+      "type": "object"
+    },
+    "ReviewSubmitRequest": {
+      "additionalProperties": false,
+      "description": "The body of ``POST /api/review/submit``.",
+      "properties": {
+        "base": {
+          "type": "string"
+        },
+        "branch": {
+          "type": "string"
+        },
+        "head": {
+          "type": "string"
+        },
+        "path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "repo": {
+          "type": "integer"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "verdict": {
+          "$ref": "#/$defs/ReviewVerdict"
+        }
+      },
+      "required": [
+        "repo",
+        "branch",
+        "base",
+        "head",
+        "verdict",
+        "summary"
+      ],
+      "title": "ReviewSubmitRequest",
+      "type": "object"
+    },
+    "ReviewThread": {
+      "additionalProperties": false,
+      "description": "A review thread already on the PR, shown read-only.",
+      "properties": {
+        "comments": {
+          "items": {
+            "$ref": "#/$defs/ReviewThreadComment"
+          },
+          "type": "array"
+        },
+        "line": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "outdated": {
+          "type": "boolean"
+        },
+        "path": {
+          "type": "string"
+        },
+        "resolved": {
+          "type": "boolean"
+        },
+        "side": {
+          "enum": [
+            "old",
+            "new"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "line",
+        "side",
+        "resolved",
+        "outdated",
+        "comments"
+      ],
+      "title": "ReviewThread",
+      "type": "object"
+    },
+    "ReviewThreadComment": {
+      "additionalProperties": false,
+      "properties": {
+        "author": {
+          "type": "string"
+        },
+        "body": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "author",
+        "body"
+      ],
+      "title": "ReviewThreadComment",
+      "type": "object"
+    },
+    "ReviewThreads": {
+      "additionalProperties": false,
+      "properties": {
+        "threads": {
+          "items": {
+            "$ref": "#/$defs/ReviewThread"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "threads"
+      ],
+      "title": "ReviewThreads",
+      "type": "object"
+    },
+    "ReviewVerdict": {
+      "enum": [
+        "approve",
+        "request_changes",
+        "comment"
+      ],
+      "type": "string"
     },
     "RunConversationEvent": {
       "additionalProperties": false,
@@ -6095,6 +6476,7 @@
           "hello": "#/$defs/HelloEvent",
           "proposals": "#/$defs/ProposalsEvent",
           "refreshed": "#/$defs/RefreshedEvent",
+          "review_submit": "#/$defs/ReviewSubmitEvent",
           "run_conversation": "#/$defs/RunConversationEvent",
           "run_message_failed": "#/$defs/RunMessageFailedEvent",
           "spend": "#/$defs/SpendEvent",
@@ -6156,6 +6538,9 @@
         },
         {
           "$ref": "#/$defs/RunMessageFailedEvent"
+        },
+        {
+          "$ref": "#/$defs/ReviewSubmitEvent"
         }
       ]
     },
@@ -9022,8 +9407,20 @@
     "personal_review_state": {
       "$ref": "#/$defs/PersonalReviewState"
     },
+    "review_comment": {
+      "$ref": "#/$defs/ReviewComment"
+    },
+    "review_comment_create": {
+      "$ref": "#/$defs/ReviewCommentCreate"
+    },
+    "review_comment_edit": {
+      "$ref": "#/$defs/ReviewCommentEdit"
+    },
     "review_definition": {
       "$ref": "#/$defs/ReviewDefinition"
+    },
+    "review_drafts": {
+      "$ref": "#/$defs/ReviewDrafts"
     },
     "review_file": {
       "$ref": "#/$defs/ReviewFile"
@@ -9033,6 +9430,12 @@
     },
     "review_hover": {
       "$ref": "#/$defs/ReviewHover"
+    },
+    "review_submit_request": {
+      "$ref": "#/$defs/ReviewSubmitRequest"
+    },
+    "review_threads": {
+      "$ref": "#/$defs/ReviewThreads"
     },
     "run_message": {
       "$ref": "#/$defs/RunMessage"
@@ -9112,6 +9515,12 @@
     "personal_review_state",
     "file_approval_request",
     "approve_all_request",
+    "review_drafts",
+    "review_comment",
+    "review_comment_create",
+    "review_comment_edit",
+    "review_threads",
+    "review_submit_request",
     "merge_queue_info",
     "slack_draft_request",
     "slack_draft",

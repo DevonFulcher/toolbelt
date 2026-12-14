@@ -171,6 +171,15 @@ class GithubRequests:
         response = await self._send("GET", f"{API_URL}/{path}", CORE, caller)
         return response.json()
 
+    async def post_json(
+        self, path: str, body: Mapping[str, Any], *, caller: str
+    ) -> Any:
+        """POST JSON to a REST endpoint and return its JSON response."""
+        response = await self._send(
+            "POST", f"{API_URL}/{path}", CORE, caller, json=body
+        )
+        return response.json()
+
     async def put_json(self, path: str, body: Mapping[str, Any], *, caller: str) -> Any:
         """PUT JSON to a REST endpoint and return its JSON response."""
         response = await self._send(

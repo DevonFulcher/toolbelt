@@ -335,3 +335,15 @@ test("the pushed views reach the store: extras, agents, spend, webhooks and a ru
   expect(state.runChats["r1"].sendError?.reason).toBe("The worktree is gone.");
   expect(state.version).toBe(5);
 });
+
+test("a review_submit event is kept for the branch's review panel, each one counted", async () => {
+  const { store, current } = setup();
+  await settle();
+  current().emit({ type: "hello", v: 0, age: null, build: null });
+
+  current().emit({ type: "review_submit", v: 1, repo_id: 1, head: "devon/a", state: "started", reason: null, url: null });
+  current().emit({ type: "review_submit", v: 2, repo_id: 1, head: "devon/a", state: "failed", reason: "422 Unprocessable", url: null });
+  await settle();
+
+  expect(store.getState().reviewSubmits["1:devon/a"]).toEqual({ n: 2, state: "failed", reason: "422 Unprocessable", url: null });
+});

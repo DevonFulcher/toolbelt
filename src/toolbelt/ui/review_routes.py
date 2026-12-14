@@ -28,7 +28,7 @@ _COMMIT_ID = re.compile(r"[0-9a-f]{40}")
 _CLIENT_CLOSED_REQUEST = 499
 
 
-def _pair(repo_id: int, base: str, head: str) -> RevisionPair:
+def revision_pair(repo_id: int, base: str, head: str) -> RevisionPair:
     store = StackStore(default_db_path())
     try:
         paths = {repo.id: repo.path for repo in store.repos()}
@@ -94,7 +94,7 @@ def review_router(sessions: LspSessions) -> APIRouter:
     def files(repo: int, base: str, head: str) -> api.ReviewFiles:
         started = time.perf_counter()
         try:
-            pair = _pair(repo, base, head)
+            pair = revision_pair(repo, base, head)
             old_commit, new_commit = pair.commits()
             changed = pair.changed_files()
         except RevisionError as err:
@@ -122,7 +122,7 @@ def review_router(sessions: LspSessions) -> APIRouter:
         commit (see ``FileCache``); difftastic runs at most a few at a time,
         and a request whose client has gone before its turn is dropped."""
         started = time.perf_counter()
-        pair = await asyncio.to_thread(_pair, repo, base, head)
+        pair = await asyncio.to_thread(revision_pair, repo, base, head)
         if _COMMIT_ID.fullmatch(base) and _COMMIT_ID.fullmatch(head):
             old_commit, new_commit = base, head
         else:
@@ -178,7 +178,7 @@ def review_router(sessions: LspSessions) -> APIRouter:
     @router.get("/text", response_model=str)
     def text(repo: int, base: str, head: str, side: SideName, path: str) -> str:
         try:
-            return _pair(repo, base, head).text(Side(side), path)
+            return revision_pair(repo, base, head).text(Side(side), path)
         except RevisionError as err:
             raise HTTPException(status_code=400, detail=str(err)) from err
 
@@ -192,7 +192,7 @@ def review_router(sessions: LspSessions) -> APIRouter:
         line: int,
         character: int,
     ) -> api.ReviewHover:
-        pair = _pair(repo, base, head)
+        pair = revision_pair(repo, base, head)
         try:
             return sessions.session(pair, Side(side), path).hover(path, line, character)
         except (RevisionError, LspError) as err:
@@ -208,7 +208,7 @@ def review_router(sessions: LspSessions) -> APIRouter:
         line: int,
         character: int,
     ) -> api.ReviewDefinition:
-        pair = _pair(repo, base, head)
+        pair = revision_pair(repo, base, head)
         try:
             return sessions.session(pair, Side(side), path).definition(
                 path, line, character
