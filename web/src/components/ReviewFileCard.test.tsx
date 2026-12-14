@@ -39,6 +39,10 @@ function card(over: Partial<ReviewFileCardProps> & { file?: ReviewChangedFile } 
     layout: "split",
     viewed: false,
     near: false,
+    comments: [],
+    threads: [],
+    actions: { add: vi.fn(), edit: vi.fn(), remove: vi.fn() },
+    jump: null,
     onViewed: vi.fn(),
     register: vi.fn(),
     onDefinition: vi.fn(),
@@ -125,5 +129,26 @@ describe("ReviewFileTree", () => {
     expect(screen.queryByText("b.py")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Expand all folders" }));
     expect(screen.getByText("b.py")).toBeTruthy();
+  });
+  test("a comment on the file as a whole is written in a box under the header and listed on the card", async () => {
+    const add = vi.fn(() => Promise.resolve());
+    const first = card({ actions: { add, edit: vi.fn(), remove: vi.fn() } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Comment on file" }));
+    fireEvent.change(screen.getByPlaceholderText("Comment on src/a.py"), { target: { value: "Split this file" } });
+    fireEvent.click(screen.getByRole("button", { name: "Comment" }));
+
+    expect(add).toHaveBeenCalledWith({
+      path: "src/a.py",
+      old_path: null,
+      side: "file",
+      start_line: 0,
+      end_line: 0,
+      body: "Split this file",
+    });
+    first.rerender({
+      comments: [{ id: 1, path: "src/a.py", old_path: null, side: "file", start_line: 0, end_line: 0, body: "Split this file", outdated: false }],
+    });
+    expect(await screen.findByText("Split this file")).toBeInTheDocument();
   });
 });

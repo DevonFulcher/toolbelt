@@ -14,6 +14,11 @@ import type {
   ProposalTag,
   MergeQueueInfo,
   ApproveAllRequest,
+  ReviewComment,
+  ReviewCommentCreate,
+  ReviewDrafts,
+  ReviewSubmitRequest,
+  ReviewThreads,
   PersonalReviewState,
   FileApprovalRequest,
   Snapshot,
@@ -495,4 +500,37 @@ export async function decideFile(request: FileApprovalRequest, fetchImpl: typeof
  * background. */
 export async function approveAllFiles(request: ApproveAllRequest, fetchImpl: typeof fetch = fetch): Promise<void> {
   await postJson<unknown>(`${REVIEW_URL}/approve-all`, request, fetchImpl);
+}
+
+/** The branch the review comments are for: the commits the files list resolved to, and the
+ * name the page shows (what the drafts are kept under). */
+export interface ReviewBranch extends ReviewRevisions {
+  branch: string;
+}
+
+/** The branch's draft comments, and where its review can go (a PR, the personal review, nowhere). */
+export const fetchReviewDrafts = (revisions: ReviewBranch, fetchImpl: typeof fetch = fetch) =>
+  reviewGet<ReviewDrafts>("comments", { ...revisions }, fetchImpl);
+
+/** The review threads already on the branch's PR (none without a PR). */
+export const fetchReviewThreads = (repo: number, branch: string, fetchImpl: typeof fetch = fetch) =>
+  reviewGet<ReviewThreads>("threads", { repo, branch }, fetchImpl);
+
+/** Add a draft comment; rejects with the server's reason (the file has no such lines, no text). */
+export const addReviewComment = (body: ReviewCommentCreate, fetchImpl: typeof fetch = fetch) =>
+  postJson<ReviewComment>(`${REVIEW_URL}/comments`, body, fetchImpl);
+
+export const editReviewComment = (id: number, body: string, fetchImpl: typeof fetch = fetch) =>
+  sendJson<ReviewComment>("PATCH", `${REVIEW_URL}/comments/${id}`, { body }, fetchImpl);
+
+export async function deleteReviewComment(id: number, fetchImpl: typeof fetch = fetch): Promise<void> {
+  await sendJson<unknown>("DELETE", `${REVIEW_URL}/comments/${id}`, undefined, fetchImpl);
+}
+
+/** Submit the branch's review (its drafts and a summary) with a verdict. It runs in the
+ * background: this resolves once the server accepted it, and the outcome (posted, or why
+ * not) arrives as a `review_submit` event. Rejects with the server's reason when it
+ * cannot start (nothing to say, a review is already on its way). */
+export async function submitReview(request: ReviewSubmitRequest, fetchImpl: typeof fetch = fetch): Promise<void> {
+  await postJson<unknown>(`${REVIEW_URL}/submit`, request, fetchImpl);
 }

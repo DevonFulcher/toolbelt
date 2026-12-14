@@ -4,15 +4,25 @@
 // a hundred files costs what the few on screen cost.
 import { MergeView, unifiedMergeView } from "@codemirror/merge";
 import { EditorView } from "@codemirror/view";
-import { memo, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ReviewRevisions, ReviewSide } from "../api/client";
-import type { ReviewChangedFile, ReviewDefinitionTarget, ReviewFile } from "../api/generated";
+import type { ReviewChangedFile, ReviewComment, ReviewDefinitionTarget, ReviewFile, ReviewThread } from "../api/generated";
 import { buildChanges } from "../logic/diffChanges";
+import { inlineItems, offLine } from "../logic/reviewComments";
 import type { ReviewDiffLoader } from "../logic/reviewLoader";
 import { CopyButton } from "./CopyButton";
 import { lspExtensions, readOnlyExtensions } from "./reviewEditor";
+import { CommentCard, CommentForm, type CommentActions, ThreadCard } from "./ReviewComments";
+import { commentEditor, scrollToLine, showItems } from "./reviewCommentWidgets";
 
 export type ReviewLayout = "split" | "unified";
+
+/** A line to bring into view (from the summary panel), on one side of a file. */
+export interface ReviewJump {
+  path: string;
+  side: "old" | "new";
+  line: number;
+}
 
 const KIND = {
   A: { label: "New file", tone: "added" },
@@ -32,28 +42,56 @@ export function DiffPane({
   revisions,
   diff,
   layout,
+  comments,
+  threads,
+  actions,
+  jump,
   onDefinition,
   onError,
 }: {
   revisions: ReviewRevisions;
   diff: ReviewFile;
   layout: ReviewLayout;
+  comments: ReviewComment[];
+  threads: ReviewThread[];
+  actions: CommentActions;
+  jump: ReviewJump | null;
   onDefinition: (side: ReviewSide, target: ReviewDefinitionTarget) => void;
   onError: (message: string) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
+  // The editors, to update what they show under lines without building them again.
+  const views = useRef<Partial<Record<ReviewSide, EditorView>>>({});
+  const items = useMemo(
+    () => ({ old: inlineItems(comments, threads, "old"), new: inlineItems(comments, threads, "new") }),
+    [comments, threads],
+  );
+  const latest = useRef({ items, actions });
+  useEffect(() => {
+    latest.current = { items, actions };
+  });
   useEffect(() => {
     const parent = host.current;
     if (parent === null) return;
     const { old_text: a, new_text: b, difftastic } = diff;
     const oldPath = diff.old_path ?? diff.path;
-    const extensions = (side: ReviewSide, path: string) => [
-      readOnlyExtensions(path),
+    const extensions = (side: ReviewSide, path: string) => {
+      const commenting = commentEditor({
+        side,
+        path: diff.path,
+        oldPath: diff.old_path,
+        items: latest.current.items[side],
+        actions: () => latest.current.actions,
+      });
+      return [
+        readOnlyExtensions(path, commenting.onLineNumber),
+        commenting.extension,
       // Only files a configured language server handles have hover and definitions.
       diff.language_server === null
         ? []
         : lspExtensions({ revisions, side, path, onDefinition: (t) => onDefinition(side, t), onError }),
-    ];
+      ];
+    };
     // CodeMirror passes its own "\n"-normalized copies of the texts to `override`.
     const diffConfig = {
       override: (x: string, y: string) =>
@@ -76,7 +114,11 @@ export function DiffPane({
           }),
         ],
       });
-      return () => view.destroy();
+      views.current = { new: view };
+      return () => {
+        views.current = {};
+        view.destroy();
+      };
     }
     const view = new MergeView({
       a: { doc: a, extensions: extensions("old", oldPath) },
@@ -87,8 +129,22 @@ export function DiffPane({
       collapseUnchanged,
       diffConfig,
     });
-    return () => view.destroy();
+    views.current = { old: view.a, new: view.b };
+    return () => {
+      views.current = {};
+      view.destroy();
+    };
   }, [revisions, diff, layout, onDefinition, onError]);
+  useEffect(() => {
+    for (const side of ["old", "new"] as const) {
+      const view = views.current[side];
+      if (view !== undefined) showItems(view, items[side]);
+    }
+  }, [items]);
+  useEffect(() => {
+    const view = jump === null ? undefined : views.current[jump.side];
+    if (jump !== null && view !== undefined) scrollToLine(view, jump.line);
+  }, [jump, diff, layout]);
   return <div className="review-diff" ref={host} />;
 }
 
@@ -100,6 +156,12 @@ export interface ReviewFileCardProps {
   viewed: boolean;
   /** Whether the card is near the screen (its diff is wanted, its editor built). */
   near: boolean;
+  /** The file's draft comments and the PR's threads on it. */
+  comments: ReviewComment[];
+  threads: ReviewThread[];
+  actions: CommentActions;
+  /** A line of this file to bring into view. */
+  jump: ReviewJump | null;
   onViewed: (file: ReviewChangedFile, viewed: boolean) => void;
   /** Hands the card's element to the page (to scroll to it and to see which cards are near). */
   register: (path: string, element: HTMLElement | null) => void;
@@ -114,12 +176,18 @@ export const ReviewFileCard = memo(function ReviewFileCard({
   layout,
   viewed,
   near,
+  comments,
+  threads,
+  actions,
+  jump,
   onViewed,
   register,
   onDefinition,
   onError,
 }: ReviewFileCardProps) {
   const [open, setOpen] = useState(!viewed);
+  // A box to write a comment on the file as a whole.
+  const [composing, setComposing] = useState(false);
   // Once the card has been near, its editor stays built.
   const [shown, setShown] = useState(false);
   const load = useSyncExternalStore(
@@ -134,6 +202,8 @@ export const ReviewFileCard = memo(function ReviewFileCard({
   }, [near, open, file.binary, file.path, loader]);
   const kind = KIND[file.status];
   const name = file.old_path === null ? file.path : `${file.old_path} → ${file.path}`;
+  const unified = file.status === "A" || layout === "unified";
+  const listed = useMemo(() => offLine(comments, threads, unified), [comments, threads, unified]);
   return (
     <section
       className="review-card"
@@ -163,6 +233,17 @@ export const ReviewFileCard = memo(function ReviewFileCard({
             </>
           )}
         </span>
+        <button
+          type="button"
+          className="review-comment-file"
+          aria-expanded={composing}
+          onClick={() => {
+            setOpen(true);
+            setComposing(!composing);
+          }}
+        >
+          Comment on file
+        </button>
         {load.state === "ready" && <span className="review-language">{load.data.difftastic.language}</span>}
         <label className="review-viewed">
           <input
@@ -178,6 +259,29 @@ export const ReviewFileCard = memo(function ReviewFileCard({
       </header>
       {open && (
         <div className="review-card-body">
+          {(composing || listed.comments.length > 0 || listed.threads.length > 0) && (
+            <div className="review-card-comments">
+              {listed.threads.map((thread, index) => (
+                <ThreadCard key={`thread-${index}`} thread={thread} />
+              ))}
+              {listed.comments.map((comment) => (
+                <CommentCard key={comment.id} comment={comment} actions={actions} />
+              ))}
+              {composing && (
+                <CommentForm
+                  placeholder={`Comment on ${file.path}`}
+                  save="Comment"
+                  saving="Saving…"
+                  onSubmit={(body) =>
+                    actions
+                      .add({ path: file.path, old_path: file.old_path, side: "file", start_line: 0, end_line: 0, body })
+                      .then(() => setComposing(false))
+                  }
+                  onCancel={() => setComposing(false)}
+                />
+              )}
+            </div>
+          )}
           {file.binary ? (
             <div className="review-note">Binary file not shown.</div>
           ) : load.state === "error" ? (
@@ -196,7 +300,11 @@ export const ReviewFileCard = memo(function ReviewFileCard({
               <DiffPane
                 revisions={revisions}
                 diff={load.data}
-                layout={file.status === "A" ? "unified" : layout}
+                layout={unified ? "unified" : layout}
+                comments={comments}
+                threads={threads}
+                actions={actions}
+                jump={jump}
                 onDefinition={onDefinition}
                 onError={onError}
               />

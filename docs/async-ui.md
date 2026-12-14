@@ -25,6 +25,7 @@ request to know whether something is happening.
 | Run an agent by hand | `starting` on the task's agent info | `start_error` on the same |
 | Validate a task | `starting` on the task's agent info | `start_error` on the same |
 | Approve a branch (opens its PR) | `opening_pr` on the task's validation info | `notice` on the same |
+| Submit a review from the Review view | `submitting` on the branch's drafts (and a `review_submit` event, `started`) | a `review_submit` event, `failed`, with the reason shown on the review panel |
 | Merge, and merge when ready | `merging` on the PR's merge-queue info | `notice` on the same |
 | Change a branch's stack parent | `setting` on the branch's parent info (in its card extras) | `notice` on the same |
 | Remove a branch | `removing` on the branch's remove info (in its card extras) | `notice` on the same |

@@ -8,23 +8,40 @@
 import { EditorView } from "@codemirror/view";
 import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  addReviewComment,
   approveAllFiles,
   decideFile,
+  deleteReviewComment,
+  editReviewComment,
   fetchPersonalReview,
+  fetchReviewDrafts,
   fetchReviewFile,
   fetchReviewFiles,
   fetchReviewText,
+  fetchReviewThreads,
   type ReviewRevisions,
   type ReviewSide,
+  submitReview,
 } from "../api/client";
-import type { PersonalReviewState, ReviewChangedFile, ReviewDefinitionTarget } from "../api/generated";
+import type {
+  PersonalReviewState,
+  ReviewChangedFile,
+  ReviewComment,
+  ReviewDefinitionTarget,
+  ReviewDrafts,
+  ReviewThread,
+  ReviewVerdict,
+} from "../api/generated";
 import { ReviewDiffLoader } from "../logic/reviewLoader";
+import { groupByPath } from "../logic/reviewComments";
 import { buildTree, treeFiles } from "../logic/reviewTree";
 import { countViewed, isViewed, loadViewed, remainingLines, setViewed, type ViewedMarks } from "../logic/reviewViewed";
 import type { Counts } from "../store/selectors";
 import { useApp, useAppStore } from "../store/StoreContext";
 import { FilterBar } from "./FilterBar";
-import { ReviewFileCard, type ReviewLayout } from "./ReviewFileCard";
+import { ReviewFileCard, type ReviewJump, type ReviewLayout } from "./ReviewFileCard";
+import type { CommentActions } from "./ReviewComments";
+import { ReviewSummary } from "./ReviewSummary";
 import { ReviewFileTree } from "./ReviewFileTree";
 import { ReviewInCritButton } from "./ReviewInCritButton";
 import { readOnlyExtensions } from "./reviewEditor";
@@ -58,6 +75,52 @@ function useLoad<T>(key: string | null, load: () => Promise<T>): Load<T> | null 
     };
   }, [key]);
   return loaded !== null && loaded.key === key ? loaded.result : null;
+}
+
+const NO_COMMENTS: ReviewComment[] = [];
+const NO_THREADS: ReviewThread[] = [];
+
+/** The branch's draft comments (reloaded when ``refreshKey`` changes) and what adds, edits
+ * and deletes them: the list follows each write without asking the server again. */
+function useReviewDrafts(revisions: ReviewRevisions | null, branch: string, refreshKey: string) {
+  const [drafts, setDrafts] = useState<ReviewDrafts | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  useEffect(() => {
+    if (revisions === null) return;
+    let current = true;
+    fetchReviewDrafts({ ...revisions, branch })
+      .then((found) => {
+        if (!current) return;
+        setDrafts(found);
+        setProblem(null);
+      })
+      .catch((failure: unknown) => current && setProblem(failure instanceof Error ? failure.message : String(failure)));
+    return () => {
+      current = false;
+    };
+  }, [revisions, branch, refreshKey]);
+  const actions = useMemo<CommentActions>(
+    () => ({
+      add: async (comment) => {
+        if (revisions === null) throw new Error("The files are not listed yet.");
+        const added = await addReviewComment({ ...comment, repo: revisions.repo, branch, base: revisions.base, head: revisions.head });
+        setDrafts((previous) => previous && { ...previous, comments: [...previous.comments, added] });
+      },
+      edit: async (id, body) => {
+        const edited = await editReviewComment(id, body);
+        setDrafts(
+          (previous) =>
+            previous && { ...previous, comments: previous.comments.map((c) => (c.id === id ? { ...edited, outdated: c.outdated } : c)) },
+        );
+      },
+      remove: async (id) => {
+        await deleteReviewComment(id);
+        setDrafts((previous) => previous && { ...previous, comments: previous.comments.filter((c) => c.id !== id) });
+      },
+    }),
+    [revisions, branch],
+  );
+  return { drafts, problem, actions };
 }
 
 /** The file a definition is in, with the definition's line in view. */
@@ -389,6 +452,30 @@ export function ReviewPage({ counts }: { counts: Counts }) {
     [personal],
   );
 
+  // Draft comments, the PR's threads, and the review's outcome from the server's events.
+  const outcome = useApp((s) => s.reviewSubmits[`${repo}:${head}`]) ?? null;
+  const { drafts, problem: draftsProblem, actions } = useReviewDrafts(
+    revisions,
+    head,
+    `${outcome?.n ?? 0}|${headStatus?.load === "loaded" ? headStatus.pr : ""}|${verdicts}`,
+  );
+  const threads = useLoad(
+    requested === null || drafts?.target !== "pr" ? null : `threads|${repo}|${head}`,
+    () => fetchReviewThreads(Number(repo), head),
+  );
+  const commentsByPath = useMemo(
+    () => new Map(groupByPath(drafts?.comments ?? [], order).map((group) => [group.path, group.comments])),
+    [drafts, order],
+  );
+  const threadsByPath = useMemo(() => {
+    const found = new Map<string, ReviewThread[]>();
+    if (threads !== null && threads.state === "ready") {
+      for (const thread of threads.data.threads) found.set(thread.path, [...(found.get(thread.path) ?? []), thread]);
+    }
+    return found;
+  }, [threads]);
+  const [jump, setJump] = useState<ReviewJump | null>(null);
+
   const [definition, setDefinition] = useState<{ side: ReviewSide; target: ReviewDefinitionTarget } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const onDefinition = useCallback((side: ReviewSide, target: ReviewDefinitionTarget) => {
@@ -426,6 +513,13 @@ export function ReviewPage({ counts }: { counts: Counts }) {
     },
     [scrollTo],
   );
+  const jumpTo = (comment: ReviewComment): void => {
+    goTo(comment.path);
+    if (comment.side === "file") return;
+    const target = { path: comment.path, side: comment.side, line: comment.start_line };
+    setJump(target);
+    setTimeout(() => setJump((current) => (current === target ? null : current)), PIN_MS);
+  };
   const open = (path: string): void => {
     setDefinition(null);
     setProblem(null);
@@ -511,13 +605,26 @@ export function ReviewPage({ counts }: { counts: Counts }) {
             onOpen={open}
           />
           <div className="review-body" ref={body}>
-            <section className="review-conversation">
-              <strong>Review conversation</strong>
-              <span className="muted">
-                This view is for reading. To comment or approve, open the branch in Crit.
-              </span>
-            </section>
+            <ReviewSummary
+              drafts={drafts}
+              order={order}
+              outcome={outcome}
+              inView={active ?? (file === "" ? null : file)}
+              onJump={jumpTo}
+              onSubmit={(verdict: ReviewVerdict, summary, path) =>
+                submitReview({
+                  repo: Number(repo),
+                  branch: head,
+                  base: revisions?.base ?? "",
+                  head: revisions?.head ?? "",
+                  verdict,
+                  summary,
+                  path,
+                })
+              }
+            />
             {problem !== null ? <div className="notice">{problem}</div> : null}
+            {draftsProblem !== null ? <div className="notice">{draftsProblem}</div> : null}
             {total === 0 ? <div className="empty">No changes.</div> : null}
             {loader !== null && revisions !== null
               ? ordered.map((changed) => (
@@ -529,6 +636,10 @@ export function ReviewPage({ counts }: { counts: Counts }) {
                     layout={layout}
                     viewed={isViewed(marks, changed)}
                     near={near.has(changed.path)}
+                    comments={commentsByPath.get(changed.path) ?? NO_COMMENTS}
+                    threads={threadsByPath.get(changed.path) ?? NO_THREADS}
+                    actions={actions}
+                    jump={jump !== null && jump.path === changed.path ? jump : null}
                     onViewed={markViewed}
                     register={register}
                     onDefinition={onDefinition}

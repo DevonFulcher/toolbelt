@@ -76,8 +76,17 @@ with its status and paths (`RevisionPair.file_diffs`). So:
 The page sends the hash it showed; a decision for a diff that has changed since
 is refused ("reload it"). The task is approved when **every file of its current
 diff is approved** (an empty diff is not). A request for changes to one file
-blocks only that file: the task stays in personal review. Line-level comments
-are not supported.
+blocks only that file: the task stays in personal review.
+
+The Review view's **summary panel** (see [diff review](diff-review.md#comments-and-a-verdict))
+extends this without a new endpoint family: you can comment on lines of the diff,
+and **Approve all files** and **Request changes** there go through the same
+decisions as the bar above, with the panel's summary and the comments composed
+into the note (`path:line: text`, one per comment). Approve all files approves every
+file; Request changes goes to each file that has comments, or to the file in view
+when none has one. The comments are cleared once the verdict is recorded. The
+decisions are still per file and per diff hash; the comments are only text in the
+note.
 
 ## 3. Publish
 
@@ -118,5 +127,5 @@ validate run carries its result in the tooltip.
 
 ## Not included
 
-Triggering validation automatically, inferring that a branch is ready,
-line-level review comments, and CI.
+Triggering validation automatically, inferring that a branch is ready, and CI.
+A comment's lines are not kept with a decision: they are in its note.

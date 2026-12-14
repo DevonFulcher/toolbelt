@@ -3,7 +3,7 @@
 import { python } from "@codemirror/lang-python";
 import { EditorState, type Extension } from "@codemirror/state";
 import { oneDark } from "@codemirror/theme-one-dark";
-import { EditorView, hoverTooltip, lineNumbers } from "@codemirror/view";
+import { type BlockInfo, EditorView, hoverTooltip, lineNumbers } from "@codemirror/view";
 import { fetchReviewDefinition, fetchReviewHover, type ReviewRevisions, type ReviewSide } from "../api/client";
 import type { ReviewDefinitionTarget } from "../api/generated";
 
@@ -11,12 +11,16 @@ export const isPython = (path: string): boolean => path.endsWith(".py");
 
 const prefersDark = (): boolean => window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false;
 
-export function readOnlyExtensions(path: string): Extension[] {
+/** ``onLineNumber``: what a click on a line number does (it returns whether it handled it). */
+export function readOnlyExtensions(
+  path: string,
+  onLineNumber?: (view: EditorView, line: BlockInfo, event: Event) => boolean,
+): Extension[] {
   return [
     EditorState.readOnly.of(true),
     EditorView.editable.of(false),
     EditorView.lineWrapping,
-    lineNumbers(),
+    lineNumbers(onLineNumber === undefined ? {} : { domEventHandlers: { mousedown: onLineNumber } }),
     isPython(path) ? python() : [],
     prefersDark() ? oneDark : [],
   ];
