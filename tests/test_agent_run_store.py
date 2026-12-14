@@ -112,3 +112,22 @@ def test_a_setting_reads_its_default_until_it_is_set(tmp_path: Path):
 
     assert store.get_setting("agents_enabled", "default") == "false"
     assert store.get_setting("other", "default") == "x"
+
+
+def test_a_run_keeps_every_issue_it_was_started_for_in_order(tmp_path: Path):
+    store = StackStore(tmp_path / "stacks.db")
+    store.start_agent_run(
+        task_id="t1",
+        repo_id=1,
+        branch="devon/a",
+        trigger="resolve_comments",
+        head_sha="abc123",
+        model="claude-sonnet-5-5",
+        at=T0,
+        issues=("resolve_comments", "fix_ci"),
+    )
+    start(store, task_id="t2")
+
+    by_task = {run.task_id: run for run in store.agent_runs()}
+    assert by_task["t1"].issues == ("resolve_comments", "fix_ci")
+    assert by_task["t2"].issues == ()

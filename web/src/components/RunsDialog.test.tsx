@@ -17,6 +17,7 @@ const run = (id: string, state: AgentRunInfo["state"] = "succeeded"): AgentRunIn
   repo: "api",
   branch: "devon/c",
   trigger: "fix_ci",
+  issues: [],
   model: "claude-haiku-5-5",
   state,
   started_at: "2026-10-13T16:50:00+00:00",

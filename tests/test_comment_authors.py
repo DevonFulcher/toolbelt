@@ -364,7 +364,7 @@ def test_the_sdk_model_reads_the_models_json_and_its_cost() -> None:
     assert judgement.answers[first.key].verdict == "human"
     assert judgement.answers[second.key].verdict == "ai"
     assert [entry["login"] for entry in seen["prompt"]] == ["sam", "sam"]
-    assert seen["options"].model == AgentLimits().model
+    assert seen["options"].model == AgentLimits().classify_model
     assert seen["options"].tools == []
     assert seen["options"].max_budget_usd == AgentLimits().classify_call_usd
 

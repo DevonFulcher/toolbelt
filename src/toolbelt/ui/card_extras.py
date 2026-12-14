@@ -347,6 +347,7 @@ def build_card_extras(
                     if decision
                     else None,
                     trigger=decision.trigger if decision else None,  # type: ignore[arg-type]
+                    issues=list(decision.issues) if decision else [],  # type: ignore[arg-type]
                     reason=reason_info(decision.reason)
                     if decision and decision.reason
                     else None,

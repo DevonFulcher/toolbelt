@@ -25,6 +25,10 @@ export const TRIGGER_LABEL: Record<AgentTrigger, string> = {
   work: "Chat on a task",
 };
 
+/** The job a run or decision covers: every issue it takes on (the trigger alone when there are none). */
+export const jobsLabel = (trigger: AgentTrigger, issues: AgentTrigger[] = []): string =>
+  (issues.length > 0 ? issues : [trigger]).map((issue) => TRIGGER_LABEL[issue]).join(" + ");
+
 export const RUN_TONE: Record<AgentRunInfo["state"], Tone> = {
   running: "purple",
   succeeded: "green",
@@ -154,7 +158,7 @@ function AgentCard({
       </Group>
       <Group id="pr" title="Agent">
         <Field id="next" label="Would do">
-          {TRIGGER_LABEL[decision.trigger]}
+          {jobsLabel(decision.trigger, decision.issues)}
         </Field>
         <Field id="task" label="Status">
           {decision.reason === null ? (
@@ -387,7 +391,7 @@ function AgentsBody({ data, reload }: { data: Agents; reload: () => void }) {
               {data.runs.map((run) => (
                 <tr key={run.run_id}>
                   <td>{`${run.repo}: ${run.branch}`}</td>
-                  <td>{TRIGGER_LABEL[run.trigger]}</td>
+                  <td>{jobsLabel(run.trigger, run.issues)}</td>
                   <td>{when(run.started_at)}</td>
                   <td>
                     <span className={`pill tone-${RUN_TONE[run.state]}`}>{RUN_TEXT[run.state]}</span>

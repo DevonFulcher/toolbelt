@@ -11,6 +11,7 @@ from pydantic import ValidationError
 from toolbelt.autonomous_agents.eligibility import (
     TaskFacts,
     World,
+    agent_issues,
     agent_trigger,
     decide,
     global_blockers,
@@ -326,7 +327,7 @@ def test_limits_default_to_conservative_values():
     limits = AgentLimits()
 
     assert (limits.model, limits.run_usd, limits.run_turns) == (
-        "claude-haiku-5-5",
+        "claude-sonnet-5-5",
         0.25,
         40,
     )
@@ -609,3 +610,39 @@ def test_a_bots_comments_are_held_back_like_any_other_trigger():
         reason_code(task(action_kind="resolve_comments", bot_reviews=3), world())
         == "thrash"
     )
+
+
+def test_every_issue_of_an_open_pr_is_listed_in_the_order_they_are_worked():
+    everything = open_with_bot_threads(has_conflicts=True, ci=CiState.FAILED)
+
+    assert agent_issues(everything, NOW) == (
+        "resolve_conflicts",
+        "resolve_comments",
+        "fix_ci",
+    )
+    assert agent_issues(open_with_bot_threads(ci=CiState.FAILED), NOW) == (
+        "resolve_comments",
+        "fix_ci",
+    )
+    assert agent_issues(open_with_bot_threads(has_conflicts=True), NOW) == (
+        "resolve_conflicts",
+        "resolve_comments",
+    )
+
+
+def test_failing_ci_alone_is_the_one_issue_and_nothing_gives_none():
+    failing = BranchStatus(
+        pr=PrState.OPEN, ci=CiState.FAILED, review=ReviewState.NONE, url="u"
+    )
+    green = replace(failing, ci=CiState.SUCCESS, review=ReviewState.APPROVED)
+
+    assert agent_issues(failing, NOW) == ("fix_ci",)
+    assert agent_issues(green, NOW) == ()
+    assert agent_issues(open_with_bot_threads(pr=PrState.DRAFT), NOW) == ()
+
+
+def test_the_first_issue_is_what_agent_trigger_would_say_unless_a_later_kind_outranks_it():
+    status = open_with_bot_threads(ci=CiState.FAILED)
+
+    assert agent_trigger(status, NOW) == "fix_ci"
+    assert agent_issues(status, NOW)[0] == "resolve_comments"

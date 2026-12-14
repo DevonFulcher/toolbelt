@@ -148,13 +148,13 @@ def parse_answers(text: str, refs: dict[str, CommentKey]) -> dict[CommentKey, An
 
 
 class SdkCommentModel(CommentModel):
-    """The agents' model asked through the Claude Agent SDK: one turn, no
+    """The agents' classify model asked through the Claude Agent SDK: one turn, no
     tools, no settings, signed in as Claude Code is."""
 
     def __init__(
         self, limits: AgentLimits, *, workdir: Path, query: Query | None = None
     ) -> None:
-        self.name = limits.model
+        self.name = limits.classify_model
         self._limits = limits
         self._workdir = workdir
         self._query = query
@@ -175,7 +175,7 @@ class SdkCommentModel(CommentModel):
         )
         self._workdir.mkdir(parents=True, exist_ok=True)
         options = ClaudeAgentOptions(
-            model=self._limits.model,
+            model=self._limits.classify_model,
             cwd=str(self._workdir),
             max_turns=1,
             max_budget_usd=self._limits.classify_call_usd,

@@ -1160,6 +1160,9 @@ class AgentDecision(Model):
     repo: str
     branch: str
     trigger: AgentTrigger
+    #: Everything one run would take on, in the order it works them
+    #: (``trigger`` is the first).
+    issues: list[AgentTrigger]
     #: ``None``: an agent may start on it now.
     reason: AgentReason | None
     decided_at: str
@@ -1179,6 +1182,9 @@ class AgentRunInfo(Model):
     repo: str
     branch: str
     trigger: AgentTrigger
+    #: Every issue the run was started for, in the order it works them
+    #: (``trigger`` is the first); empty for a run of another job.
+    issues: list[AgentTrigger]
     model: str
     state: AgentRunState
     started_at: str
@@ -1270,6 +1276,9 @@ class CardAgent(Model):
     #: be asked (merge conflicts only): how many seconds old that lookup is.
     from_saved_lookup_seconds: float | None
     trigger: AgentTrigger | None
+    #: Everything one run would take on, in the order it works them (empty
+    #: without an action).
+    issues: list[AgentTrigger]
     #: Why no agent is on the task (``working``: one is); ``None`` with an
     #: action: one may start on it.
     reason: AgentReason | None

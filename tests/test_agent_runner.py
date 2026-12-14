@@ -444,6 +444,40 @@ def test_each_trigger_has_its_own_task_and_prompt():
     assert "resolve the merge conflicts" in build_prompt(decision("resolve_conflicts"))
 
 
+def test_a_run_for_several_issues_gets_every_task_in_order_and_a_prompt_naming_all():
+    several = decision(
+        "resolve_conflicts",
+        issues=("resolve_conflicts", "resolve_comments", "fix_ci"),
+    )
+
+    text = build_instructions(several, LIMITS)
+    prompt = build_prompt(several)
+
+    assert "this PR has 3 issues" in text
+    assert "save` once" in text or "single `toolbelt git save`" in text
+    assert "why (and what a person must do)" in text
+    positions = [
+        text.index("resolve the merge conflicts"),
+        text.index("deal with the unresolved review comments"),
+        text.index("fix the failing CI"),
+    ]
+    assert positions == sorted(positions)
+    assert (
+        "resolve the merge conflicts" in prompt
+        and "deal with the unresolved review comments" in prompt
+        and "fix the failing CI" in prompt
+    )
+
+
+def test_a_run_for_one_issue_is_told_nothing_about_several():
+    text = build_instructions(decision("fix_ci", issues=("fix_ci",)), LIMITS)
+
+    assert "Your tasks:" not in text
+    assert "fix the failing CI on this PR: branch" in build_prompt(
+        decision("fix_ci", issues=("fix_ci",))
+    )
+
+
 def test_a_report_with_a_summary_is_recorded_as_that_summary(tmp_path: Path):
     message = (
         "Long account of everything.\n"

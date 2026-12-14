@@ -33,6 +33,7 @@ def run_info(run: AgentRun, repo_names: dict[int, str]) -> api.AgentRunInfo:
         else repo_names.get(run.repo_id, "?"),
         branch=run.branch,
         trigger=run.trigger,  # type: ignore[arg-type]
+        issues=list(run.issues),  # type: ignore[arg-type]
         model=run.model,
         state=run.state,  # type: ignore[arg-type]
         started_at=run.started_at.isoformat(),
@@ -102,6 +103,7 @@ def build_agents(
                 repo=d.repo,
                 branch=d.branch,
                 trigger=d.trigger,  # type: ignore[arg-type]
+                issues=list(d.issues),  # type: ignore[arg-type]
                 reason=reason_info(d.reason) if d.reason else None,
                 decided_at=d.decided_at.isoformat(),
                 can_override=d.can_override,

@@ -196,6 +196,27 @@ _TASKS = {
 }
 
 
+_SEVERAL = """\
+## Your tasks: this PR has {count} issues
+
+Do all of them in this one run, in this order: {order}. Their sections follow, \
+in that order. Read the whole of this prompt before you start.
+
+- Make every fix first. Where a section says to run the checks or push, do that \
+once, after the last fix, with a single `toolbelt git save`, not once per issue. \
+(Resolving conflicts has to push first only when `toolbelt git sync` itself \
+does.)
+- Some issues are not fixable by this PR: a CI failure the diff did not cause \
+and the repo does not own (a shared service, platform tooling, a registry, \
+GitHub Actions), or a comment you cannot judge. Do not loop on one: follow its \
+section's rules once (investigate, re-run a flaky job, name the owner), say \
+what you found, and go on to the others. A failure like that never keeps the \
+other issues from being finished.
+- In your report, say for each issue whether you fixed it, and for each one you \
+could not, why (and what a person must do) in `needs_human`.
+"""
+
+
 def _where_rule(decision: Decision) -> str:
     if decision.approved:
         return (
@@ -364,6 +385,12 @@ Do not use more than {turns} turns or about {minutes} minutes in one turn.
 """
 
 
+def _issues(decision: Decision) -> tuple[str, ...]:
+    """What a PR run covers; a decision made without ``issues`` covers its
+    ``trigger``."""
+    return decision.issues or (decision.trigger,)
+
+
 def build_instructions(decision: Decision, limits: AgentLimits) -> str:
     """The text appended to Claude Code's own system prompt for this run."""
     if decision.trigger == WORK:
@@ -393,7 +420,14 @@ def build_instructions(decision: Decision, limits: AgentLimits) -> str:
         turns=limits.run_turns,
         minutes=limits.run_timeout_seconds // 60,
     )
-    return "\n".join([general, _TASKS[decision.trigger], _REPORT])
+    issues = _issues(decision)
+    sections = [_TASKS[issue] for issue in issues]
+    if len(issues) > 1:
+        order = ", ".join(
+            _PROMPTS[issue].removesuffix(" on this PR") for issue in issues
+        )
+        sections.insert(0, _SEVERAL.format(count=len(issues), order=order))
+    return "\n".join([general, *sections, _REPORT])
 
 
 _PROMPTS = {
@@ -416,9 +450,17 @@ def build_prompt(decision: Decision) -> str:
             f"Please validate branch `{decision.branch}` against "
             f"`{decision.base_ref or 'main'}`. Follow the instructions you were given."
         )
+    issues = _issues(decision)
+    where = f"`{decision.branch}`, {decision.pr_url or 'its PR'}"
+    if len(issues) == 1:
+        return (
+            f"Please {_PROMPTS[issues[0]]}: branch {where}. "
+            "Follow the instructions you were given."
+        )
+    jobs = "; ".join(_PROMPTS[issue].removesuffix(" on this PR") for issue in issues)
     return (
-        f"Please {_PROMPTS[decision.trigger]}: branch `{decision.branch}`, "
-        f"{decision.pr_url or 'its PR'}. Follow the instructions you were given."
+        f"Please do all of these on this PR, in one run: {jobs}. Branch: {where}. "
+        "Follow the instructions you were given."
     )
 
 

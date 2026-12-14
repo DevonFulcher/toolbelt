@@ -3,7 +3,7 @@
 // right. Opened by the Runs button of a card.
 import { useState } from "react";
 import type { AgentRunInfo } from "../api/generated";
-import { ChatLink, RUN_TEXT, RUN_TONE, TRIGGER_LABEL, runCost, when } from "./AgentsView";
+import { ChatLink, RUN_TEXT, RUN_TONE, jobsLabel, runCost, when } from "./AgentsView";
 import { Dialog } from "./Dialog";
 import { Pill } from "./presentation";
 import { RunTranscript } from "./runChat/RunTranscript";
@@ -28,7 +28,7 @@ export function RunsDialog({ branch, runs, onClose }: { branch: string; runs: Ag
               >
                 <span className="run-item-what">
                   <Pill tone={RUN_TONE[candidate.state]}>{RUN_TEXT[candidate.state]}</Pill>
-                  {` ${TRIGGER_LABEL[candidate.trigger]}`}
+                  {` ${jobsLabel(candidate.trigger, candidate.issues)}`}
                 </span>
                 <span className="muted">{`${when(candidate.started_at)} · ${runCost(candidate.cost_usd)}`}</span>
               </button>
@@ -40,7 +40,7 @@ export function RunsDialog({ branch, runs, onClose }: { branch: string; runs: Ag
             <Fact label="State">
               <Pill tone={RUN_TONE[run.state]}>{RUN_TEXT[run.state]}</Pill>
             </Fact>
-            <Fact label="What it did">{TRIGGER_LABEL[run.trigger]}</Fact>
+            <Fact label="What it did">{jobsLabel(run.trigger, run.issues)}</Fact>
             <Fact label="Started">{when(run.started_at)}</Fact>
             <Fact label="Finished">{run.ended_at ? when(run.ended_at) : "not yet"}</Fact>
             <Fact label="Cost">{runCost(run.cost_usd)}</Fact>

@@ -316,6 +316,7 @@ export interface AgentDecision {
   can_override: boolean;
   decided_at: string;
   id: string;
+  issues: AgentTrigger[];
   reason: AgentReason | null;
   repo: string;
   start_error: string | null;
@@ -341,6 +342,7 @@ export interface AgentRunInfo {
   ended_at: string | null;
   error: string | null;
   id: string;
+  issues: AgentTrigger[];
   model: string;
   repo: string;
   result: ValidateResult | null;
@@ -1303,6 +1305,7 @@ export interface CardAgent {
   fetch_failure: CardFetchFailure | null;
   from_saved_lookup_seconds: number | null;
   has_action: boolean;
+  issues: AgentTrigger[];
   latest_run: AgentRunInfo | null;
   reason: AgentReason | null;
   recent_runs: AgentRunInfo[];

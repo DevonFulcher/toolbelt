@@ -364,6 +364,7 @@ class AgentRunner:
                     session_id=session_id,
                     proposal_id=proposal_id,
                     work_item_id=work_item_id,
+                    issues=decision.issues,
                 )
             finally:
                 store.close()

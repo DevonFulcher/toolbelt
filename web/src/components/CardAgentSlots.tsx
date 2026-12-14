@@ -5,7 +5,7 @@ import { useCallback, useState } from "react";
 import { startAgentRun, stopAgentRun, validateTask } from "../api/client";
 import type { AgentRunInfo, BranchExtras, CardValidation } from "../api/generated";
 import { formatUsd } from "../logic/spendFormat";
-import { ChatLink, RUN_TEXT, RUN_TONE, TRIGGER_LABEL, reasonText, runCost, when } from "./AgentsView";
+import { ChatLink, RUN_TEXT, RUN_TONE, jobsLabel, reasonText, runCost, when } from "./AgentsView";
 import { RunsDialog } from "./RunsDialog";
 import { Age, Pill, PillButton } from "./presentation";
 
@@ -17,7 +17,7 @@ type SlotProps = { id: string; label: string; state?: "ok" | "na" | "gap"; child
 export function RunDetail({ run }: { run: AgentRunInfo }) {
   return (
     <>
-      {` ${TRIGGER_LABEL[run.trigger]}`}
+      {` ${jobsLabel(run.trigger, run.issues)}`}
       {run.state === "running" && (
         <span className="muted">
           {" for "}
@@ -88,7 +88,7 @@ export function AgentSlots({
           <span className="muted">nothing for an agent to do</span>
         ) : agent.reason === null ? (
           <>
-            <span className="agent-ready">{`may ${TRIGGER_LABEL[agent.trigger ?? "fix_ci"].toLowerCase()} now`}</span>
+            <span className="agent-ready">{`may ${jobsLabel(agent.trigger ?? "fix_ci", agent.issues).toLowerCase()} now`}</span>
             <SavedLookupNote seconds={agent.from_saved_lookup_seconds} />{" "}
             <PillButton disabled={busy} onClick={() => act(() => startAgentRun(branchId))}>
               {busy ? "Starting…" : "Run an agent now"}
@@ -96,7 +96,7 @@ export function AgentSlots({
           </>
         ) : (
           <>
-            <span className="agent-blocked">{`${TRIGGER_LABEL[agent.trigger ?? "fix_ci"]}: ${reasonText(agent.reason)}`}</span>
+            <span className="agent-blocked">{`${jobsLabel(agent.trigger ?? "fix_ci", agent.issues)}: ${reasonText(agent.reason)}`}</span>
             <SavedLookupNote seconds={agent.from_saved_lookup_seconds} />{" "}
             {agent.can_override && (
               <PillButton disabled={busy} onClick={() => act(() => startAgentRun(branchId))}>

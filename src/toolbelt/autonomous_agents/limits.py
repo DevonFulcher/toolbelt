@@ -43,7 +43,10 @@ WORK = "work"
 class AgentLimits(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    model: str = "claude-haiku-5-5"
+    model: str = "claude-sonnet-5-5"
+    #: The model that classifies who wrote a PR comment (``ui.comment_authors``):
+    #: a short judgement of a few comments, so the cheaper one.
+    classify_model: str = "claude-haiku-5-5"
     #: A proposer run reads several systems and writes long proposals, so it
     #: gets a better model and more room than a run on one PR.
     propose_model: str = "claude-sonnet-5-5"

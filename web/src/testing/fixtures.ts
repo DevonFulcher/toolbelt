@@ -154,6 +154,7 @@ export function branchExtras(id: string, overrides: Partial<BranchExtras> = {}):
       has_action: false,
       fetch_failure: null, from_saved_lookup_seconds: null,
       trigger: null,
+      issues: [],
       reason: null,
       can_override: false,
       starting: false,

@@ -75,6 +75,7 @@ describe("the agents view", () => {
             repo: "api",
             branch: "devon/d",
             trigger: "fix_ci",
+            issues: [],
             reason: { code: "draft", text: "The PR is a draft: agents leave drafts to you.", until: null },
             decided_at: base.decisions[0].decided_at,
             can_override: true, starting: false, start_error: null,

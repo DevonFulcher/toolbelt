@@ -48,7 +48,7 @@ login.
 
 ## Cost and switches
 
-The model is the agents' (`agents.model`, `claude-haiku-5-5`), asked through the
+The model is the agents' classify model (`agents.classify_model`, `claude-haiku-5-5`), asked through the
 Claude Agent SDK with no tools and signed in as Claude Code is: no new secret.
 A request costs a fraction of a cent for a few comments.
 

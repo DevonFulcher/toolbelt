@@ -189,6 +189,39 @@ def test_only_tasks_whose_next_action_is_an_agents_get_a_decision():
     }
 
 
+def test_a_branch_with_conflicts_comments_and_failing_ci_gets_one_decision_for_all_three():
+    r = rig(
+        a=PrSnapshot(status(has_conflicts=True, open_comments=2, bot_comments=2), None)
+    )
+
+    r.tick()
+
+    assert len(r.dispatcher.decisions) == 1
+    decision = r.decision("a")
+    assert decision.trigger == "resolve_conflicts"
+    assert decision.issues == ("resolve_conflicts", "resolve_comments", "fix_ci")
+    assert r.launched == ["a"]
+
+
+def test_failing_ci_alone_is_one_issue_as_before():
+    r = rig(a=PrSnapshot(status(), None))
+
+    r.tick()
+
+    assert r.decision("a").trigger == "fix_ci"
+    assert r.decision("a").issues == ("fix_ci",)
+
+
+def test_a_bots_comments_and_failing_ci_are_taken_together_in_one_run():
+    r = rig(a=PrSnapshot(status(open_comments=1, bot_comments=1), None))
+
+    r.tick()
+
+    assert r.decision("a").issues == ("resolve_comments", "fix_ci")
+    assert r.decision("a").trigger == "resolve_comments"
+    assert r.launched == ["a"]
+
+
 def test_a_task_an_agent_may_start_on_has_no_reason_and_is_launched():
     r = rig(a=PrSnapshot(status(), None))
 

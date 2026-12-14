@@ -34,6 +34,7 @@ from toolbelt.autonomous_agents.eligibility import (
     Reason,
     TaskFacts,
     World,
+    agent_issues,
     agent_trigger,
     chat_blocker,
     decide,
@@ -118,6 +119,10 @@ class Decision:
     brief: str | None = None
     #: The work item a chat is for (``WORK`` runs).
     work_item_id: str | None = None
+    #: Every issue the run covers, in the order the agent works them
+    #: (``trigger`` is the first): conflicts, comments, CI. Empty for a run of
+    #: another job (validate, implement, work).
+    issues: tuple[str, ...] = ()
 
     @property
     def may_start(self) -> bool:
@@ -421,11 +426,10 @@ class Dispatcher:
                 continue
             # Validate and implement runs work on a branch with no PR.
             on_branch = prior.trigger in (VALIDATE, IMPLEMENT, WORK)
-            trigger = (
-                prior.trigger
-                if on_branch
-                else agent_trigger(snapshot.status, self._wall_clock())
+            issues = (
+                () if on_branch else agent_issues(snapshot.status, self._wall_clock())
             )
+            trigger = prior.trigger if on_branch else next(iter(issues), None)
             if not on_branch and (
                 snapshot.status.pr is not PrState.OPEN or trigger != prior.trigger
             ):
@@ -766,9 +770,10 @@ class Dispatcher:
         override: bool = False,
     ) -> Decision | None:
         # The action the branch has on its own, whoever holds it.
-        trigger = agent_trigger(snapshot.status, self._wall_clock())
-        if trigger is None:
+        issues = agent_issues(snapshot.status, self._wall_clock())
+        if not issues:
             return None
+        trigger = issues[0]
         task = item.task
         state = self._inspect(item)
         if not state.exists:
@@ -778,6 +783,7 @@ class Dispatcher:
                 repo=task.repo_name,
                 branch=task.branch,
                 trigger=trigger,
+                issues=issues,
                 reason=Reason(
                     "no_worktree",
                     "There is no local branch of this name to work on.",
@@ -793,6 +799,7 @@ class Dispatcher:
             repo=task.repo_name,
             branch=task.branch,
             trigger=trigger,
+            issues=issues,
             reason=reason,
             can_override=reason is not None
             and decide(facts, world, override=True) is None,

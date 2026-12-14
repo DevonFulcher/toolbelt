@@ -23,9 +23,14 @@ from toolbelt.autonomous_agents.limits import (
     AgentLimits,
 )
 from toolbelt.autonomous_agents.screen import ScreenState
-from toolbelt.git.stack.status import BranchStatus, PrState
+from toolbelt.git.stack.status import BranchStatus, CiState, PrState
 from toolbelt.git.stack.store import AgentRun
-from toolbelt.ui.next_action import RESOLVE_COMMENTS, next_action
+from toolbelt.ui.next_action import (
+    FIX_CI,
+    RESOLVE_COMMENTS,
+    RESOLVE_CONFLICTS,
+    next_action,
+)
 
 type ReasonCode = Literal[
     "disabled",
@@ -142,6 +147,29 @@ def agent_trigger(status: BranchStatus, now: datetime) -> str | None:
     if status.pr is PrState.OPEN and status.bot_comments > 0:
         return RESOLVE_COMMENTS
     return None
+
+
+def agent_issues(status: BranchStatus, now: datetime) -> tuple[str, ...]:
+    """Everything an agent has to do on the branch at once: the branch's own
+    trigger (``agent_trigger``) and, on an open PR, every other thing wrong
+    with it (merge conflicts, a bot's unresolved comments, failing CI), in the
+    order they are worked (``TRIGGERS``: conflicts, comments, CI). One run
+    takes them all, so a failure an agent cannot fix does not keep the others
+    waiting for a run of their own. Empty when the branch has no trigger: a PR
+    whose only trouble is not an agent's (changes requested, say) stays alone
+    even if its CI also fails."""
+    trigger = agent_trigger(status, now)
+    if trigger is None:
+        return ()
+    found = {trigger}
+    if status.pr is PrState.OPEN:
+        if status.has_conflicts:
+            found.add(RESOLVE_CONFLICTS)
+        if status.bot_comments > 0:
+            found.add(RESOLVE_COMMENTS)
+        if status.ci is CiState.FAILED:
+            found.add(FIX_CI)
+    return tuple(kind for kind in TRIGGERS if kind in found)
 
 
 def working_days_between(start: date, end: date) -> int:

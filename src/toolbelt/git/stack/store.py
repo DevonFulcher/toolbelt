@@ -918,6 +918,11 @@ _MIGRATIONS: list[tuple[str, ...]] = [
         "CREATE INDEX parks_by_task ON parks (task_id, id)",
         "CREATE INDEX parks_active ON parks (repo_id, branch) WHERE ended_at IS NULL",
     ),
+    (
+        # Every issue a PR run was started for (``trigger`` is the first of
+        # them), comma separated in the order the agent works them.
+        "ALTER TABLE agent_runs ADD COLUMN issues TEXT",
+    ),
 ]
 
 
@@ -1267,6 +1272,9 @@ class AgentRun:
     slots: int | None = None
     #: The work item a chat session was started from (``None``: not one).
     work_item_id: str | None = None
+    #: Every issue of the PR the run was started for, in the order the agent
+    #: works them; ``trigger`` is the first. Empty for a run of another job.
+    issues: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -1441,6 +1449,7 @@ def _agent_run(r: sqlite3.Row) -> AgentRun:
         proposal_id=r["proposal_id"],
         slots=r["slots"],
         work_item_id=r["work_item_id"],
+        issues=tuple(r["issues"].split(",")) if r["issues"] else (),
     )
 
 
@@ -2167,6 +2176,7 @@ class StackStore:
         proposal_id: str | None = None,
         slots: int | None = None,
         work_item_id: str | None = None,
+        issues: tuple[str, ...] = (),
     ) -> str:
         """Record that a run has started; returns its id. ``session_id`` is
         the Claude session it will use, when known up front (so the session's
@@ -2176,8 +2186,8 @@ class StackStore:
             conn.execute(
                 "INSERT INTO agent_runs (run_id, task_id, repo_id, branch, "
                 "trigger, head_sha, model, state, started_at, session_id, "
-                "resumed_from, proposal_id, slots, work_item_id) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, ?, ?)",
+                "resumed_from, proposal_id, slots, work_item_id, issues) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, ?, ?, ?)",
                 (
                     run_id,
                     task_id,
@@ -2192,6 +2202,7 @@ class StackStore:
                     proposal_id,
                     slots,
                     work_item_id,
+                    ",".join(issues),
                 ),
             )
         return run_id

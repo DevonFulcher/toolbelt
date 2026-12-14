@@ -119,6 +119,12 @@
         "id": {
           "type": "string"
         },
+        "issues": {
+          "items": {
+            "$ref": "#/$defs/AgentTrigger"
+          },
+          "type": "array"
+        },
         "reason": {
           "anyOf": [
             {
@@ -154,6 +160,7 @@
         "repo",
         "branch",
         "trigger",
+        "issues",
         "reason",
         "decided_at",
         "can_override",
@@ -309,6 +316,12 @@
         "id": {
           "type": "string"
         },
+        "issues": {
+          "items": {
+            "$ref": "#/$defs/AgentTrigger"
+          },
+          "type": "array"
+        },
         "model": {
           "type": "string"
         },
@@ -367,6 +380,7 @@
         "repo",
         "branch",
         "trigger",
+        "issues",
         "model",
         "state",
         "started_at",
@@ -1354,6 +1368,12 @@
         "has_action": {
           "type": "boolean"
         },
+        "issues": {
+          "items": {
+            "$ref": "#/$defs/AgentTrigger"
+          },
+          "type": "array"
+        },
         "latest_run": {
           "anyOf": [
             {
@@ -1415,6 +1435,7 @@
         "fetch_failure",
         "from_saved_lookup_seconds",
         "trigger",
+        "issues",
         "reason",
         "can_override",
         "starting",

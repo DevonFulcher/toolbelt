@@ -54,6 +54,28 @@ in the table above holds back this work too: a question you have not answered
 (deciding), a dirty or mid-merge worktree, no worktree, a claim, thrash (3 or
 more bot reviews, or CI failed on 3 or more commits) and the limits.
 
+### All of a branch's issues go to one run
+
+A branch can have several issues at once: merge conflicts, a bot's unresolved
+comments, failing CI. The dispatcher gathers every one of them before it
+starts (`eligibility.agent_issues`) and starts **one** run that is told about
+all of them, in this order: conflicts, then comments, then CI. The decision's
+`trigger` is the first of them (what the run is recorded under and what the
+per-commit limit counts); `issues` lists all. The agent makes every fix first
+and saves once, and for an issue it cannot fix (a CI failure the diff did not
+cause and the repo does not own, say) it follows that issue's rules once, says
+why in its report (`needs_human`) and goes on to the rest, instead of looping on
+it. So a CI failure no agent can fix does not use up the run budget before the
+bot comments are reached. The card, the Agents view and the run dialog show
+every issue a run covers ("Resolve comments + Fix / re-run CI"). Limits and
+thrash are counted per run, as before. A branch whose only trouble is one thing
+(CI alone) behaves exactly as before.
+
+A branch whose CI keeps failing is still held back as a whole by the thrash
+guard. Nothing yet records that an earlier run reported a failing CI as not
+fixable, so a CI failure alone is not skipped for that reason; that would need
+the run's `needs_human` stored.
+
 ### When GitHub cannot be asked
 
 A task whose PR lookup fails (GitHub rate limited or down) is normally left
@@ -92,7 +114,7 @@ Defaults are conservative; override any of them in `agents:` of
 
 | | default |
 | --- | --- |
-| model | `claude-haiku-5-5` (no escalation, no subagents) |
+| model | `claude-sonnet-5-5` (no escalation, no subagents); the comment-author classifier uses `classify_model`, `claude-haiku-5-5` |
 | one run | $0.25, 40 turns, 15 minutes |
 | one task | 2 runs of the same job per commit, 3 per 24 hours, $0.50 per 24 hours |
 | all agents | $3 per 24 hours, $30 per month (separate from the account's own limit) |
@@ -121,7 +143,8 @@ them as its work. It ends with a one-line JSON report.
 
 ## What is recorded
 
-* Each run is a row in `agent_runs`: the task, the trigger, the head commit,
+* Each run is a row in `agent_runs`: the task, the trigger and every issue it
+  was started for (`issues`), the head commit,
   state, turns, the SDK's own cost and tokens, the agent's summary or the
   error. Runs still marked running when `tt ui` stops are marked abandoned.
 * While it works, a run holds a claim file (`auto.<run id>`, contract v2, see
