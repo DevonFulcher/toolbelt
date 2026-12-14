@@ -50,7 +50,7 @@ export const VALUE_FILTERS: readonly FilterKey[] = [
  * nothing), "" for any.
  */
 export type BlockersFilter = "" | Blocker | "none";
-export const BLOCKERS_FILTERS: readonly Blocker[] = ["me", "agent", "autonomous", "ci", "teammates"];
+export const BLOCKERS_FILTERS: readonly Blocker[] = ["me", "parked", "agent", "autonomous", "ci", "teammates"];
 
 /**
  * The saved filters of the Branches view: buttons that set the Blockers filter,
@@ -59,6 +59,7 @@ export const BLOCKERS_FILTERS: readonly Blocker[] = ["me", "agent", "autonomous"
  */
 export const PRESETS: readonly { key: string; label: string; title: string; blockers: BlockersFilter }[] = [
   { key: "priorities", label: "Priorities", title: "Branches that need me", blockers: "me" },
+  { key: "parked", label: "Parked", title: "Set aside until a time, a PR merging or a task being done", blockers: "parked" },
   { key: "agent", label: "With an agent", title: "An agent session (or a person) has claimed it and is working on it", blockers: "agent" },
   { key: "autonomous", label: "Autonomous agent", title: "One of toolbelt's autonomous agents is working on it", blockers: "autonomous" },
   { key: "ci", label: "Waiting on CI", title: "Checks are running", blockers: "ci" },

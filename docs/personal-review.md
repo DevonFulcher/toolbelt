@@ -5,8 +5,15 @@ steps. Nothing here is inferred or automatic: you decide when a branch
 is ready, and no PR or CI is involved until you approve.
 
 ```
-Open PR  --Validate-->  (agent run)  -->  Personal review  --every file approved-->  PR open
+Review  --every file Viewed-->  Open PR  --Validate-->  (agent run)  -->  Personal review  --every file approved-->  PR open
 ```
+
+**Review comes first.** The branch's Next is **Review** (kind `review`, who:
+you; a link to the Review view) until every file of its diff is marked Viewed
+([review progress](diff-review.md#review-is-the-gate-before-a-pr-is-opened-or-published)),
+for a branch with no PR and for a draft PR alike (a draft then reads Publish PR
+in GitHub, as before). Validate stays an optional agent step; the human gate is
+the finished review, and the per-file approvals below do not bypass it.
 
 ## 1. Validate
 
@@ -45,8 +52,8 @@ on the card as the run's `start_error`. A run that asks you a question ends as
 
 ## 2. Personal review
 
-When a validate run **succeeds** (not failed, timed out, capped or stopped) and
-no question is pending, the task's Next becomes **Personal review** (kind
+When a validate run **succeeds** (not failed, timed out, capped or stopped), no
+question is pending and the review is finished, the task's Next becomes **Personal review** (kind
 `personal_review`, who: you), replacing **Open PR**. A pending question still
 reads **Deciding** first. The pass/fail result does not decide this: a `fail`
 means the agent would ask for changes, and you read its summary and decide. The
@@ -91,7 +98,10 @@ note.
 ## 3. Publish
 
 Approving the last unapproved file (or **Approve all**) opens the PR for review
-in the background (the Next reads *Opening PR…*, the outcome comes through the
+in the background, once the branch's review is finished too. If it is not, the
+approval is refused ("Every file is approved, but the review is not finished:
+..."), the approvals stay recorded, and approving again after the rest is viewed
+opens the PR. The PR opens in the background (the Next reads *Opening PR…*, the outcome comes through the
 live stream, a failure is the card's notice, and **Approve all** again retries).
 `personal_review.open_pr`:
 

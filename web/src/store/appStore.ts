@@ -107,8 +107,8 @@ export interface AppState {
   reviewSubmits: Record<string, ReviewOutcome>;
   /** How many `review_comment` events came for the branch's comments, by `repo:head`: the Review view reads them again when it changes. */
   reviewCommentEvents: Record<string, number>;
-  /** How many `review_viewed` events came for a repo's Viewed marks, by repo id: the Review view reads the marks again when it changes. */
-  reviewViewedEvents: Record<number, number>;
+  /** How many `review_viewed` events came for a branch's Viewed marks, by `repo:head`: the Review view reads the marks again when it changes. */
+  reviewViewedEvents: Record<string, number>;
   /** The Tasks view's "New task" form is open. */
   workFormOpen: boolean;
   /** A task to scroll to and focus once it is drawn (the one just created). */
@@ -487,9 +487,10 @@ export function createAppStore(init: StoreInit = {}): AppStore {
     },
 
     reviewViewedChanged(event) {
+      const key = `${event.repo_id}:${event.head}`;
       set({
         version: event.v,
-        reviewViewedEvents: { ...get().reviewViewedEvents, [event.repo_id]: (get().reviewViewedEvents[event.repo_id] ?? 0) + 1 },
+        reviewViewedEvents: { ...get().reviewViewedEvents, [key]: (get().reviewViewedEvents[key] ?? 0) + 1 },
       });
     },
 

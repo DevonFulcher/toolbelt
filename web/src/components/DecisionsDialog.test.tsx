@@ -1,6 +1,8 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { DecisionInfo } from "../api/generated";
+import { createAppStore } from "../store/appStore";
+import { StoreProvider } from "../store/StoreContext";
 import { DecisionsDialog } from "./DecisionsDialog";
 
 afterEach(() => {
@@ -12,6 +14,7 @@ const pending = (over: Partial<DecisionInfo> = {}): DecisionInfo => ({
   branch: "devon/a",
   proposer: "interactive",
   session_id: "s-1",
+  run_id: null,
   title: "How to store decisions",
   points: [
     {
@@ -66,7 +69,11 @@ function serve(list: { current: DecisionInfo[] }, failures: { answer?: string } 
 }
 
 const open = async (session: { label: string; href?: string | null } | null = null) => {
-  render(<DecisionsDialog id="1:devon/a" session={session} onClose={() => undefined} />);
+  render(
+    <StoreProvider store={createAppStore()}>
+      <DecisionsDialog id="1:devon/a" session={session} onClose={() => undefined} />
+    </StoreProvider>,
+  );
   return screen.findByRole("region", { name: "How to store decisions" });
 };
 
@@ -82,6 +89,16 @@ describe("the decisions dialog", () => {
     expect(within(decision).getByText(/\(recommended\)/)).toBeInTheDocument();
     expect(within(decision).getByText(/Asked by an interactive session/)).toBeInTheDocument();
     expect(within(decision).getByRole("link", { name: "Open session" })).toHaveAttribute("href", "claude://s-1");
+  });
+
+  test("a decision an autonomous agent asked links to that run's chat", async () => {
+    serve({ current: [pending({ proposer: "autonomous", session_id: null, run_id: "run-7" })] });
+
+    const decision = await open({ label: "Open session", href: "claude://s-1" });
+
+    expect(within(decision).getByText(/Asked by an autonomous agent/)).toBeInTheDocument();
+    expect(within(decision).getByRole("link", { name: "Chat" })).toHaveAttribute("href", "?view=agents&run=run-7");
+    expect(within(decision).queryByRole("link", { name: "Open session" })).toBeNull();
   });
 
   test("links in a point's context are clickable", async () => {

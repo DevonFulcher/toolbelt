@@ -28,6 +28,7 @@ from toolbelt.git.stack.status import (
     NO_PR,
     BranchStatus,
     CiState,
+    CommentKey,
     count_unresolved_bot_nodes,
     count_unresolved_nodes,
     is_ai_comment,
@@ -37,6 +38,7 @@ from toolbelt.git.stack.status import (
     thread_started_by_bot,
 )
 from toolbelt.ui import pr_activity
+from toolbelt.ui.comment_authors import CommentAuthors, comments_to_judge
 from toolbelt.ui.conflict_commit import ConflictCommit
 from toolbelt.ui.github_requests import GithubRequests
 from toolbelt.ui.pr_activity import (
@@ -79,7 +81,7 @@ query($owner: String!, $repo: String!, $branch: String!) {{
         }}
         author {{ login }}
         reviewRequests(first: 20) {{ nodes {{ {_REVIEWER} }} }}
-        reviewThreads(first: 100) {{ nodes {{ isResolved comments(first: 1) {{ nodes {{ author {{ __typename login }} body url }} }} last: comments(last: 1) {{ nodes {{ author {{ login }} createdAt }} }} }} }}
+        reviewThreads(first: 100) {{ nodes {{ isResolved comments(first: 1) {{ nodes {{ id authorAssociation author {{ __typename login }} body url }} }} last: comments(last: 1) {{ nodes {{ author {{ login }} createdAt }} }} }} }}
         reviews(last: 100) {{ nodes {{ state submittedAt body url author {{ __typename login }} }} }}
         head: commits(last: 1) {{ nodes {{ commit {{
           statusCheckRollup {{ state contexts(first: {_CONTEXTS}) {{ totalCount nodes {{
@@ -510,7 +512,9 @@ _EMOJI_SHORTCODE = re.compile(r":\w+:")
 
 
 def review_comments(
-    node: dict, submissions: tuple[ReviewSubmission, ...]
+    node: dict,
+    submissions: tuple[ReviewSubmission, ...],
+    ai_comments: frozenset[CommentKey] = frozenset(),
 ) -> tuple[ReviewComment, ...]:
     """What the UI treats as comments on a PR, for the user to read before a
     merged PR is forgotten: the human review bodies it already shows
@@ -528,7 +532,7 @@ def review_comments(
         if (
             thread["isResolved"]
             or not thread["comments"]["nodes"]
-            or thread_started_by_bot(thread)
+            or thread_started_by_bot(thread, ai_comments)
         ):
             continue
         first = thread["comments"]["nodes"][0]
@@ -543,8 +547,11 @@ def review_comments(
     return tuple(found)
 
 
-def parse_snapshot(payload: dict) -> PrSnapshot:
-    """Parse a ``PR_QUERY`` response."""
+def parse_snapshot(
+    payload: dict, ai_comments: frozenset[CommentKey] = frozenset()
+) -> PrSnapshot:
+    """Parse a ``PR_QUERY`` response. Threads whose first comment is one of
+    ``ai_comments`` count as started by a bot."""
     nodes = payload["data"]["repository"]["pullRequests"]["nodes"]
     if not nodes:
         return NO_SNAPSHOT
@@ -564,7 +571,9 @@ def parse_snapshot(payload: dict) -> PrSnapshot:
             "mergeable": node["mergeable"],
         },
         open_comments=count_unresolved_nodes(node["reviewThreads"]["nodes"]),
-        bot_comments=count_unresolved_bot_nodes(node["reviewThreads"]["nodes"]),
+        bot_comments=count_unresolved_bot_nodes(
+            node["reviewThreads"]["nodes"], ai_comments
+        ),
         replied_at=replied_at(node["reviewThreads"]["nodes"], _login(node["author"])),
     )
     ci_gap = _head_ci_gap(node)
@@ -589,7 +598,7 @@ def parse_snapshot(payload: dict) -> PrSnapshot:
         additions=node["additions"],
         deletions=node["deletions"],
         review_submissions=submissions,
-        review_comments=review_comments(node, submissions),
+        review_comments=review_comments(node, submissions, ai_comments),
         commit_rollups=tuple(
             (entry["commit"]["oid"], _rollup_state(entry["commit"]))
             for entry in node["recent"]["nodes"]
@@ -626,14 +635,24 @@ async def fetch_snapshot(
     *,
     graphql: GraphqlRunner,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    authors: CommentAuthors | None = None,
 ) -> PrSnapshot:
     """One snapshot of ``branch``'s PR. GitHub reports ``mergeable: UNKNOWN``
     for a few seconds after the base or head moves, so that case is retried
-    (rarely: it is the only time this costs more than one call)."""
+    (rarely: it is the only time this costs more than one call). With
+    ``authors``, the threads whose comments it has labelled AI-written count as
+    bots', and the unlabelled ones are sent to it to be judged in the
+    background (the snapshot does not wait)."""
     payload = await graphql(branch, root)
     for _ in range(MERGEABLE_RETRIES):
         if not _mergeable_unknown(payload):
             break
         await sleep(MERGEABLE_RETRY_DELAY_SECONDS)
         payload = await graphql(branch, root)
-    return parse_snapshot(payload)
+    nodes = payload["data"]["repository"]["pullRequests"]["nodes"]
+    if authors is None or not nodes:
+        return parse_snapshot(payload)
+    ai_comments = await authors.ai_comments(
+        comments_to_judge(nodes[0]), owner=(branch, root)
+    )
+    return parse_snapshot(payload, ai_comments)

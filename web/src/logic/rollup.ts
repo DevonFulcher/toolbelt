@@ -14,6 +14,8 @@ export interface Rollup {
   ci: number;
   /** Branches waiting on someone else. */
   others: number;
+  /** Parked branches. */
+  parked: number;
   /** Merged or closed branches. */
   done: number;
   /** Branches whose status is not known yet. */
@@ -26,7 +28,7 @@ export interface Rollup {
  * Every id lands in exactly one bucket, so the buckets add up to `total`.
  */
 export function rollup(ids: readonly string[], statusOf: (id: string) => LiveStatus | undefined): Rollup {
-  const out: Rollup = { total: ids.length, you: [], agent: 0, auto: 0, ci: 0, others: 0, done: 0, loading: 0 };
+  const out: Rollup = { total: ids.length, you: [], agent: 0, auto: 0, ci: 0, others: 0, parked: 0, done: 0, loading: 0 };
   for (const id of ids) {
     const status = statusOf(id);
     if (!status || status.load !== "loaded") {
@@ -42,6 +44,7 @@ export function rollup(ids: readonly string[], statusOf: (id: string) => LiveSta
     else if (who === "auto") out.auto += 1;
     else if (who === "ci") out.ci += 1;
     else if (who === "others") out.others += 1;
+    else if (who === "parked") out.parked += 1;
     else out.done += 1;
   }
   return out;

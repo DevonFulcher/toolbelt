@@ -20,6 +20,7 @@ from toolbelt.git.stack import lineage
 from toolbelt.git.stack.status import BranchStatus, CiState, PrState, ReviewState
 from toolbelt.git.stack.store import Parents, StackStore, default_db_path
 from toolbelt.git.worktrees import current_branch
+from toolbelt.parking.model import Park
 from toolbelt.tasks.tracker import TaskTracker
 from toolbelt.ui import api_models as api
 from toolbelt.ui import branch_links, pr_activity, timeline_lanes
@@ -65,6 +66,7 @@ _NEXT_OPTION_LABELS = {
     "auto": "Autonomous agent",
     "ci": "Waiting on CI",
     "others": "Waiting on others",
+    "parked": "Parked",
     "none": "Done",
 }
 
@@ -113,6 +115,10 @@ class ClaimLookup(Protocol):
 
     def validated(self, repo_id: int, branch: str) -> bool: ...
 
+    def review_pending(self, repo_id: int, branch: str) -> bool: ...
+
+    def park(self, repo_id: int, branch: str) -> Park | None: ...
+
 
 class _NoClaims:
     def holders(self, repo_id: int, branch: str) -> tuple[BranchHolder, ...]:
@@ -129,6 +135,12 @@ class _NoClaims:
 
     def validated(self, repo_id: int, branch: str) -> bool:
         return False
+
+    def review_pending(self, repo_id: int, branch: str) -> bool:
+        return False
+
+    def park(self, repo_id: int, branch: str) -> Park | None:
+        return None
 
 
 NO_CLAIMS: ClaimLookup = _NoClaims()
@@ -216,6 +228,8 @@ def parent_context(
         claims.deciding(repo_id, parent),
         validated=claims.validated(repo_id, parent),
         now=now,
+        review_pending=claims.review_pending(repo_id, parent),
+        parked=claims.park(repo_id, parent) is not None,
     )
     return ParentContext(name=parent, pr=fetched.status.pr, next_who=parent_action.who)
 
@@ -314,6 +328,17 @@ def conflict_info(conflict: ConflictCommit, pr_url: str | None) -> api.ConflictI
     )
 
 
+def park_info(park: Park) -> api.ParkInfo:
+    return api.ParkInfo(
+        until=park.until_kind,
+        at=_iso(park.until_at) if park.until_at else None,
+        target=park.target_branch,
+        target_pr_number=park.target_pr_number,
+        note=park.note,
+        since=_iso(park.created_at),
+    )
+
+
 def loaded_status(
     status: BranchStatus,
     *,
@@ -329,13 +354,17 @@ def loaded_status(
     acknowledged_prs: frozenset[int] = frozenset(),
     merge_without_review: bool = False,
     lane_inputs: LaneInputs = NO_LANE_INPUTS,
+    review_pending: bool = False,
+    park: Park | None = None,
 ) -> api.LoadedStatus:
     """``acknowledged_prs`` are the repo's merged PRs whose comments the user
     acknowledged. ``parent`` is the stack context for the next action; ``facts`` (with
     ``now``) adds the PR's history as ``detail``; ``claimed``: a live working
     holder has claimed the branch; ``autonomous``: so has an autonomous
     agent; ``slack``: where the PR stands in Slack. ``merge_without_review``: the
-    repo has a no-review policy."""
+    repo has a no-review policy. ``review_pending``: the branch's diff is not
+    fully viewed in the Review view (it holds back opening or publishing a PR).
+    ``park``: the task's active park (``docs/parking.md``)."""
     has_pr = status.pr is not PrState.NONE
     match = _PR_NUMBER_RE.search(status.url) if status.url else None
     merge = "none"
@@ -373,6 +402,8 @@ def loaded_status(
         validated,
         unacknowledged_comments=bool(unacknowledged),
         now=now,
+        review_pending=review_pending,
+        parked=park is not None,
     )
     blocked_on = blockers(
         status,
@@ -384,6 +415,7 @@ def loaded_status(
         validated,
         unacknowledged_comments=bool(unacknowledged),
         now=now,
+        parked=park is not None,
     )
     lane_states = timeline_lanes.current_states(
         replace(
@@ -393,6 +425,7 @@ def loaded_status(
             action=action,
             blockers=blocked_on,
             deciding=deciding,
+            parked=park is not None,
             validated=validated,
         )
     )
@@ -409,6 +442,12 @@ def loaded_status(
             "open_comments_bot": open_comments_bot,
             "open_comment_url": open_comment_url,
             "blockers": list(blocked_on),
+            "review_pending": review_pending
+            and status.pr in (PrState.NONE, PrState.DRAFT),
+            "park": park_info(park)
+            if park is not None
+            and status.pr in (PrState.NONE, PrState.OPEN, PrState.DRAFT)
+            else None,
             "next": {
                 "label": action.label,
                 "who": action.who,
@@ -455,6 +494,8 @@ def live_status(
     acknowledged_prs: frozenset[int] = frozenset(),
     merge_without_review: bool = False,
     lane_inputs: LaneInputs = NO_LANE_INPUTS,
+    review_pending: bool = False,
+    park: Park | None = None,
 ) -> api.LoadingStatus | api.FailedStatus | api.LoadedStatus:
     if fetched is None:
         return api.LoadingStatus(load="loading")
@@ -474,6 +515,8 @@ def live_status(
         acknowledged_prs=acknowledged_prs,
         merge_without_review=merge_without_review,
         lane_inputs=lane_inputs,
+        review_pending=review_pending,
+        park=park,
     )
 
 
@@ -606,6 +649,8 @@ def build_snapshot(
                             live_lane_inputs(
                                 holders, slack_info, queue_info, sibling_info
                             ),
+                            claims.review_pending(repo.id, name),
+                            claims.park(repo.id, name),
                         ),
                     )
                 )

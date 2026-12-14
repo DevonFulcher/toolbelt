@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from review_finished import ReviewFinished
 
 from toolbelt.git.stack.status import BranchStatus, CiState, PrState, ReviewState
 from toolbelt.git.stack.store import RepoIdentity, StackStore, default_db_path
@@ -112,6 +113,7 @@ def rig(tmp_path: Path):
 
     proxy = FakeProxy()
     app = create_app(
+        review_progress_feed=ReviewFinished(),
         fetch=fetch,
         slack_settings=CONFIG,
         slack_proxy=proxy,  # type: ignore[arg-type]
@@ -149,6 +151,7 @@ def draft_rig(tmp_path: Path):
 
     proxy = FakeProxy()
     app = create_app(
+        review_progress_feed=ReviewFinished(),
         fetch=fetch,
         slack_settings=CONFIG,
         slack_proxy=proxy,  # type: ignore[arg-type]
@@ -657,6 +660,26 @@ def skip_request(repo_id: int, name: str) -> dict:
     return {"id": f"{repo_id}:{name}", "post_in_slack": False}
 
 
+def test_a_draft_whose_review_is_not_finished_is_not_published_and_reads_review(
+    draft_rig,
+):
+    app, repo_id, proxy, client = draft_rig
+    app.state.review_progress.progress = app.state.review_progress.progress.model_copy(
+        update={"viewed_files": 1, "remaining_lines": 7}
+    )
+
+    without_post = client.post("/api/slack/publish", json=skip_request(repo_id, "a"))
+    with_post = client.post("/api/slack/publish", json=post_request(client, repo_id))
+
+    assert without_post.status_code == 409
+    assert (
+        "The review is not finished: 1 file (7 lines) not viewed"
+        in (without_post.json()["detail"])
+    )
+    assert with_post.status_code == 409
+    assert proxy.publish_calls == []
+
+
 def test_publishing_without_a_post_publishes_posts_nothing_and_moves_the_card_on(rig):
     _, repo_id, proxy, client = rig
     events = client.app.state.hub.subscribe()  # type: ignore[attr-defined]
@@ -727,7 +750,12 @@ def test_after_a_restart_a_skipped_pr_still_has_no_slack_step(rig):
         number = {"a": 1, "b": 2}[branch]
         return PrSnapshot(status(number), facts(number, f"Change {branch}"))
 
-    restarted = create_app(fetch=fetch, slack_settings=CONFIG, tick=0.05)
+    restarted = create_app(
+        fetch=fetch,
+        slack_settings=CONFIG,
+        review_progress_feed=ReviewFinished(),
+        tick=0.05,
+    )
     asyncio.run(restarted.state.refresher.run_once())
     with TestClient(restarted) as again:
         got = branches(again)
@@ -773,7 +801,13 @@ def test_a_failed_publish_without_a_post_says_why_and_gives_the_slack_step_back(
     def failing(repo_root, branch, pr_number, *, is_draft):
         return PublishOutcome(False, "compress failed")
 
-    app = create_app(fetch=fetch, slack_settings=CONFIG, publisher=failing, tick=0.05)
+    app = create_app(
+        fetch=fetch,
+        slack_settings=CONFIG,
+        review_progress_feed=ReviewFinished(),
+        publisher=failing,
+        tick=0.05,
+    )
     asyncio.run(app.state.refresher.run_once())
     with TestClient(app) as client:
         client.post("/api/slack/publish", json=skip_request(repo_id, "a"))
@@ -808,6 +842,7 @@ def gated_draft_app(repo_id_holder: list[int], tmp_path, *, outcome: PublishOutc
         return outcome
 
     app = create_app(
+        review_progress_feed=ReviewFinished(),
         fetch=fetch,
         slack_settings=CONFIG,
         slack_proxy=FakeProxy(),  # type: ignore[arg-type]
@@ -965,6 +1000,7 @@ def two_repo_app(tmp_path, publisher):
 
     proxy = FakeProxy()
     app = create_app(
+        review_progress_feed=ReviewFinished(),
         fetch=fetch,
         slack_settings=SlackConfig(
             channel="DTEST",

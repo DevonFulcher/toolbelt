@@ -17,9 +17,12 @@ import type {
   TimelineLane,
   Tone,
   ReviewProgress,
+  ParkInfo,
+  NextActionInfo,
 } from "../api/generated";
 import { acknowledgeComments } from "../api/client";
 import { sessionLink } from "../logic/claimSession";
+import { parkText } from "../logic/parkPicks";
 import type { RailSegment } from "../logic/layout";
 import { serializeState, type ViewState } from "../logic/viewState";
 import { rollup, youText } from "../logic/rollup";
@@ -33,6 +36,7 @@ import { MergeQueueControls } from "./MergeQueueControls";
 import { AcknowledgeButton, AcknowledgeComments } from "./AcknowledgeControls";
 import { DecisionsDialog } from "./DecisionsDialog";
 import { RefreshButton } from "./RefreshButton";
+import { ParkControls } from "./ParkControls";
 import { RemoveBranchControls } from "./RemoveBranchControls";
 import { ReviewInCritButton } from "./ReviewInCritButton";
 import { ReviewProgressBar } from "./ReviewProgressBar";
@@ -357,6 +361,16 @@ export const Card = memo(
             queue={mergeQueue}
           />
           <LaneSlot id="blockers" catalog={catalog} states={states} placeholder={note} />
+          <LaneSlot id="park" catalog={catalog} states={states}>
+            {status.load === "loaded" && (
+              <>
+                {status.park && <ParkChips park={status.park} wouldBe={status.next.would_be} />}
+                {status.next.kind !== "done" && status.next.kind !== "acknowledge" && (
+                  <ParkControls id={id} name={branch.name} park={status.park} />
+                )}
+              </>
+            )}
+          </LaneSlot>
           <Slot
             id="task_age"
             label="Task age"
@@ -567,6 +581,8 @@ function NextSlot({
     <Slot id="next" label="Next">
       {status.next.kind === "merge" && !merging ? (
         <MergeButton id={id} status={status} />
+      ) : status.next.kind === "review" ? (
+        <ReviewNextButton id={id} label={next.label} tone={catalog.lane_phases[next.kind].tone} />
       ) : status.next.kind === "acknowledge" ? (
         <AcknowledgeButton request={() => acknowledgeComments(id, status.pr_number)} />
       ) : status.next.kind === "publish" && slack !== null ? (
@@ -591,6 +607,7 @@ function NextSlot({
       <span className="card-next-who muted">
         {wouldBe ? `would be: ${wouldBe.label}` : WHO_TEXT[status.next.who]}
       </span>
+
       {status.next.kind === "acknowledge" && <AcknowledgeComments comments={status.unacknowledged_comments} />}
       {status.next.kind !== "merge" && status.can_merge_without_review && !merging && (
         <MergeButton id={id} status={status} />
@@ -599,6 +616,7 @@ function NextSlot({
        *  conflicts): the endpoint does not look at them. */}
       {status.pr === "draft" &&
         slack !== null &&
+        !status.review_pending &&
         status.next.kind !== "publish" &&
         status.next.kind !== "publishing" && (
           <SlackButton id={id} status={status} posting={slackPosting} publishing />
@@ -606,6 +624,32 @@ function NextSlot({
     </Slot>
   );
 }
+
+/** When and why a parked task comes back, and, in red, what needs you anyway
+ *  (a failing check, a conflict or requested changes do not end a park). */
+function ParkChips({ park, wouldBe }: { park: ParkInfo; wouldBe: NextActionInfo["would_be"] | undefined }) {
+  const text = parkText(park);
+  const urgent = wouldBe != null && URGENT_WHILE_PARKED.includes(wouldBe.kind);
+  return (
+    <>
+      <div className="park-chip">
+        <Pill tone="gray" title={text.note || undefined}>
+          {text.until}
+        </Pill>
+        {text.note && <span className="muted"> {text.note}</span>}
+      </div>
+      {urgent && (
+        <div className="park-chip">
+          <Pill tone="red" title="A park does not hide a broken PR: this is yours whenever you are back">
+            {`Needs you: ${wouldBe.label}`}
+          </Pill>
+        </div>
+      )}
+    </>
+  );
+}
+
+const URGENT_WHILE_PARKED: readonly string[] = ["fix_ci", "resolve_conflicts", "address_review"];
 
 /** Other open tasks whose branch does not merge cleanly with this one. Loud
  *  (red) for a PR in review or ready to merge, quiet (gray) for the rest;
@@ -821,6 +865,28 @@ function ReviewProgressLink({ id, progress }: { id: string; progress: ReviewProg
         totalLines={progress.total_lines}
         remainingLines={progress.remaining_lines}
       />
+    </a>
+  );
+}
+
+/** The Next of a branch whose review is not finished: a link that opens its Review tab (against its parent, or origin/main for a stack root), where its files are marked Viewed. The PR is opened or published once every file is. */
+function ReviewNextButton({ id, label, tone }: { id: string; label: string; tone: Tone }) {
+  const store = useAppStore();
+  const branch = useApp((s) => s.branchesById[id]);
+  const view = useApp((s) => s.view);
+  const base = branch.parent ?? "origin/main";
+  const target: ViewState = { ...view, view: "review", repo: String(branch.repo_id), base, head: branch.name, file: "" };
+  return (
+    <a
+      className={`pill pill-button pill-solid tone-${tone}`}
+      href={serializeState(target)}
+      title={`Review what ${branch.name} changes against ${base}: mark every file Viewed, then publish it`}
+      onClick={(event) => {
+        event.preventDefault();
+        store.getState().setView(target);
+      }}
+    >
+      {label}
     </a>
   );
 }
@@ -1298,6 +1364,7 @@ export const Stub = memo(function Stub({
           {summary.auto > 0 && <Pill tone={WHO_TONE.auto}>{`${WHO_TEXT.auto}: ${summary.auto}`}</Pill>}
           {summary.ci > 0 && <Pill tone={WHO_TONE.ci}>{`${WHO_TEXT.ci}: ${summary.ci}`}</Pill>}
           {summary.others > 0 && <Pill tone={WHO_TONE.others}>{`${WHO_TEXT.others}: ${summary.others}`}</Pill>}
+          {summary.parked > 0 && <Pill tone={WHO_TONE.parked}>{`${WHO_TEXT.parked}: ${summary.parked}`}</Pill>}
           {summary.done > 0 && <Pill tone={WHO_TONE.none}>{`${WHO_TEXT.none}: ${summary.done}`}</Pill>}
           {summary.loading > 0 && <Pill tone="gray">{`loading: ${summary.loading}`}</Pill>}
         </div>

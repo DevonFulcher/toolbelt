@@ -176,6 +176,7 @@ def test_a_lanes_current_state_is_a_kind_of_that_lane():
         slack=SlackFacts(posted=True),
         merge_queue=MergeQueueFacts(queued=True),
         deciding=True,
+        parked=True,
         validated=False,
         sibling_states=("inherited", "conflict"),
         agent_known=True,

@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 from conftest import git
 from fastapi.testclient import TestClient
+from review_finished import ReviewFinished
 from test_agent_eligibility import NOW as ELIGIBILITY_NOW
 from test_agent_eligibility import run as eligibility_run
 from test_agent_eligibility import task as facts_of
@@ -552,6 +553,7 @@ class Rig:
             result="pass",
         )
         store.close()
+        self.review_feed = ReviewFinished()
         self.opened: list[tuple[str, str]] = []
         self.has_pr = False
         self.open_fails = False
@@ -591,6 +593,7 @@ class Rig:
             )
 
         self.app = create_app(
+            review_progress_feed=self.review_feed,
             fetch=fetch,
             tick=0.05,
             open_pr=open_pr_,
@@ -684,6 +687,33 @@ def test_the_pr_opens_when_the_last_file_is_approved_and_not_before(review):
     r.wait_for(lambda: r.opened == [("devon/a", "main")], "the PR to be opened")
     r.wait_for(lambda: next_of(r.client)["kind"] != "personal_review", "the card")
     assert state_of(r) is None  # once the PR exists there is nothing left to ask
+
+
+def test_approving_every_file_does_not_open_the_pr_before_the_review_is_finished(
+    review,
+):
+    r = review
+    r.review_feed.progress = r.review_feed.progress.model_copy(
+        update={"viewed_files": 1, "remaining_lines": 3}
+    )
+    decide(r, "a.txt")
+
+    response = decide(r, "b.txt")
+
+    assert response.status_code == 409
+    assert (
+        "Every file is approved, but the review is not finished"
+        in (response.json()["detail"])
+    )
+    assert r.opened == []
+    # The approvals are kept: once the review is finished, approving again opens it.
+    assert files_of(r)["b.txt"].state == "approved"
+    r.review_feed.progress = r.review_feed.progress.model_copy(
+        update={"viewed_files": 2, "remaining_lines": 0}
+    )
+
+    assert decide(r, "b.txt").status_code == 202
+    r.wait_for(lambda: r.opened == [("devon/a", "main")], "the PR to be opened")
 
 
 def test_a_commit_elsewhere_keeps_an_approval_and_an_edit_to_the_file_drops_it(review):

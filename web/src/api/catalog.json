@@ -6,6 +6,7 @@
       "events": [],
       "phases": [
         "next_open_pr",
+        "next_review",
         "next_personal_review",
         "next_publish",
         "next_publishing",
@@ -23,7 +24,8 @@
         "next_blocked",
         "next_claimed",
         "next_autonomous",
-        "next_deciding"
+        "next_deciding",
+        "next_parked"
       ],
       "resting": [
         "next_done",
@@ -36,6 +38,13 @@
           "label": "Open PR",
           "tone": "amber",
           "meaning": "No PR yet: open one.",
+          "drawn": true
+        },
+        {
+          "kind": "next_review",
+          "label": "Review",
+          "tone": "accent",
+          "meaning": "Not every file of the diff is viewed yet: finish the review before the PR is opened or published.",
           "drawn": true
         },
         {
@@ -165,6 +174,13 @@
           "drawn": true
         },
         {
+          "kind": "next_parked",
+          "label": "Parked",
+          "tone": "gray",
+          "meaning": "Set aside until a time or another task's PR or completion: nobody's turn (the action it replaced is in the tooltip; see docs/parking.md).",
+          "drawn": true
+        },
+        {
           "kind": "next_done",
           "label": "Done",
           "tone": "gray",
@@ -187,6 +203,7 @@
       "events": [],
       "phases": [
         "blockers_me",
+        "blockers_parked",
         "blockers_agent",
         "blockers_autonomous",
         "blockers_ci",
@@ -202,6 +219,13 @@
           "label": "Blocked on me",
           "tone": "amber",
           "meaning": "Something is yours to do: fix, resolve, publish, post, request review or merge.",
+          "drawn": true
+        },
+        {
+          "kind": "blockers_parked",
+          "label": "Parked",
+          "tone": "gray",
+          "meaning": "The task is parked: what would wait on you is set aside until the park ends.",
           "drawn": true
         },
         {
@@ -736,6 +760,35 @@
       "derivation": ""
     },
     {
+      "id": "park",
+      "label": "Parked",
+      "events": [],
+      "phases": [
+        "park_parked"
+      ],
+      "resting": [
+        "park_none"
+      ],
+      "recorded": true,
+      "legend": [
+        {
+          "kind": "park_parked",
+          "label": "Parked",
+          "tone": "gray",
+          "meaning": "You set the task aside until a time, a PR merging or a task being done.",
+          "drawn": true
+        },
+        {
+          "kind": "park_none",
+          "label": "Not parked",
+          "tone": "gray",
+          "meaning": "The task is not parked.",
+          "drawn": false
+        }
+      ],
+      "derivation": ""
+    },
+    {
       "id": "personal_review",
       "label": "Personal review",
       "events": [
@@ -974,6 +1027,11 @@
       "tone": "amber",
       "legend": "No PR yet: open one."
     },
+    "next_review": {
+      "label": "Review",
+      "tone": "accent",
+      "legend": "Not every file of the diff is viewed yet: finish the review before the PR is opened or published."
+    },
     "next_personal_review": {
       "label": "Personal review",
       "tone": "accent",
@@ -1064,6 +1122,11 @@
       "tone": "amber",
       "legend": "An agent asked a question about this task and is waiting for the answer (the action it replaced is in the tooltip)."
     },
+    "next_parked": {
+      "label": "Parked",
+      "tone": "gray",
+      "legend": "Set aside until a time or another task's PR or completion: nobody's turn (the action it replaced is in the tooltip; see docs/parking.md)."
+    },
     "next_done": {
       "label": "Done",
       "tone": "gray",
@@ -1078,6 +1141,11 @@
       "label": "Blocked on me",
       "tone": "amber",
       "legend": "Something is yours to do: fix, resolve, publish, post, request review or merge."
+    },
+    "blockers_parked": {
+      "label": "Parked",
+      "tone": "gray",
+      "legend": "The task is parked: what would wait on you is set aside until the park ends."
     },
     "blockers_agent": {
       "label": "Blocked on an agent",
@@ -1318,6 +1386,16 @@
       "label": "No question",
       "tone": "gray",
       "legend": "No agent is waiting on you."
+    },
+    "park_parked": {
+      "label": "Parked",
+      "tone": "gray",
+      "legend": "You set the task aside until a time, a PR merging or a task being done."
+    },
+    "park_none": {
+      "label": "Not parked",
+      "tone": "gray",
+      "legend": "The task is not parked."
     },
     "personal_review_waiting": {
       "label": "Validated",

@@ -353,6 +353,7 @@ def task_moments(
     threads = _active(lanes, "comments", now)
     claims = _active(lanes, "claim", now)
     decisions = _active(lanes, "decision", now)
+    parks = _active(lanes, "park", now)
     validated = _active(lanes, "personal_review", now)
     posts = sorted(
         datetime.fromisoformat(event.t)
@@ -361,7 +362,7 @@ def task_moments(
         for event in lane.events
     )
     changes = {when for when, _ in points}
-    for spans in (conflicts, threads, claims, decisions, validated):
+    for spans in (conflicts, threads, claims, decisions, parks, validated):
         changes.update(edge for lo, hi, _ in spans for edge in (lo, hi))
     if slack_from is not None:
         changes.update(
@@ -413,6 +414,7 @@ def task_moments(
         claimed = any(holder != "autonomous" for holder in working)
         autonomous = "autonomous" in working
         deciding = _on(decisions, at)
+        parked = _on(parks, at)
         validated_now = _on(validated, at)
         return (
             na.next_action(
@@ -423,6 +425,7 @@ def task_moments(
                 slack=slack,
                 deciding=deciding,
                 validated=validated_now,
+                parked=parked,
             ),
             na.blockers(
                 status,
@@ -432,6 +435,7 @@ def task_moments(
                 slack=slack,
                 deciding=deciding,
                 validated=validated_now,
+                parked=parked,
             ),
         )
 

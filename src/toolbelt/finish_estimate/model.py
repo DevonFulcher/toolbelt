@@ -55,6 +55,8 @@ _PHRASES = {
     "fix_ci": "fixing CI",
     "blocked": "blocked on its parent",
     "request_review": "about to request review",
+    "review": "waiting on your review",
+    "parked": "parked",
     "personal_review": "waiting on your personal review",
     "merge": "ready to merge",
     "open_pr": "before the PR is opened",

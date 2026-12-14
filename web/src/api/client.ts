@@ -13,6 +13,8 @@ import type {
   WorkList,
   ProposalTag,
   MergeQueueInfo,
+  ParkInfo,
+  ParkRequest,
   ApproveAllRequest,
   ReviewComment,
   ReviewCommentCreate,
@@ -396,6 +398,16 @@ export async function setParent(id: string, parent: string, fetchImpl: typeof fe
   await postJson<unknown>("/api/set-parent", { id, parent }, fetchImpl);
 }
 
+/** Park the branch's task (see docs/parking.md). A quick write: this resolves with the park once it is stored (the card then reads Parked, through the live stream), and rejects with the server's reason when it cannot be parked. */
+export async function parkBranch(request: ParkRequest, fetchImpl: typeof fetch = fetch): Promise<ParkInfo> {
+  return postJson<ParkInfo>("/api/park", request, fetchImpl);
+}
+
+/** End the branch's park. */
+export async function unparkBranch(id: string, fetchImpl: typeof fetch = fetch): Promise<void> {
+  await postJson<unknown>("/api/unpark", { id }, fetchImpl);
+}
+
 /** Remove the branch, its worktree and its stack entry (`toolbelt git remove`).
  * It runs in the background: this resolves once the server has accepted it (the
  * card then reads `removing`, the branch leaves the page when it is done, and a
@@ -455,9 +467,9 @@ export const fetchSinceViewed = (
   fetchImpl: typeof fetch = fetch,
 ) => postJson<ReviewSinceViewedList>(`${REVIEW_URL}/since-viewed`, { repo, head, viewed }, fetchImpl);
 
-/** The repo's Viewed marks, kept on the server. */
-export const fetchViewedState = (repo: number, fetchImpl: typeof fetch = fetch) =>
-  reviewGet<ReviewViewedState>("viewed", { repo }, fetchImpl);
+/** The branch's (``head``'s) Viewed marks, kept on the server. ``base`` is what the Review view compares it with: the server uses it to give the branch the marks an older page kept per repo. */
+export const fetchViewedState = (repo: number, base: string, head: string, fetchImpl: typeof fetch = fetch) =>
+  reviewGet<ReviewViewedState>("viewed", { repo, base, head }, fetchImpl);
 
 /** Tick or untick a file (the server decides the mark; rejects with its reason). */
 export const putViewed = (body: ReviewViewedSet, fetchImpl: typeof fetch = fetch) =>

@@ -139,6 +139,30 @@ def test_the_questions_of_a_branch_are_listed_with_their_points(rig):
     }
 
 
+def test_a_decision_carries_the_run_that_asked_it(rig):
+    client, repo_id, task = rig
+    DecisionBook().propose(
+        task, proposer="autonomous", title="Fix", points=POINTS, run_id="run-7"
+    )
+    propose(task)
+
+    asked = {
+        d["proposer"]: d
+        for d in client.get("/api/decisions", params={"id": f"{repo_id}:a"}).json()[
+            "decisions"
+        ]
+    }
+
+    assert (asked["autonomous"]["run_id"], asked["autonomous"]["session_id"]) == (
+        "run-7",
+        None,
+    )
+    assert (asked["interactive"]["run_id"], asked["interactive"]["session_id"]) == (
+        None,
+        "s-1",
+    )
+
+
 def test_answering_records_it_and_the_task_stops_deciding(rig):
     client, _repo_id, task = rig
     decision = propose(task)

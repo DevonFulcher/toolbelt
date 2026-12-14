@@ -99,6 +99,7 @@ describe("the saved filters of the stacked view", () => {
     expect(presets()).toEqual([
       "All",
       "Priorities",
+      "Parked",
       "With an agent",
       "Autonomous agent",
       "Waiting on CI",

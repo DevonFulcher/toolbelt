@@ -109,6 +109,7 @@ class LegendEntry:
 #: not spans: they rest.
 NEXT_LANE_KINDS: tuple[str, ...] = (
     na.OPEN_PR,
+    na.REVIEW,
     na.PERSONAL_REVIEW,
     na.PUBLISH,
     na.PUBLISHING,
@@ -127,10 +128,17 @@ NEXT_LANE_KINDS: tuple[str, ...] = (
     na.CLAIMED,
     na.AUTONOMOUS,
     na.DECIDING,
+    na.PARKED,
 )
 
 _NEXT_SPANS: dict[str, Span] = {
     na.OPEN_PR: Span("Open PR", AMBER, "No PR yet: open one."),
+    na.REVIEW: Span(
+        "Review",
+        ACCENT,
+        "Not every file of the diff is viewed yet: finish the review before the "
+        "PR is opened or published.",
+    ),
     na.PERSONAL_REVIEW: Span(
         "Personal review",
         ACCENT,
@@ -198,6 +206,12 @@ _NEXT_SPANS: dict[str, Span] = {
         "An agent asked a question about this task and is waiting for the "
         "answer (the action it replaced is in the tooltip).",
     ),
+    na.PARKED: Span(
+        "Parked",
+        GRAY,
+        "Set aside until a time or another task's PR or completion: nobody's "
+        "turn (the action it replaced is in the tooltip; see docs/parking.md).",
+    ),
     na.AUTONOMOUS: Span(
         "Autonomous agent",
         PINK,
@@ -225,6 +239,11 @@ _BLOCKER_SPANS: dict[str, Span] = {
         AMBER,
         "Something is yours to do: fix, resolve, publish, post, request review or merge.",
     ),
+    na.BLOCKER_PARKED: Span(
+        "Parked",
+        GRAY,
+        "The task is parked: what would wait on you is set aside until the park ends.",
+    ),
     na.BLOCKER_AGENT: Span(
         "Blocked on an agent",
         PURPLE,
@@ -245,6 +264,7 @@ _BLOCKER_SPANS: dict[str, Span] = {
 
 _BLOCKER_NAMES: dict[str, str] = {
     na.BLOCKER_ME: "Me",
+    na.BLOCKER_PARKED: "Parked",
     na.BLOCKER_AGENT: "Agent",
     na.BLOCKER_AUTONOMOUS: "Autonomous",
     na.BLOCKER_CI: "CI",
@@ -311,6 +331,8 @@ class LaneInputs:
     slack: SlackFacts | None = None
     merge_queue: MergeQueueFacts | None = None
     deciding: bool | None = None
+    #: Whether the task is parked (``docs/parking.md``).
+    parked: bool | None = None
     validated: bool | None = None
     #: The ``SiblingConflictState`` of each other open task that does not merge
     #: cleanly with this one (empty: all do); ``None``: not known.
@@ -991,6 +1013,28 @@ class DecisionLane(Lane):
 
 
 @dataclass(frozen=True, kw_only=True)
+class ParkLane(Lane):
+    def current(self, inputs: LaneInputs) -> LaneState | None:
+        if inputs.parked is None:
+            return None
+        return self.state("park_parked" if inputs.parked else "park_none")
+
+    def history(self, ctx: HistoryContext) -> TaskRows:
+        rows = TaskRows()
+        kinds = self.covers["ParkUntil"]
+        for park in ctx.store.parks():
+            for kind in kinds[park.until_kind]:
+                rows.phase(
+                    park.task_id,
+                    park.created_at,
+                    ctx.end_of(park.task_id, park.ended_at),
+                    kind,
+                    park.note,
+                )
+        return rows
+
+
+@dataclass(frozen=True, kw_only=True)
 class PersonalReviewLane(Lane):
     def current(self, inputs: LaneInputs) -> LaneState | None:
         if inputs.validated:
@@ -1531,6 +1575,25 @@ LANE_LIST: tuple[Lane, ...] = (
             "DecisionStatus": {
                 "pending": ("decision_pending",),
                 "answered": ("decision_pending", "decision_answered"),
+            },
+        },
+    ),
+    ParkLane(
+        id="park",
+        label="Parked",
+        phases={
+            "park_parked": Span(
+                "Parked",
+                GRAY,
+                "You set the task aside until a time, a PR merging or a task being done.",
+            ),
+        },
+        resting={"park_none": _rest("Not parked", GRAY, "The task is not parked.")},
+        covers={
+            "ParkUntil": {
+                "time": ("park_parked",),
+                "pr_merged": ("park_parked",),
+                "task_done": ("park_parked",),
             },
         },
     ),

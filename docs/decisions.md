@@ -66,3 +66,11 @@ dirty. It is resumed only when that is safe (the PR is open, nobody else holds
 the task, the worktree exists and is not mid-merge or mid-rebase, and the global
 spend limits, sign-in and the screen allow it). A deleted question settles its
 run as stopped.
+
+Every kind of run that can ask (a trigger's run, a proposal's or work item's
+worker, a run continued from its chat, a resumed run) is started by the same
+runner, so each question records the `run_id` of the run that asked it
+(`DecisionInfo.run_id`; `None` for an interactive session's question, which
+has `session_id` instead). The Decisions dialog links "Asked by an autonomous
+agent" to that run's chat page (`?view=agents&run=<run_id>`). The proposer and
+curator agents have no decision tools and never ask.

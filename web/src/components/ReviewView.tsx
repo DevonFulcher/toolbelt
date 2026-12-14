@@ -475,7 +475,7 @@ export function ReviewPage({ counts }: { counts: Counts }) {
   const [marks, setMarks] = useState<ViewedMarks>({});
   const [viewedAt, setViewedAt] = useState<ViewedRevisions>({});
   // The marks live on the server: read them again when they change (a mark made in another tab, the Branches tab's numbers follow the same ones).
-  const viewedEvents = useApp((s) => (repoId === null ? 0 : (s.reviewViewedEvents[repoId] ?? 0)));
+  const viewedEvents = useApp((s) => s.reviewViewedEvents[`${repo}:${head}`] ?? 0);
   // Ticks sent and not yet answered: the page's own copy is the truth until they are.
   const marksInFlight = useRef(0);
   const [viewedProblem, setViewedProblem] = useState<string | null>(null);
@@ -490,7 +490,7 @@ export function ReviewPage({ counts }: { counts: Counts }) {
         forgetLegacyViewed(localStorage, repoId);
         forgetLegacyViewedRevisions(localStorage, repoId);
       }
-      const state = await fetchViewedState(repoId);
+      const state = await fetchViewedState(repoId, base, head);
       if (!current || marksInFlight.current > 0) return;
       setMarks(state.marks);
       setViewedAt(state.viewed_at);
@@ -499,10 +499,17 @@ export function ReviewPage({ counts }: { counts: Counts }) {
     return () => {
       current = false;
     };
-  }, [repoId, viewedEvents]);
+  }, [repoId, base, head, viewedEvents]);
   const sinceRequests = useMemo(() => viewedSinceRequests(marks, viewedAt, ordered), [marks, viewedAt, ordered]);
   const [sinceViewed, setSinceViewed] = useState<ReadonlyMap<string, ReviewSinceViewed>>(new Map());
   const [sinceProblem, setSinceProblem] = useState<string | null>(null);
+  // The marks are the branch's own: another branch starts with none until its are read.
+  useEffect(() => {
+    setMarks({});
+    setViewedAt({});
+    setSinceViewed(new Map());
+    sinceByPath.current = new Map();
+  }, [repoId, head]);
   const sinceKeyOfRequests = JSON.stringify(sinceRequests);
   useEffect(() => {
     if (revisions === null || sinceRequests.length === 0) return;
@@ -530,12 +537,12 @@ export function ReviewPage({ counts }: { counts: Counts }) {
       setViewedAt((previous) => setViewedRevision(previous, changed.path, commit));
       // Optimistic: the box is ticked now, the server keeps it (and tells the Branches tab).
       marksInFlight.current += 1;
-      putViewed({ repo: repoId, file: changed, viewed, commit })
+      putViewed({ repo: repoId, head, file: changed, viewed, commit })
         .then(() => setViewedProblem(null))
         .catch((failure: unknown) => {
           setViewedProblem(failure instanceof Error ? failure.message : String(failure));
           // Put the server's marks back.
-          return fetchViewedState(repoId).then((state) => {
+          return fetchViewedState(repoId, base, head).then((state) => {
             setMarks(state.marks);
             setViewedAt(state.viewed_at);
           });
@@ -557,7 +564,7 @@ export function ReviewPage({ counts }: { counts: Counts }) {
         }),
       );
     },
-    [repoId, revisions, ordered, marks, scrollTo],
+    [repoId, base, head, revisions, ordered, marks, scrollTo],
   );
   const viewedPaths = useMemo(() => new Set(ordered.filter((f) => isViewed(marks, f)).map((f) => f.path)), [ordered, marks]);
 

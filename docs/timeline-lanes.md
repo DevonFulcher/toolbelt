@@ -96,8 +96,10 @@ reviewer. **Blockers** (`next_action.blockers`, the same arguments as
 (an interactive claim), `autonomous` (one of toolbelt's agent runs), `ci` and
 `teammates`. They are not exclusive: failing CI with a reviewer requested is
 `me + teammates`, CI running with a reviewer requested is `ci + teammates`, and
-a claim or an agent run adds its blocker without erasing the others (an agent
-fixing failing CI is `me + agent`). A merged or closed PR is blocked on nothing,
+an autonomous run adds its blocker without erasing the others, but a live
+interactive claim takes the work from you: it replaces `me` with `agent` and
+keeps the rest (an agent fixing failing CI is `agent`; a question it asked you
+keeps `me`). A merged or closed PR is blocked on nothing,
 except Acknowledge (`me`). The full table is in the docstring of `blockers`;
 Next and its `who` are unchanged, and the aggregate and finish estimate still
 read `who`.

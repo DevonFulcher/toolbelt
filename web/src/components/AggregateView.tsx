@@ -118,7 +118,7 @@ export function useAggregate(
 
 /** The coarse classes: the "Next" values (Needs me, With an agent, ...), so
  * the legend reads as the Next pills on the cards do. */
-const WHO_TONE: Record<WaitingOnKey, Tone> = { you: "accent", agent: "purple", auto: "purple", ci: "amber", others: "gray" };
+const WHO_TONE: Record<WaitingOnKey, Tone> = { you: "accent", agent: "purple", auto: "purple", ci: "amber", others: "gray", parked: "gray" };
 
 /** What a category of agent call is called, and the palette tone it uses. */
 const CATEGORY_LABELS: Record<string, string> = {
@@ -380,7 +380,7 @@ export function AggregatePanels({
       )}
       <MixChart
         title="Who is it waiting on"
-        description="Stacked snapshots at every task state change, placed at their exact times on the x-axis and grouped by who the next action waits on: you (open, publish, fix, address review, merge), an agent that holds a claim on the task, CI, or others (a reviewer, or a parent PR that waits on one). Derived with the rules of the Next column."
+        description="Stacked snapshots at every task state change, placed at their exact times on the x-axis and grouped by who the next action waits on: you (open, publish, fix, address review, merge), an agent that holds a claim on the task, CI, others (a reviewer, or a parent PR that waits on one), or parked (set aside until a time or an event). Derived with the rules of the Next column."
         series={whoSeries}
         shares={data.waiting_on.map((s) => s.share)}
         counts={data.waiting_on.map((s) => s.count)}

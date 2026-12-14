@@ -12,6 +12,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 from pydantic import TypeAdapter
+from review_finished import ReviewFinished
 from test_task_claims import NOW, ref_claim, worktree_claim, write_holder
 from test_ui import FakeStatuses, branches, open_status, refresh, seed_repo, snap
 
@@ -292,6 +293,7 @@ def test_a_claim_that_is_released_and_taken_again_is_recorded_at_once(tmp_path):
 def make_app(tmp_path: Path, fetcher: FakeStatuses, clock: Clock):
     claims = tmp_path / "claims"
     app = create_app(
+        review_progress_feed=ReviewFinished(),
         fetch=fetcher,
         tracker=lambda: None,
         wall_clock=clock,

@@ -712,6 +712,22 @@ def write_lanes(now: datetime, repos: Path) -> None:
             store.add_decision(decision)
             if status == "answered" and answered:
                 store.answer_decision(decision.id, (), answered)
+        # A park that ended by its time, for the park lane.
+        repo_id, branch, _ = app("devon/auth-api")
+        parked = store.start_park(
+            repo_id=repo_id,
+            branch=branch,
+            until_kind="time",
+            until_at=ago(days=1),
+            target_task_id=None,
+            target_repo_id=None,
+            target_branch=None,
+            target_pr_number=None,
+            note="Waiting on the API change",
+            at=ago(days=2),
+        )
+        assert parked is not None
+        store.end_park(parked.id, "time", ago(days=1))
         repo_id, branch, _ = app("devon/auth-api")
         store.record_task_status_move(
             repo_id, branch, "in_review", 102, ago(days=3, hours=20)

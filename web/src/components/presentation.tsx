@@ -13,6 +13,7 @@ export const WHO_TEXT: Record<Who, string> = {
   auto: "autonomous agent",
   others: "waiting on others",
   ci: "waiting on CI",
+  parked: "parked",
   none: "done",
 };
 export const WHO_TONE: Record<Who, Tone> = {
@@ -21,6 +22,7 @@ export const WHO_TONE: Record<Who, Tone> = {
   auto: "pink",
   ci: "orange",
   others: "teal",
+  parked: "gray",
   none: "gray",
 };
 

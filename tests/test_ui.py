@@ -19,6 +19,7 @@ import httpx
 import pytest
 from conftest import git
 from fastapi.testclient import TestClient
+from review_finished import ReviewFinished
 
 from toolbelt.git.stack import lineage
 from toolbelt.git.stack.status import (
@@ -140,6 +141,7 @@ def make_client(fetcher: FakeStatuses):
         **app_kwargs,
     ) -> TestClient:
         app_kwargs.setdefault("wall_clock", lambda: NOW)
+        app_kwargs.setdefault("review_progress_feed", ReviewFinished())
         app = create_app(
             cwd_root, fetch=fetcher, tracker=lambda: task_tracker, **app_kwargs
         )
@@ -270,7 +272,7 @@ def test_filters_list_every_value_with_friendly_next_labels(tmp_path, make_clien
     filters = {f["key"]: f for f in snap(make_client())["filters"]}
 
     assert {key: [o["value"] for o in f["options"]] for key, f in filters.items()} == {
-        "next": ["you", "agent", "auto", "ci", "others", "none"],
+        "next": ["you", "agent", "auto", "ci", "others", "parked", "none"],
         "pr": ["none", "draft", "open", "merged", "closed"],
         "ci": [
             "none",
@@ -290,6 +292,7 @@ def test_filters_list_every_value_with_friendly_next_labels(tmp_path, make_clien
         ("auto", "Autonomous agent"),
         ("ci", "Waiting on CI"),
         ("others", "Waiting on others"),
+        ("parked", "Parked"),
         ("none", "Done"),
     ]
 
@@ -451,6 +454,33 @@ def test_next_says_what_to_do_and_who_it_waits_on(tmp_path, make_client, fetcher
         "kind": "merge",
         "would_be": None,
     }
+
+
+def test_a_branch_with_no_pr_reads_review_until_its_diff_is_viewed(
+    tmp_path, make_client, fetcher
+):
+    seed_repo(tmp_path, "api", {"devon/none": "main", "devon/open": "main"})
+    fetcher.statuses["devon/open"] = open_status(
+        review=ReviewState.REQUESTED, url="https://github.com/o/r/pull/1"
+    )
+    # The real feed: nothing about these branches' diffs is known, so none is
+    # fully viewed.
+    client = make_client(review_progress_feed=None)
+    refresh(client)
+
+    unfinished = {name: status_of(client, name) for name in branches(client)}
+
+    assert unfinished["devon/none"]["next"] == {
+        "label": "Review",
+        "who": "you",
+        "kind": "review",
+        "would_be": None,
+    }
+    assert unfinished["devon/none"]["review_pending"] is True
+    assert unfinished["devon/none"]["blockers"] == ["me"]
+    # An open PR is not held back by it.
+    assert unfinished["devon/open"]["next"]["kind"] == "wait_review"
+    assert unfinished["devon/open"]["review_pending"] is False
 
 
 def test_a_stacked_branch_is_blocked_until_its_parent_merges(

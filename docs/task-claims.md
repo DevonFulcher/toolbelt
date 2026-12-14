@@ -222,8 +222,9 @@ not. `release` exits 1 when it released nothing or refused something.
   ("agent idle", "agent blocked on you") linking the session; a stale working
   holder is flagged.
 - The Branches view's **With an agent** saved filter (Blockers: agent) lists a
-  claimed branch whatever else blocks it (it matches **Priorities**, Blockers:
-  me, too while something of its own is yours); the Next filter has the value; a rolled-up stacked card counts them.
+  claimed branch whatever else blocks it; a claim takes `me` out of the
+  branch's blockers, so **Priorities** (Blockers: me) leaves it out (unless an
+  agent's question waits on you); the Next filter has the value; a rolled-up stacked card counts them.
 - **Live**: while `tt ui` runs, with or without a browser (unlike the GitHub
   polling, which waits for one), the server re-reads the directory about once
   a second, re-evaluates TTL expiry and the writers' processes (cached, no subprocess per tick) on each tick, and pushes a `claims` event

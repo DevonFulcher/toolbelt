@@ -189,6 +189,8 @@ from toolbelt.ui.next_action import (
     PUBLISHING,
     WAIT_CI,
 )
+from toolbelt.ui.parking import ParkingFeed, park_world
+from toolbelt.ui.parking_routes import parking_router
 from toolbelt.ui.personal_review import (
     OpenPr,
     PersonalReview,
@@ -233,9 +235,13 @@ from toolbelt.ui.review_submit import (
     ReviewTarget,
 )
 from toolbelt.ui.review_viewed import (
+    DEFAULT_BASE,
+    ProgressRequest,
     ReviewProgressFeed,
     ViewedStore,
     default_review_viewed_path,
+    review_finished,
+    review_gap,
 )
 from toolbelt.ui.review_viewed_routes import review_viewed_router
 from toolbelt.ui.set_parent import (
@@ -778,6 +784,7 @@ def create_app(
     github: GithubRequests | None = None,
     slack_settings: SlackConfig | None = None,
     merge_without_review: Sequence[str] = (),
+    review_progress_feed: ReviewProgressFeed | None = None,
     slack_proxy: SlackProxy | None = None,
     merge_queue_tick: float = DEFAULT_MERGE_QUEUE_TICK_SECONDS,
     change_gate: bool = False,
@@ -875,6 +882,8 @@ def create_app(
             _acknowledged_prs(repo_id),
             repo_merges_without_review(repo_id),
             lanes,
+            claims.review_pending(repo_id, name),
+            claims.park(repo_id, name),
         )
 
     def publish_claims(changed: set[BranchKey]) -> None:
@@ -1033,6 +1042,11 @@ def create_app(
 
     reload_validated()
 
+    #: The branches whose diff is fully viewed in the Review view. Every other
+    #: branch reads Review until it is (see ``review_viewed``): one not worked
+    #: out yet is not finished, so opening or publishing never gets ahead of it.
+    review_finished_keys: set[BranchKey] = set()
+
     claims = ClaimsFeed(
         directory=claims_dir,
         tasks=claim_tasks,
@@ -1042,7 +1056,33 @@ def create_app(
         tick=min(tick, CLAIMS_TICK_SECONDS) if claims_tick is None else claims_tick,
         deciding=lambda repo_id, branch: (repo_id, branch) in deciding_keys,
         validated=lambda repo_id, branch: (repo_id, branch) in validated_keys,
+        review_pending=lambda repo_id, branch: (
+            (repo_id, branch) not in review_finished_keys
+        ),
+        park=lambda repo_id, branch: parking.get(repo_id, branch),
     )
+
+    def _park_status(repo_id: int, branch: str):
+        fetched = refresher.get(repo_id, branch)
+        return fetched.status if fetched is not None else None
+
+    def _park_task_status(repo_id: int, branch: str) -> str | None:
+        live = task_feed.get(repo_id, branch)
+        return live.status if isinstance(live, api.TaskDetails) else None
+
+    #: Ends the parks that are over and tells the cards (see ``parking``).
+    parking = ParkingFeed(
+        open_store=lambda: StackStore(default_db_path()),
+        world=park_world(
+            status=_park_status,
+            task_status=_park_task_status,
+            deciding=lambda repo_id, branch: (repo_id, branch) in deciding_keys,
+        ),
+        on_change=publish_claims,
+        wall_clock=wall_clock,
+        tick=min(tick, CLAIMS_TICK_SECONDS) if claims_tick is None else claims_tick,
+    )
+    parking.reload()
 
     work_board = WorkBoard(
         db_path=work_db_path,
@@ -1199,11 +1239,36 @@ def create_app(
         finally:
             store.close()
 
-    review_progress = ReviewProgressFeed(
+    review_progress = review_progress_feed or ReviewProgressFeed(
         repo_paths=_repo_paths,
         open_store=lambda: ViewedStore(default_review_viewed_path()),
         changed=lambda: views.notify("extras"),
     )
+
+    def tracked_review_progress(
+        requests: Sequence[ProgressRequest],
+    ) -> dict[BranchKey, api.ReviewProgress]:
+        """``review_progress.summaries``, and the branches that reach or leave a
+        fully viewed diff are told to their cards (their next action reads
+        Review until it is)."""
+        found = review_progress.summaries(requests)
+        asked = {(request.repo_id, request.branch) for request in requests}
+        finished = {key for key, progress in found.items() if review_finished(progress)}
+        changed = (finished ^ review_finished_keys) & asked
+        review_finished_keys.difference_update(asked)
+        review_finished_keys.update(finished)
+        if changed:
+            publish_slack(changed)
+        return found
+
+    def review_gap_of(repo_id: int, branch: str) -> str | None:
+        """Why the branch's review is not finished (``None``: it is), read at
+        its current tips: the gate before a PR is opened or published. Runs
+        git, so not on the event loop."""
+        base = _all_parents(repo_id).get(branch) or DEFAULT_BASE
+        return review_gap(
+            review_progress.progress_now(ProgressRequest(repo_id, branch, base))
+        )
 
     views = PushedViews(
         hub=hub,
@@ -1223,7 +1288,7 @@ def create_app(
         ),
         set_parent=set_parents.state,
         remove=removals.state,
-        review_progress=review_progress.summaries,
+        review_progress=tracked_review_progress,
         working_hours=working_hours,
         estimate_hub=estimate_hub,
         priors=lambda: configured_priors(default_config_path()),
@@ -1856,6 +1921,7 @@ def create_app(
         opened=pr_opened,
         wall_clock=wall_clock,
         changed=review_changed,
+        review_gap=review_gap_of,
     )
 
     async def pr_target(repo_id: int, branch: str) -> PrTarget | None:
@@ -1928,6 +1994,7 @@ def create_app(
             asyncio.create_task(review_progress.run()),
             asyncio.create_task(task_feed.run()),
             asyncio.create_task(claims.run()),
+            asyncio.create_task(parking.run()),
             asyncio.create_task(work.run()),
             asyncio.create_task(activity.run()),
             asyncio.create_task(run_transcripts.run()),
@@ -1970,6 +2037,7 @@ def create_app(
     app.state.hub = hub
     app.state.refresher = refresher
     app.state.task_feed = task_feed
+    app.state.parking = parking
     app.state.claims_feed = claims
     app.state.work_feed = work
     app.state.untracked_feed = untracked_feed
@@ -1988,12 +2056,26 @@ def create_app(
     app.state.sibling_conflicts = sibling_conflicts
     app.state.github = requests
     app.state.views = views
+    app.state.review_progress = review_progress
     app.include_router(review_router(review_sessions))
 
-    def review_viewed_changed(repo_id: int) -> None:
-        hub.publish("review_viewed", {"repo_id": repo_id})
+    def review_viewed_changed(repo_id: int, head: str) -> None:
+        hub.publish("review_viewed", {"repo_id": repo_id, "head": head})
         views.notify("extras")
 
+    def _park_pr_number(repo_id: int, branch: str) -> int | None:
+        fetched = refresher.get(repo_id, branch)
+        return fetched.facts.number if fetched and fetched.facts else None
+
+    app.include_router(
+        parking_router(
+            open_store=lambda: StackStore(default_db_path()),
+            branch_ref=lambda row: branch_ref(row),
+            pr_number=_park_pr_number,
+            reload=parking.reload,
+            wall_clock=wall_clock,
+        )
+    )
     app.include_router(
         review_viewed_router(
             open_store=lambda: ViewedStore(default_review_viewed_path()),
@@ -2499,6 +2581,7 @@ def create_app(
             branch=decision.branch,
             proposer=decision.proposer,  # type: ignore[arg-type]
             session_id=decision.session_id,
+            run_id=decision.run_id,
             title=decision.title,
             points=[
                 api.DecisionPointInfo(
@@ -2719,6 +2802,13 @@ def create_app(
             merge_queue.queue(repo_id, name, just_published=True)
         return None, copilot_notice
 
+    async def require_reviewed(repo_id: int, name: str) -> None:
+        """Refuses (409) while the branch's diff is not fully viewed in the
+        Review view: a draft is not published before it is reviewed."""
+        gap = await asyncio.to_thread(review_gap_of, repo_id, name)
+        if gap is not None:
+            raise HTTPException(status_code=409, detail=gap)
+
     def require_publishable(repo_id: int, name: str) -> int:
         """The number of the branch's open PR; refuses (409, 404) when it has none
         or no GitHub remote can be named."""
@@ -2768,6 +2858,7 @@ def create_app(
                     detail="This PR is no longer ready to publish.",
                 )
             pr_number = require_publishable(repo_id, name)
+            await require_reviewed(repo_id, name)
             try:
                 alone = service.begin_publish_without_post(repo_id, name)
             except SlackNotApplicable as error:
@@ -2797,6 +2888,8 @@ def create_app(
             (pr.repo_id, pr.branch): require_publishable(pr.repo_id, pr.branch)
             for pr in to_publish
         }
+        for pr in to_publish:
+            await require_reviewed(pr.repo_id, pr.branch)
         parents_of = {
             repo: await asyncio.to_thread(_all_parents, repo)
             for repo in {pr.repo_id for pr in to_publish}

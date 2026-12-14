@@ -427,7 +427,7 @@ def test_the_query_asks_for_the_first_comments_body_to_tell_who_wrote_it():
 
     assert re.search(
         r"reviewThreads\(first: 100\) \{ nodes \{ isResolved comments\(first: 1\) "
-        r"\{ nodes \{ author \{ __typename login \} body url \}",
+        r"\{ nodes \{ id authorAssociation author \{ __typename login \} body url \}",
         PR_QUERY,
     )
 

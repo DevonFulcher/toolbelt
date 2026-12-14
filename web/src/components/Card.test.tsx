@@ -887,6 +887,43 @@ describe("a card whose next action is about Slack", () => {
     expect(screen.getByRole("button", { name: "Publish PR" })).toBeEnabled();
   });
 
+  test("a draft whose review is not finished reads Review, a link to the Review tab, and has no Publish PR button", () => {
+    const { store } = showCards([
+      branch(1, "devon/a", {
+        status: pr({
+          pr_number: 8,
+          pr: "draft",
+          review_pending: true,
+          next: { label: "Review", who: "you", kind: "review", would_be: null },
+        }),
+        parent: "main",
+        slack: configuredSlack,
+      }),
+    ]);
+
+    expect(screen.queryByRole("button", { name: "Publish PR" })).toBeNull();
+    const next = within(document.querySelector<HTMLElement>('[data-slot="next"]') as HTMLElement);
+    fireEvent.click(next.getByRole("link", { name: "Review" }));
+    expect(store.getState().view).toMatchObject({ view: "review", repo: "1", base: "main", head: "devon/a" });
+  });
+
+  test("a draft whose review is not finished has no Publish PR button even when CI comes first", () => {
+    showCards([
+      branch(1, "devon/a", {
+        status: pr({
+          pr_number: 8,
+          pr: "draft",
+          ci: "failed",
+          review_pending: true,
+          next: { label: "Fix / re-run CI", who: "you", kind: "fix_ci", would_be: null },
+        }),
+        slack: configuredSlack,
+      }),
+    ]);
+
+    expect(screen.queryByRole("button", { name: "Publish PR" })).toBeNull();
+  });
+
   test("an open PR with failing CI has no Publish PR button", () => {
     showCards([
       branch(1, "devon/a", {
@@ -2458,5 +2495,86 @@ describe("the card of a removed branch's merged PR", () => {
     expect(screen.getByText("devon/gone")).toBeInTheDocument();
     expect(screen.getByText("devon/live")).toBeInTheDocument();
     expect(screen.queryByText(/done hidden/)).toBeNull();
+  });
+});
+
+describe("parking a task", () => {
+  const parkInfo = (over: Partial<NonNullable<LoadedStatus["park"]>> = {}): NonNullable<LoadedStatus["park"]> => ({
+    until: "time",
+    at: "2026-12-21T09:00:00Z",
+    target: null,
+    target_pr_number: null,
+    note: "API change",
+    since: "2026-12-14T12:00:00Z",
+    ...over,
+  });
+  const parkSlot = () => within(document.querySelector<HTMLElement>('article[data-id="1:devon/a"] [data-slot="park"]') as HTMLElement);
+  const body = () => JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body));
+
+  test("a card that is not parked offers Park, and the dialog parks it until a quick pick", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, status: 200, json: async () => parkInfo() })));
+    showCards([branch(1, "devon/a", { status: withLaneStates(pr(), laneState("park", "park_none")) }), branch(1, "devon/b")]);
+
+    fireEvent.click(parkSlot().getByRole("button", { name: "Park" }));
+    const dialog = within(screen.getByRole("dialog"));
+    // Nothing is chosen for the person.
+    expect(dialog.getByRole("button", { name: "Park" })).toBeDisabled();
+    fireEvent.click(dialog.getByRole("button", { name: "Tomorrow 9am" }));
+    fireEvent.change(dialog.getByPlaceholderText("Waiting on the API change"), { target: { value: " API change " } });
+    fireEvent.click(dialog.getByRole("button", { name: "Park" }));
+
+    expect(dialog.getByRole("button", { name: "Parking…" })).toBeDisabled();
+    await waitFor(() => expect(fetch).toHaveBeenCalled());
+    expect(vi.mocked(fetch).mock.calls[0][0]).toBe("/api/park");
+    expect(body()).toMatchObject({ id: "1:devon/a", until: "time", target: null, note: "API change" });
+    expect(new Date(body().at).getHours()).toBe(9);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    vi.unstubAllGlobals();
+  });
+
+  test("waiting for a PR offers the other branches that have one", () => {
+    showCards([
+      branch(1, "devon/a", { status: withLaneStates(pr(), laneState("park", "park_none")) }),
+      branch(1, "devon/b", { status: pr({ pr_number: 7 }) }),
+      branch(1, "devon/c", { status: noPr() }),
+    ]);
+    fireEvent.click(parkSlot().getByRole("button", { name: "Park" }));
+    const dialog = within(screen.getByRole("dialog"));
+
+    fireEvent.click(dialog.getByRole("radio", { name: "Until a PR is merged" }));
+
+    const options = within(dialog.getByRole("combobox")).getAllByRole("option");
+    expect(options.map((option) => option.textContent)).toEqual(["Choose a branch…", "devon/b (#7)"]);
+  });
+
+  test("a parked card says until when and why, offers Unpark, and flags what needs you anyway", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, status: 204, json: async () => undefined })));
+    const status = withLaneStates(
+      pr({
+        ci: "failed",
+        park: parkInfo(),
+        blockers: ["parked"],
+        next: {
+          label: "Parked",
+          who: "parked",
+          kind: "parked",
+          would_be: { label: "Fix / re-run CI", who: "you", kind: "fix_ci" },
+        },
+      }),
+      laneState("park", "park_parked"),
+    );
+    showCards([branch(1, "devon/a", { status })]);
+
+    const slot = parkSlot();
+    expect(slot.getByText(/^Parked until /)).toBeVisible();
+    expect(slot.getByText("API change")).toBeVisible();
+    expect(slot.getByText("Needs you: Fix / re-run CI")).toBeVisible();
+    fireEvent.click(slot.getByRole("button", { name: "Unpark" }));
+
+    expect(slot.getByRole("button", { name: "Unparking…" })).toBeDisabled();
+    await waitFor(() => expect(fetch).toHaveBeenCalled());
+    expect(vi.mocked(fetch).mock.calls[0][0]).toBe("/api/unpark");
+    expect(body()).toEqual({ id: "1:devon/a" });
+    vi.unstubAllGlobals();
   });
 });

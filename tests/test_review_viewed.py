@@ -4,6 +4,7 @@ each branch's review progress."""
 
 import asyncio
 import json
+import sqlite3
 from pathlib import Path
 
 import pytest
@@ -20,6 +21,8 @@ from toolbelt.ui.review_viewed import (
     ReviewProgressFeed,
     ViewedMarks,
     ViewedStore,
+    review_finished,
+    review_gap,
 )
 from toolbelt.ui.review_viewed_routes import review_viewed_router
 
@@ -84,84 +87,176 @@ def test_progress_counts_the_lines_of_the_files_not_viewed() -> None:
 
 
 class TestViewedStore:
-    def test_marks_and_the_commit_they_were_made_at_are_kept_per_repo(
+    def test_marks_and_the_commit_they_were_made_at_are_kept_per_repo_and_branch(
         self, tmp_path: Path
     ) -> None:
         store = ViewedStore(tmp_path / "v.db")
-        store.set(1, "a.py", "a:b", "c1")
-        store.set(2, "a.py", "x:y", None)
+        store.set(1, "feature", "a.py", "a:b", "c1")
+        store.set(2, "feature", "a.py", "x:y", None)
 
-        assert store.marks(1).marks == {"a.py": "a:b"}
-        assert store.viewed_at(1) == {"a.py": "c1"}
-        assert store.marks(2).marks == {"a.py": "x:y"}
-        assert store.viewed_at(2) == {}
+        assert store.marks(1, "feature").marks == {"a.py": "a:b"}
+        assert store.viewed_at(1, "feature") == {"a.py": "c1"}
+        assert store.marks(2, "feature").marks == {"a.py": "x:y"}
+        assert store.viewed_at(2, "feature") == {}
 
-        store.set(1, "a.py", None, None)
-        assert store.marks(1).marks == {}
+        store.set(1, "feature", "a.py", None, None)
+        assert store.marks(1, "feature").marks == {}
 
-    def test_the_oldest_marks_go_first_past_the_limit(self, tmp_path: Path) -> None:
+    def test_a_mark_on_one_branch_is_not_a_mark_on_another(
+        self, tmp_path: Path
+    ) -> None:
         store = ViewedStore(tmp_path / "v.db")
-        for index in range(MAX_MARKS + 2):
-            store.set(1, f"f{index}.py", "a:b", None)
-        store.set(1, "f2.py", "c:d", None)
+        store.set(1, "branch-a", "a.py", "a:b", "c1")
 
-        paths = set(store.marks(1).marks)
+        assert store.marks(1, "branch-b").marks == {}
+        assert store.viewed_at(1, "branch-b") == {}
+        assert not ViewedMarks(store.marks(1, "branch-b").marks).is_viewed(
+            changed("a.py")
+        )
+        assert ViewedMarks(store.marks(1, "branch-a").marks).is_viewed(changed("a.py"))
+
+    def test_the_oldest_marks_of_a_branch_go_first_past_the_limit(
+        self, tmp_path: Path
+    ) -> None:
+        store = ViewedStore(tmp_path / "v.db")
+        store.set(1, "other", "keep.py", "a:b", None)
+        for index in range(MAX_MARKS + 2):
+            store.set(1, "feature", f"f{index}.py", "a:b", None)
+        store.set(1, "feature", "f2.py", "c:d", None)
+
+        paths = set(store.marks(1, "feature").marks)
         assert len(paths) == MAX_MARKS
         assert "f0.py" not in paths
         assert "f1.py" not in paths
         assert "f2.py" in paths
+        assert store.marks(1, "other").marks == {"keep.py": "a:b"}
 
-    def test_imported_marks_do_not_replace_the_servers_own(
+    def test_a_branch_adopts_only_the_legacy_marks_made_at_its_own_blobs(
         self, tmp_path: Path
     ) -> None:
         store = ViewedStore(tmp_path / "v.db")
-        store.set(1, "a.py", "new:new", "c2")
-
         store.import_marks(
-            1, {"a.py": "old:old", "b.py": "b:b"}, {"a.py": "c1", "b.py": "c1"}
+            1,
+            {
+                "same.py": "a:b",
+                "edited.py": "a:b",
+                "tests/t.py": "unviewed:a:b",
+                "absent.py": "a:b",
+            },
+            {"same.py": "c1", "edited.py": "c1", "tests/t.py": "c1"},
         )
+        files = [
+            changed("same.py", blob="a:b"),
+            changed("edited.py", blob="a:c"),
+            changed("tests/t.py", blob="a:b"),
+        ]
+        assert store.needs_adoption(1, "feature")
 
-        assert store.marks(1).marks == {"a.py": "new:new", "b.py": "b:b"}
-        assert store.viewed_at(1) == {"a.py": "c2", "b.py": "c1"}
+        store.adopt_legacy(1, "feature", files)
+
+        assert store.marks(1, "feature").marks == {
+            "same.py": "a:b",
+            "tests/t.py": "unviewed:a:b",
+        }
+        assert store.viewed_at(1, "feature") == {"same.py": "c1", "tests/t.py": "c1"}
+        assert not store.needs_adoption(1, "feature")
+        assert store.needs_adoption(1, "other")
+        assert not store.needs_adoption(2, "feature")
+
+    def test_the_branchs_own_marks_win_over_legacy_ones_and_are_not_adopted_twice(
+        self, tmp_path: Path
+    ) -> None:
+        store = ViewedStore(tmp_path / "v.db")
+        store.import_marks(1, {"a.py": "a:b"}, {"a.py": "old"})
+        store.set(1, "feature", "a.py", "a:b", "new")
+
+        store.adopt_legacy(1, "feature", [changed("a.py")])
+        store.set(1, "feature", "a.py", None, None)
+
+        assert store.viewed_at(1, "feature") == {}
+        store.import_marks(1, {"b.py": "a:b"}, {})
+        assert not store.needs_adoption(1, "feature")
+
+    def test_legacy_marks_of_the_old_per_repo_table_wait_for_the_branches(
+        self, tmp_path: Path
+    ) -> None:
+        db = tmp_path / "v.db"
+        conn = sqlite3.connect(db)
+        conn.executescript(
+            """
+            CREATE TABLE review_viewed (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, repo_id INTEGER NOT NULL,
+                path TEXT NOT NULL, mark TEXT NOT NULL, commit_id TEXT,
+                UNIQUE (repo_id, path));
+            INSERT INTO review_viewed (repo_id, path, mark, commit_id)
+                VALUES (1, 'a.py', 'a:b', 'c1');
+            PRAGMA user_version = 1;
+            """
+        )
+        conn.close()
+
+        store = ViewedStore(db)
+
+        assert store.marks(1, "feature").marks == {}
+        store.adopt_legacy(1, "feature", [changed("a.py", blob="a:b")])
+        assert store.marks(1, "feature").marks == {"a.py": "a:b"}
+        assert store.viewed_at(1, "feature") == {"a.py": "c1"}
 
 
 class TestRoutes:
-    def client(self, tmp_path: Path, told: list[int]) -> TestClient:
+    def client(self, tmp_path: Path, told: list[tuple[int, str]]) -> TestClient:
         app = FastAPI()
         app.include_router(
             review_viewed_router(
-                open_store=lambda: ViewedStore(tmp_path / "v.db"), changed=told.append
+                open_store=lambda: ViewedStore(tmp_path / "v.db"),
+                changed=lambda repo, head: told.append((repo, head)),
             )
         )
         return TestClient(app)
 
-    def test_ticking_a_file_keeps_its_mark_and_says_so(self, tmp_path: Path) -> None:
-        told: list[int] = []
+    def marks(self, client: TestClient, head: str) -> dict:
+        return client.get(
+            "/api/review/viewed", params={"repo": 4, "base": "main", "head": head}
+        ).json()
+
+    def test_ticking_a_file_keeps_its_mark_on_that_branch_only_and_says_so(
+        self, tmp_path: Path
+    ) -> None:
+        told: list[tuple[int, str]] = []
         client = self.client(tmp_path, told)
         file = changed("tests/a.py").model_dump()
 
         done = client.put(
             "/api/review/viewed",
-            json={"repo": 4, "file": file, "viewed": True, "commit": "c1"},
+            json={"repo": 4, "head": "a", "file": file, "viewed": True, "commit": "c1"},
         )
         assert done.status_code == 204
-        assert client.get("/api/review/viewed", params={"repo": 4}).json() == {
+        assert self.marks(client, "a") == {
             "marks": {"tests/a.py": "a:b"},
             "viewed_at": {"tests/a.py": "c1"},
         }
+        assert self.marks(client, "b") == {"marks": {}, "viewed_at": {}}
 
         client.put(
             "/api/review/viewed",
-            json={"repo": 4, "file": file, "viewed": False, "commit": None},
+            json={
+                "repo": 4,
+                "head": "a",
+                "file": file,
+                "viewed": False,
+                "commit": None,
+            },
         )
-        assert client.get("/api/review/viewed", params={"repo": 4}).json() == {
+        assert self.marks(client, "a") == {
             "marks": {"tests/a.py": "unviewed:a:b"},
             "viewed_at": {},
         }
-        assert told == [4, 4]
+        assert told == [(4, "a"), (4, "a")]
 
-    def test_a_browsers_old_marks_are_taken_in_once(self, tmp_path: Path) -> None:
-        told: list[int] = []
+    def test_a_browsers_old_marks_wait_for_the_branches_they_match(
+        self, tmp_path: Path
+    ) -> None:
+        told: list[tuple[int, str]] = []
         client = self.client(tmp_path, told)
 
         client.post(
@@ -169,11 +264,9 @@ class TestRoutes:
             json={"repo": 4, "marks": {"a.py": "a:b"}, "viewed_at": {"a.py": "c1"}},
         )
 
-        assert client.get("/api/review/viewed", params={"repo": 4}).json() == {
-            "marks": {"a.py": "a:b"},
-            "viewed_at": {"a.py": "c1"},
-        }
-        assert told == [4]
+        store = ViewedStore(tmp_path / "v.db")
+        assert store.marks(4, "a").marks == {}
+        assert store.needs_adoption(4, "a")
 
 
 class TestProgressFeed:
@@ -217,9 +310,83 @@ class TestProgressFeed:
             for f in RevisionPair(repo, "main", "feature").changed_files()
             if f.path == "a.py"
         )
-        ViewedStore(tmp_path / "v.db").set(1, "a.py", a_py.blob, "c")
+        ViewedStore(tmp_path / "v.db").set(1, "feature", "a.py", a_py.blob, "c")
         again = feed.summaries([request])[(1, "feature")]
         assert (again.viewed_files, again.remaining_lines) == (2, 1)
+
+    def test_a_file_viewed_on_one_branch_is_not_viewed_on_another_that_edits_it(
+        self, repo: Path, commit, tmp_path: Path
+    ) -> None:
+        git("checkout", "-b", "branch-a", cwd=repo)
+        commit("a.py", "1\n2\n")
+        git("checkout", "-b", "branch-b", cwd=repo)
+        commit("a.py", "1\n2\n3\n")
+        calls: list[None] = []
+        feed = self.feed(repo, tmp_path, calls)
+        requests = [
+            ProgressRequest(repo_id=1, branch="branch-a", base="main"),
+            ProgressRequest(repo_id=1, branch="branch-b", base="main"),
+        ]
+
+        async def scenario() -> None:
+            worker = asyncio.create_task(feed.run())
+            await asyncio.sleep(0)
+            feed.summaries(requests)
+            for _ in range(200):
+                if calls:
+                    break
+                await asyncio.sleep(0.05)
+            worker.cancel()
+
+        asyncio.run(scenario())
+        a_blob = next(
+            f.blob
+            for f in RevisionPair(repo, "main", "branch-a").changed_files()
+            if f.path == "a.py"
+        )
+        ViewedStore(tmp_path / "v.db").set(1, "branch-a", "a.py", a_blob, "c")
+
+        found = feed.summaries(requests)
+
+        assert found[(1, "branch-a")].viewed_files == 1
+        assert found[(1, "branch-b")].viewed_files == 0
+        assert found[(1, "branch-b")].remaining_lines == 3
+
+    def test_a_branch_adopts_a_browsers_old_marks_that_match_its_files(
+        self, repo: Path, commit, tmp_path: Path
+    ) -> None:
+        git("checkout", "-b", "branch-a", cwd=repo)
+        commit("a.py", "1\n2\n")
+        git("checkout", "-b", "branch-b", cwd=repo)
+        commit("a.py", "1\n2\n3\n")
+        a_blob = next(
+            f.blob
+            for f in RevisionPair(repo, "main", "branch-a").changed_files()
+            if f.path == "a.py"
+        )
+        ViewedStore(tmp_path / "v.db").import_marks(1, {"a.py": a_blob}, {})
+        calls: list[None] = []
+        feed = self.feed(repo, tmp_path, calls)
+        requests = [
+            ProgressRequest(repo_id=1, branch="branch-a", base="main"),
+            ProgressRequest(repo_id=1, branch="branch-b", base="main"),
+        ]
+
+        async def scenario() -> None:
+            worker = asyncio.create_task(feed.run())
+            await asyncio.sleep(0)
+            feed.summaries(requests)
+            for _ in range(200):
+                if calls:
+                    break
+                await asyncio.sleep(0.05)
+            worker.cancel()
+
+        asyncio.run(scenario())
+        found = feed.summaries(requests)
+
+        assert found[(1, "branch-a")].viewed_files == 1
+        assert found[(1, "branch-b")].viewed_files == 0
 
     def test_a_branch_whose_head_moved_is_worked_out_again(
         self, repo: Path, commit, tmp_path: Path
@@ -260,3 +427,52 @@ class TestProgressFeed:
         feed = self.feed(repo, tmp_path, [])
 
         assert feed.summaries([ProgressRequest(1, "nope", DEFAULT_BASE)]) == {}
+
+    def test_progress_now_reads_the_current_tips_and_marks_without_the_worker(
+        self, repo: Path, commit, tmp_path: Path
+    ) -> None:
+        git("checkout", "-b", "feature", cwd=repo)
+        commit("a.py", "1\n")
+        feed = self.feed(repo, tmp_path, [])
+        request = ProgressRequest(repo_id=1, branch="feature", base="main")
+
+        first = feed.progress_now(request)
+        commit("b.py", "1\n2\n")
+        second = feed.progress_now(request)
+
+        assert first is not None and second is not None
+        assert (first.files, first.remaining_lines) == (1, 1)
+        assert (second.files, second.remaining_lines) == (2, 3)
+        assert feed.progress_now(ProgressRequest(1, "nope", DEFAULT_BASE)) is None
+
+
+def progress(**over) -> api.ReviewProgress:
+    base = {
+        "base": "main",
+        "files": 3,
+        "viewed_files": 3,
+        "added": 0,
+        "deleted": 0,
+        "total_lines": 9,
+        "remaining_lines": 0,
+    }
+    return api.ReviewProgress(**(base | over))
+
+
+def test_a_review_is_finished_when_every_file_is_viewed_and_an_empty_diff_is() -> None:
+    assert review_finished(progress())
+    assert review_finished(progress(files=0, viewed_files=0, total_lines=0))
+    assert not review_finished(progress(viewed_files=2, added=2, remaining_lines=2))
+    # A binary file has no lines to count but is still not viewed.
+    assert not review_finished(progress(viewed_files=2))
+
+
+def test_the_gap_says_what_is_left_or_that_nothing_could_be_worked_out() -> None:
+    assert review_gap(progress()) is None
+    assert review_gap(
+        progress(viewed_files=2, added=2, deleted=1, remaining_lines=3)
+    ) == (
+        "The review is not finished: 1 file (3 lines) not viewed yet. Mark "
+        "every file Viewed in the Review tab first."
+    )
+    assert "could not be worked out" in (review_gap(None) or "")

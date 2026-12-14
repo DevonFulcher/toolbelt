@@ -55,6 +55,12 @@ class AgentLimits(BaseModel):
     implement_run_usd: float = Field(default=3.0, gt=0)
     implement_run_turns: int = Field(default=120, gt=0)
     implement_timeout_seconds: int = Field(default=45 * 60, gt=0)
+    #: Reading review comments to tell a person's from an AI's (see
+    #: ``toolbelt.ui.comment_authors``), with the model above: dollars for one
+    #: request, seconds for one request, and dollars in 24 hours for all.
+    classify_call_usd: float = Field(default=0.10, gt=0)
+    classify_timeout_seconds: int = Field(default=60, gt=0)
+    classify_usd_per_day: float = Field(default=0.25, gt=0)
     #: One run: dollars (the SDK stops it), turns, and wall-clock seconds.
     run_usd: float = Field(default=0.25, gt=0)
     run_turns: int = Field(default=40, gt=0)

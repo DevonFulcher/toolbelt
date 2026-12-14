@@ -13,7 +13,9 @@ elsewhere, or a rebase onto a moved parent that leaves the file's diff as it
 was, keeps the decision; any change to the file's diff drops it back to
 unreviewed. A file that leaves the diff drops out, a file that enters it starts
 unreviewed, and the task is approved only when every file of its current diff
-is (and the diff is not empty).
+is (and the diff is not empty). The PR is opened only once the branch's review
+is also finished (``review_viewed.review_gap``: every file marked Viewed); until
+then approving the last file is refused, with the approvals kept.
 
 Everything the next action reads is in tables (``agent_runs``,
 ``file_approvals``), so the card and the aggregate view replay it the same way.
@@ -137,9 +139,12 @@ class PersonalReview:
         opened: Callable[[int, str, bool], Awaitable[None]],
         wall_clock: Callable[[], datetime],
         changed: Callable[[BranchKey], None],
+        review_gap: Callable[[int, str], str | None],
     ) -> None:
         """``file_diffs(repo, base, branch)`` is the files of the branch's diff
-        with their hashes; ``opened(repo_id, branch, post_in_slack)`` runs once
+        with their hashes; ``review_gap(repo_id, branch)`` is why the diff is
+        not fully viewed in the Review view yet (``None``: it is), which holds
+        the PR back whatever the approvals say; ``opened(repo_id, branch, post_in_slack)`` runs once
         the PR exists (it looks it up and posts in Slack when asked);
         ``changed`` is told when a branch's personal review changed, for the
         page."""
@@ -151,6 +156,7 @@ class PersonalReview:
         self._opened = opened
         self._wall_clock = wall_clock
         self._changed = changed
+        self._review_gap = review_gap
         #: The branches whose PR is being opened, and why one failed.
         self.opening: set[BranchKey] = set()
         self.notices: dict[BranchKey, str] = {}
@@ -243,7 +249,7 @@ class PersonalReview:
         Runs git, so not on the event loop."""
         if key in self.opening:
             raise ReviewRefused("The PR is already being opened.")
-        return self._record(key, [(path, diff_hash, state, note)])
+        return self._gated(key, self._record(key, [(path, diff_hash, state, note)]))
 
     def approve_all(
         self,
@@ -271,14 +277,28 @@ class PersonalReview:
             }
         finally:
             store.close()
-        return self._record(
+        return self._gated(
             key,
-            [
-                (path, h, APPROVED, note)
-                for path, h in current.items()
-                if path not in done
-            ],
+            self._record(
+                key,
+                [
+                    (path, h, APPROVED, note)
+                    for path, h in current.items()
+                    if path not in done
+                ],
+            ),
         )
+
+    def _gated(self, key: BranchKey, complete: bool) -> bool:
+        """``complete`` (every file approved), unless the diff is not fully
+        viewed yet: approvals do not skip the review. The approvals stay
+        recorded, so approving again once it is finished opens the PR."""
+        gap = self._review_gap(*key) if complete else None
+        if gap:
+            raise ReviewRefused(
+                f"Every file is approved, but {gap[0].lower()}{gap[1:]}"
+            )
+        return complete
 
     def finish(self, key: BranchKey, complete: bool, post_in_slack: bool) -> None:
         """Tells the page the decision was recorded and, when every file is

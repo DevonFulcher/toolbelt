@@ -8,6 +8,8 @@ that blocks the others first).
 ========================  =========================  ======
 condition                 label                      who
 ========================  =========================  ======
+no PR, review not         Review                     you
+finished
 no PR                     Open PR                    you
 no PR, validated          Personal review            you
 merged, review comments   Acknowledge                you
@@ -20,6 +22,8 @@ not posted in Slack
 open, not approved,       Bump in Slack              you
 posted, nobody looked
 for a day
+draft, review not         Review                     you
+finished
 draft, CI not failed      Publish PR in GitHub       you
 draft, being published    Publishing PR…             others
 open, being posted in     Posting in Slack…          others
@@ -58,9 +62,20 @@ next lookup reads "Publish PR in GitHub" again, with the failure as a notice.
 Unresolved review threads are not a next action: a PR with them still reaches
 Merge once it is approved and CI has passed.
 
+"Review" (``review_pending=True``: the share of the branch's diff marked Viewed
+in the Review view is not 100%, see ``review_viewed``) comes before a PR is
+opened or published: it replaces "Open PR" and "Personal review" for a branch
+with no PR, and "Publish PR in GitHub" for a draft. It is the human gate: the
+card's button opens the Review view, and the publish (and the approval that
+opens a PR) is refused until the review is finished. It comes after the rules
+that read the PR's own state (conflicts, changes requested, failing CI), as
+"Publish PR in GitHub" does, and a publish already under way keeps reading
+"Publishing PR…". A PR that is already open is not held by it.
+
 "Personal review" replaces "Open PR" for a branch a validate run has reviewed
-(``validated=True``, see ``personal_review``): you read its diff and approve it,
-which opens the PR. It needs no PR, so it never applies to a branch that has one.
+(``validated=True``, see ``personal_review``) once its review is finished: you
+approve its files, which opens the PR. It needs no PR, so it never applies to a
+branch that has one.
 
 "Acknowledge" replaces "Done" for a merged PR that received review comments
 (see ``pr_fetch.review_comments``) the user has not acknowledged yet: the card
@@ -108,13 +123,15 @@ WHO_NONE = "none"
 WHO_AGENT = "agent"
 #: One of toolbelt's own autonomous agents holds the task.
 WHO_AUTO = "auto"
+#: The task is parked: set aside, nobody's turn until the park ends.
+WHO_PARKED = "parked"
 
 #: Who-values in the order "needs me first" sorts them.
-WHO_ORDER = [WHO_YOU, WHO_AGENT, WHO_AUTO, WHO_CI, WHO_OTHERS, WHO_NONE]
+WHO_ORDER = [WHO_YOU, WHO_AGENT, WHO_AUTO, WHO_CI, WHO_OTHERS, WHO_PARKED, WHO_NONE]
 
 #: The values above as a type, for the API's wire models (a test keeps the
 #: two in step).
-type Who = Literal["you", "agent", "auto", "others", "ci", "none"]
+type Who = Literal["you", "agent", "auto", "others", "ci", "parked", "none"]
 
 #: What a branch can be blocked on (see ``blockers``), in the order they sort
 #: and in which the first is a blocker set's main one: "needs me" first.
@@ -126,8 +143,12 @@ BLOCKER_AUTONOMOUS: Blocker = "autonomous"
 BLOCKER_CI: Blocker = "ci"
 #: A reviewer, Slack, or a parent PR that is waiting on one.
 BLOCKER_TEAMMATES: Blocker = "teammates"
+#: The task is parked (see ``docs/parking.md``): what would wait on you is set
+#: aside until the park ends. It replaces ``me`` while the park lasts.
+BLOCKER_PARKED: Blocker = "parked"
 BLOCKER_ORDER = (
     BLOCKER_ME,
+    BLOCKER_PARKED,
     BLOCKER_AGENT,
     BLOCKER_AUTONOMOUS,
     BLOCKER_CI,
@@ -136,13 +157,14 @@ BLOCKER_ORDER = (
 
 #: The values above as a type, for the API's wire models (a test keeps the
 #: two in step).
-type Blocker = Literal["me", "agent", "autonomous", "ci", "teammates"]
+type Blocker = Literal["me", "parked", "agent", "autonomous", "ci", "teammates"]
 
 
 # The rule identifiers a ``NextAction.kind`` can take (see the table above).
 # ``timeline_lanes`` must give each one a timeline representation; a test checks
 # that these are exactly the kinds ``next_action`` can return.
 OPEN_PR = "open_pr"
+REVIEW = "review"
 PERSONAL_REVIEW = "personal_review"
 DONE = "done"
 ACKNOWLEDGE = "acknowledge"
@@ -163,8 +185,10 @@ BUMP_SLACK = "bump_slack"
 CLAIMED = "claimed"
 AUTONOMOUS = "autonomous"
 DECIDING = "deciding"
+PARKED = "parked"
 KINDS = (
     OPEN_PR,
+    REVIEW,
     PERSONAL_REVIEW,
     DONE,
     ACKNOWLEDGE,
@@ -185,12 +209,14 @@ KINDS = (
     CLAIMED,
     AUTONOMOUS,
     DECIDING,
+    PARKED,
 )
 
 #: ``KINDS`` as a type, for the API's wire models (a test keeps the two in
 #: step).
 type NextKind = Literal[
     "open_pr",
+    "review",
     "personal_review",
     "done",
     "acknowledge",
@@ -211,6 +237,7 @@ type NextKind = Literal[
     "claimed",
     "autonomous",
     "deciding",
+    "parked",
 ]
 
 
@@ -259,6 +286,8 @@ def next_action(
     validated: bool = False,
     unacknowledged_comments: bool = False,
     now: datetime | None = None,
+    review_pending: bool = False,
+    parked: bool = False,
 ) -> NextAction:
     """``parent`` is ``None`` for a branch on the base branch (or whose
     parent's status is not known yet). ``claimed``: a live working holder has
@@ -270,9 +299,14 @@ def next_action(
     reviewed the branch and you have not requested changes since.
     ``unacknowledged_comments``: the PR is merged and has review comments the
     user has not acknowledged. ``now``: the wall clock, for "Waiting for
-    replies" (``None``: the PR never reads it)."""
+    replies" (``None``: the PR never reads it). ``review_pending``: the branch's
+    diff is not fully viewed in the Review view yet, which holds back opening or
+    publishing its PR. ``parked``: the task is parked (see
+    ``docs/parking.md``): an action that is yours reads **Parked** (nobody's
+    turn, ``who`` parked, the action in ``would_be``), unless a question for you or an agent
+    holds the task; what waits on others or CI reads as it would."""
     underlying = _underlying_action(
-        status, parent, slack, validated, unacknowledged_comments, now
+        status, parent, slack, validated, unacknowledged_comments, now, review_pending
     )
     if underlying.kind in (DONE, ACKNOWLEDGE):
         return underlying
@@ -282,6 +316,8 @@ def next_action(
         return NextAction("With an agent", WHO_AGENT, CLAIMED, would_be=underlying)
     if autonomous:
         return NextAction("Autonomous agent", WHO_AUTO, AUTONOMOUS, would_be=underlying)
+    if parked and underlying.who == WHO_YOU:
+        return NextAction("Parked", WHO_PARKED, PARKED, would_be=underlying)
     return underlying
 
 
@@ -292,8 +328,11 @@ def _underlying_action(
     validated: bool = False,
     unacknowledged_comments: bool = False,
     now: datetime | None = None,
+    review_pending: bool = False,
 ) -> NextAction:
     if status.pr is PrState.NONE:
+        if review_pending:
+            return NextAction("Review", WHO_YOU, REVIEW)
         if validated:
             return NextAction("Personal review", WHO_YOU, PERSONAL_REVIEW)
         return NextAction("Open PR", WHO_YOU, OPEN_PR)
@@ -323,6 +362,8 @@ def _underlying_action(
     if status.pr is PrState.DRAFT:
         if slack is not None and slack.publishing:
             return NextAction("Publishing PR…", WHO_OTHERS, PUBLISHING)
+        if review_pending:
+            return NextAction("Review", WHO_YOU, REVIEW)
         return NextAction("Publish PR in GitHub", WHO_YOU, PUBLISH)
     if status.ci is CiState.WAITING_FOR_APPROVAL:
         return NextAction("Approve CI run", WHO_YOU, WAIT_CI)
@@ -350,6 +391,7 @@ def blockers(
     validated: bool = False,
     unacknowledged_comments: bool = False,
     now: datetime | None = None,
+    parked: bool = False,
 ) -> tuple[Blocker, ...]:
     """Everything the branch is blocked on, in ``BLOCKER_ORDER``: the set
     behind ``next_action``'s one winner, from the same inputs. Next picks the
@@ -362,7 +404,7 @@ def blockers(
     ========================  ===========================================
     fact                      blocked on
     ========================  ===========================================
-    no PR                     me (Open PR, Personal review)
+    no PR                     me (Review, Open PR, Personal review)
     merged, review comments   me (Acknowledge)
     merged / closed           nothing (Done), whatever else holds it
     merge conflicts           me
@@ -371,8 +413,8 @@ def blockers(
     CI waiting for approval,  me
     a required check not run
     CI running                ci
-    draft                     me (Publish PR in GitHub), teammates while
-                              it is being published
+    draft                     me (Review, Publish PR in GitHub), teammates
+                              while it is being published
     open, not approved,       me (Post / Bump in Slack), teammates while
     Slack configured          it is being posted
     open, review requested,   teammates
@@ -385,19 +427,24 @@ def blockers(
     in the way
     a pending question for    me (Deciding)
     you (``deciding``)
-    a live interactive claim  agent
+    a live interactive claim  agent, and not me: the agent has the work
     an autonomous agent run   autonomous, unless an interactive agent or a
                               person has claimed it too (as in Next)
     ========================  ===========================================
 
     The facts co-occur (a PR with failing CI and a requested review is on me
     and on teammates; with CI running and a requested review it is on ci and
-    on teammates), and a claim or an agent run adds its own blocker without
-    erasing the rest: an agent fixing CI leaves ``(me, agent)``, where Next
-    reads only "With an agent". An approved PR whose parent is unmerged is
+    on teammates). An autonomous agent run adds its own blocker without erasing
+    the rest. A live interactive claim takes the work from you: it replaces
+    ``me`` with ``agent`` and leaves the other facts (ci, teammates): an agent
+    fixing CI leaves ``(agent)``, where Next reads "With an agent" (a pending
+    question for you keeps ``me``). An approved PR whose parent is unmerged is
     blocked on the parent even while its own CI runs (Next shows "Waiting on CI"
     first). Merge counts only when nothing else is in the way. A merged / closed
-    PR is blocked on nothing (a claim on it is ignored), except Acknowledge, which is on me."""
+    PR is blocked on nothing (a claim on it is ignored), except Acknowledge, which is on me.
+    ``parked`` (an open or draft PR, or none yet) replaces ``me`` with
+    ``parked`` and leaves the rest, unless a pending question for you keeps
+    ``me`` (it breaks through the park)."""
     if status.pr is PrState.NONE:
         found: set[Blocker] = {BLOCKER_ME}
     elif status.pr is PrState.MERGED and unacknowledged_comments:
@@ -406,11 +453,17 @@ def blockers(
         return ()
     else:
         found = _open_pr_blockers(status, parent, slack)
+    if claimed:
+        # The agent has the work: nothing waits on you for it (a question it
+        # asked you, below, still does).
+        found.discard(BLOCKER_ME)
+        found.add(BLOCKER_AGENT)
+    if parked and not deciding:
+        found.discard(BLOCKER_ME)
+        found.add(BLOCKER_PARKED)
     if deciding:
         found.add(BLOCKER_ME)
-    if claimed:
-        found.add(BLOCKER_AGENT)
-    elif autonomous:
+    if autonomous and not claimed:
         found.add(BLOCKER_AUTONOMOUS)
     return tuple(kind for kind in BLOCKER_ORDER if kind in found)
 

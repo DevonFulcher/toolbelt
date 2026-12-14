@@ -14,14 +14,24 @@ opens the branch in Crit. A branch card's **review changes →** opens the view
 for that branch against its parent.
 
 **Viewed** marks are kept on the server (`review_viewed.db` in the state dir),
-per repo and per file *contents*: a new commit that changes the file clears its
-mark, an unrelated commit or a rebase keeps it. Ticking the box shows at once
-and is saved in the background (`PUT /api/review/viewed`; a failure is shown
-above the files and the server's marks come back). A `review_viewed` event tells
-other open pages to read the marks again (`GET /api/review/viewed?repo=`).
-Marks an older version of the page kept in the browser's local storage are
-uploaded once (`POST /api/review/viewed/import`, which never replaces a mark
-the server has) and then forgotten.
+per repo, **head branch** and file *contents*: a file viewed on one branch is
+not viewed on another (stacked branches share paths and ancestors, so a mark
+or a viewed-at commit from a sibling would otherwise show a stale "changed since
+viewed" diff). A new commit that changes the file clears its mark, an unrelated
+commit or a rebase keeps it. Ticking the box shows at once and is saved in the
+background (`PUT /api/review/viewed`, with the branch; a failure is shown above
+the files and the server's marks come back). A `review_viewed` event (repo and
+branch) tells other open pages of that branch to read the marks again
+(`GET /api/review/viewed?repo=&base=&head=`).
+
+Marks kept per repo before marks were per branch, and those an older version of
+the page kept in the browser's local storage (uploaded once by
+`POST /api/review/viewed/import`), wait in a per-repo pool. A branch takes from
+it, the first time its marks are read (by the Review view or the Branches
+tab), only the marks made at the blob its own file has now (a Viewed or an
+un-viewed mark): a mark made at other contents was made on some other branch's
+version of the file and is dropped for this branch. The branch's own marks
+always win, and a branch takes from the pool once.
 
 A file **starts viewed** (no mark counts as viewed) when it is a test file (a
 `test` or `tests` word in its name or a directory), a deleted file, or an empty
@@ -49,6 +59,30 @@ most three at a time; the marks (a few rows) are applied at each summary. A
 branch whose files are not worked out yet reads "–" (or keeps the numbers of
 its previous tips until the new ones are in). Ticking a file in the Review view
 changes the card's numbers through the same `extras` event.
+
+### Review is the gate before a PR is opened or published
+
+A branch's review is **finished** when every file of its diff is viewed
+(`review_viewed.review_finished`: each file viewed under the rules above, so
+an empty diff, or only test, deleted and empty files, counts; 0 lines left).
+Until it is, the card's **Next reads Review** (kind `review`, who: you) for a
+branch with no PR (instead of Open PR or Personal review) and for a draft PR
+(instead of Publish PR in GitHub), and the button opens this view on the
+branch. Once it is finished Next goes back to those rules. A PR that is already
+open is not held by it, and a draft with failing CI or conflicts still reads
+Fix CI / Resolve conflicts first; its Publish PR button is hidden until the
+review is finished.
+
+The server enforces it, not only the card. `POST /api/slack/publish` (with or
+without a Slack post) answers `409` with the reason ("The review is not
+finished: 2 files (140 lines) not viewed yet...") for a draft whose review is
+not finished, and the personal review's last approval does not open the PR
+(see [personal review](personal-review.md#3-publish)). Both read the diff at the
+branch's current tips and the current marks, not the card's last summary. A
+branch whose diff is not worked out yet counts as not finished. The card
+flips between Review and the rest when a mark, the branch's head or its PR
+changes (through the same status events); the card timeline's history of Next
+is not replayed with it: past spans read as before.
 
 ## Diff since reviewed
 

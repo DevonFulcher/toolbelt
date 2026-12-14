@@ -63,12 +63,14 @@ export type LaneId =
   | "slack"
   | "merge_queue"
   | "decision"
+  | "park"
   | "personal_review"
   | "task"
   | "jira"
   | "siblings";
 export type LanePhaseKind =
   | "next_open_pr"
+  | "next_review"
   | "next_personal_review"
   | "next_publish"
   | "next_publishing"
@@ -87,9 +89,11 @@ export type LanePhaseKind =
   | "next_claimed"
   | "next_autonomous"
   | "next_deciding"
+  | "next_parked"
   | "next_done"
   | "next_acknowledge"
   | "blockers_me"
+  | "blockers_parked"
   | "blockers_agent"
   | "blockers_autonomous"
   | "blockers_ci"
@@ -138,6 +142,8 @@ export type LanePhaseKind =
   | "merge_idle"
   | "decision_pending"
   | "decision_none"
+  | "park_parked"
+  | "park_none"
   | "personal_review_waiting"
   | "personal_review_none"
   | "jira_status"
@@ -145,7 +151,7 @@ export type LanePhaseKind =
   | "siblings_conflict"
   | "siblings_inherited"
   | "siblings_unknown";
-export type WaitingOnKey = "you" | "agent" | "auto" | "ci" | "others";
+export type WaitingOnKey = "you" | "agent" | "auto" | "ci" | "others" | "parked";
 export type ConversationEntry = PromptEntry | TextEntry | ThinkingEntry | ToolEntry | SystemEntry | OtherEntry;
 export type ToolDetail = BashDetail | ReadDetail | EditDetail | WriteDetail | GrepDetail | GlobDetail;
 export type DecisionStatus = "pending" | "answered";
@@ -172,11 +178,12 @@ export type ServerEvent =
 export type SiblingConflictState = "conflict" | "inherited" | "unknown";
 export type SlackPostKind = "post" | "bump" | "reassign";
 export type LiveStatus = LoadingStatus | FailedStatus | LoadedStatus;
-export type Blocker = "me" | "agent" | "autonomous" | "ci" | "teammates";
+export type Blocker = "me" | "parked" | "agent" | "autonomous" | "ci" | "teammates";
 export type CiState = "none" | "running" | "failed" | "success" | "waiting_for_approval" | "not_run";
 export type MergeValue = "conflicts" | "clean" | "none";
 export type NextKind =
   | "open_pr"
+  | "review"
   | "personal_review"
   | "done"
   | "acknowledge"
@@ -196,8 +203,10 @@ export type NextKind =
   | "bump_slack"
   | "claimed"
   | "autonomous"
-  | "deciding";
-export type Who = "you" | "agent" | "auto" | "others" | "ci" | "none";
+  | "deciding"
+  | "parked";
+export type Who = "you" | "agent" | "auto" | "others" | "ci" | "parked" | "none";
+export type ParkUntil = "time" | "pr_merged" | "task_done";
 export type PrState = "none" | "draft" | "open" | "merged" | "closed";
 export type ReviewState = "none" | "requested" | "approved" | "reviewed";
 export type TaskLive = TaskLoading | TaskDetails | TaskUnavailable;
@@ -235,6 +244,7 @@ export interface Wire {
   merge_queue_info: MergeQueueInfo;
   merge_queue_request: MergeQueueRequest;
   merge_request: MergeRequest;
+  park_request: ParkRequest;
   personal_review_state: PersonalReviewState;
   review_comment: ReviewComment;
   review_comment_create: ReviewCommentCreate;
@@ -259,6 +269,7 @@ export interface Wire {
   slack_send_request: SlackSendRequest;
   snapshot: Snapshot;
   spend: Spend;
+  unpark_request: UnparkRequest;
   work_chat_start: WorkChatStart;
   work_comment_create: WorkCommentCreate;
   work_create: WorkCreate;
@@ -830,6 +841,7 @@ export interface DecisionInfo {
   id: string;
   points: DecisionPointInfo[];
   proposer: "interactive" | "autonomous";
+  run_id: string | null;
   session_id: string | null;
   status: DecisionStatus;
   title: string;
@@ -1048,10 +1060,12 @@ export interface LoadedStatus {
   open_comment_url: string | null;
   open_comments: number;
   open_comments_bot: number;
+  park: ParkInfo | null;
   pr: PrState;
   pr_number: number | null;
   pr_url: string | null;
   review: ReviewState;
+  review_pending: boolean;
   unacknowledged_comments: ReviewCommentInfo[];
 }
 /**
@@ -1114,6 +1128,17 @@ export interface WouldBeAction {
   kind: NextKind;
   label: string;
   who: Who;
+}
+/**
+ * A task's active park: what it waits for and why.
+ */
+export interface ParkInfo {
+  at: string | null;
+  note: string;
+  since: string;
+  target: string | null;
+  target_pr_number: number | null;
+  until: ParkUntil;
 }
 /**
  * One comment a merged PR received, shown on its Acknowledge card.
@@ -1730,9 +1755,11 @@ export interface ReviewCommentEvent {
   v: number;
 }
 /**
- * A repo's Viewed marks changed: an open Review view reads them again.
+ * A branch's Viewed marks changed: an open Review view of it reads them
+ * again.
  */
 export interface ReviewViewedEvent {
+  head: string;
   repo_id: number;
   type: "review_viewed";
   v: number;
@@ -1760,6 +1787,16 @@ export interface MergeQueueRequest {
  */
 export interface MergeRequest {
   id: string;
+}
+/**
+ * The body of ``POST /api/park``: park the branch's task.
+ */
+export interface ParkRequest {
+  at?: string | null;
+  id: string;
+  note?: string;
+  target?: string | null;
+  until: ParkUntil;
 }
 /**
  * What the Review view needs to know of the branch it shows, when it is a
@@ -1968,11 +2005,12 @@ export interface ReviewViewedImport {
 export interface ReviewViewedSet {
   commit: string | null;
   file: ReviewChangedFile;
+  head: string;
   repo: number;
   viewed: boolean;
 }
 /**
- * A repo's Viewed marks (see ``review_viewed``).
+ * A branch's Viewed marks (see ``review_viewed``).
  */
 export interface ReviewViewedState {
   marks: {
@@ -2213,6 +2251,7 @@ export interface LanePhaseSpans {
   blockers_ci: Span;
   blockers_me: Span;
   blockers_none: Span;
+  blockers_parked: Span;
   blockers_teammates: Span;
   ci_failed: Span;
   ci_none: Span;
@@ -2249,6 +2288,7 @@ export interface LanePhaseSpans {
   next_fix_ci: Span;
   next_merge: Span;
   next_open_pr: Span;
+  next_parked: Span;
   next_personal_review: Span;
   next_post_slack: Span;
   next_publish: Span;
@@ -2256,8 +2296,11 @@ export interface LanePhaseSpans {
   next_request_review: Span;
   next_resolve_comments: Span;
   next_resolve_conflicts: Span;
+  next_review: Span;
   next_wait_ci: Span;
   next_wait_review: Span;
+  park_none: Span;
+  park_parked: Span;
   personal_review_none: Span;
   personal_review_waiting: Span;
   pr_closed: Span;
@@ -2317,6 +2360,12 @@ export interface Repo {
   name: string;
   path: string;
   path_missing: boolean;
+}
+/**
+ * The body of ``POST /api/unpark``.
+ */
+export interface UnparkRequest {
+  id: string;
 }
 /**
  * The body of ``POST /api/work/{id}/chat``: start an agent chat for the

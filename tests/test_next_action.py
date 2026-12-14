@@ -291,6 +291,84 @@ def test_next_action(name, branch, parent, label, who, kind):
 CLAIMED = ("With an agent", "agent", "claimed")
 
 
+REVIEW = ("Review", "you", "review")
+
+
+@pytest.mark.parametrize(
+    ("name", "branch", "kwargs", "expected"),
+    [
+        (
+            "no PR, review not finished",
+            status(pr=PrState.NONE, ci=CiState.NONE),
+            {},
+            REVIEW,
+        ),
+        (
+            "no PR, validated, review not finished",
+            status(pr=PrState.NONE, ci=CiState.NONE),
+            {"validated": True},
+            REVIEW,
+        ),
+        (
+            "draft, review not finished",
+            status(pr=PrState.DRAFT),
+            {},
+            REVIEW,
+        ),
+        (
+            "draft with failing CI: CI first",
+            status(pr=PrState.DRAFT, ci=CiState.FAILED),
+            {},
+            ("Fix / re-run CI", "you", "fix_ci"),
+        ),
+        (
+            "draft with conflicts: conflicts first",
+            status(pr=PrState.DRAFT, conflicts=True),
+            {},
+            ("Resolve conflicts", "you", "resolve_conflicts"),
+        ),
+        (
+            "draft being published keeps reading Publishing",
+            status(pr=PrState.DRAFT),
+            {"slack": SlackContext(posted=False, publishing=True)},
+            ("Publishing PR…", "others", "publishing"),
+        ),
+        (
+            "an open PR is not held by an unfinished review",
+            status(pr=PrState.OPEN, review=ReviewState.REQUESTED),
+            {},
+            ("Waiting for review", "others", "wait_review"),
+        ),
+        (
+            "a merged PR is done whatever its review",
+            status(pr=PrState.MERGED),
+            {},
+            ("Done", "none", "done"),
+        ),
+    ],
+)
+def test_an_unfinished_review_comes_before_opening_or_publishing_a_pr(
+    name, branch, kwargs, expected
+):
+    action = next_action(branch, None, review_pending=True, **kwargs)
+
+    assert (action.label, action.who, action.kind) == expected, name
+
+
+@pytest.mark.parametrize(
+    ("branch", "validated", "expected"),
+    [
+        (status(pr=PrState.NONE, ci=CiState.NONE), False, "open_pr"),
+        (status(pr=PrState.NONE, ci=CiState.NONE), True, "personal_review"),
+        (status(pr=PrState.DRAFT), False, "publish"),
+    ],
+)
+def test_a_finished_review_leaves_the_pr_rules_as_they_were(
+    branch, validated, expected
+):
+    assert next_action(branch, None, validated=validated).kind == expected
+
+
 @pytest.mark.parametrize(
     ("name", "branch", "underlying"),
     [
@@ -781,7 +859,7 @@ PUBLISHING = SlackContext(posted=False, publishing=True)
             None,
             {"claimed": True},
             None,
-            ("me", "agent"),
+            ("agent",),
         ),
         (
             "claimed, CI running, review requested",
@@ -790,6 +868,14 @@ PUBLISHING = SlackContext(posted=False, publishing=True)
             {"claimed": True},
             POSTED,
             ("agent", "ci", "teammates"),
+        ),
+        (
+            "claimed, changes requested and a question for me",
+            status(review=ReviewState.REVIEWED),
+            None,
+            {"claimed": True, "deciding": True},
+            POSTED,
+            ("me", "agent"),
         ),
         (
             "autonomous, review requested",
@@ -813,7 +899,7 @@ PUBLISHING = SlackContext(posted=False, publishing=True)
             None,
             {"claimed": True},
             None,
-            ("me", "agent"),
+            ("agent",),
         ),
     ],
 )

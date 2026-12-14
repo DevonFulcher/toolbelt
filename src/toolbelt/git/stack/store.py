@@ -37,6 +37,7 @@ from toolbelt.decisions.model import (
     points_from_json,
     points_to_json,
 )
+from toolbelt.parking.model import Park, ParkEnd, ParkUntil
 from toolbelt.proposals.model import (
     Guidelines,
     Proposal,
@@ -890,6 +891,33 @@ _MIGRATIONS: list[tuple[str, ...]] = [
         "ALTER TABLE agent_runs ADD COLUMN work_item_id TEXT",
         "CREATE INDEX agent_runs_by_work_item ON agent_runs (work_item_id)",
     ),
+    (
+        # A task set aside until a time, another task's PR merging, or another
+        # task being done (see ``parking``). A row is a park of a task; ended
+        # parks keep when and why they ended, which is the park lane's history.
+        # ``target_*`` name the task being waited for, as they were when the
+        # park began.
+        """
+        CREATE TABLE parks (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            task_id TEXT NOT NULL,
+            repo_id INTEGER NOT NULL,
+            branch TEXT NOT NULL,
+            until_kind TEXT NOT NULL,
+            until_at TEXT,
+            target_task_id TEXT,
+            target_repo_id INTEGER,
+            target_branch TEXT,
+            target_pr_number INTEGER,
+            note TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            ended_at TEXT,
+            ended_reason TEXT
+        )
+        """,
+        "CREATE INDEX parks_by_task ON parks (task_id, id)",
+        "CREATE INDEX parks_active ON parks (repo_id, branch) WHERE ended_at IS NULL",
+    ),
 ]
 
 
@@ -1460,6 +1488,25 @@ def _decision(row: sqlite3.Row) -> Decision:
 
 def _optional_time(value: str | None) -> datetime | None:
     return datetime.fromisoformat(value) if value else None
+
+
+def _park(row: sqlite3.Row) -> Park:
+    return Park(
+        id=row["id"],
+        repo_id=row["repo_id"],
+        branch=row["branch"],
+        task_id=row["task_id"],
+        until_kind=row["until_kind"],
+        until_at=_optional_time(row["until_at"]),
+        target_task_id=row["target_task_id"],
+        target_repo_id=row["target_repo_id"],
+        target_branch=row["target_branch"],
+        target_pr_number=row["target_pr_number"],
+        note=row["note"],
+        created_at=datetime.fromisoformat(row["created_at"]),
+        ended_at=_optional_time(row["ended_at"]),
+        ended_reason=row["ended_reason"],
+    )
 
 
 class StackStore:
@@ -2885,6 +2932,106 @@ class StackStore:
                 "DELETE FROM decisions WHERE id = ?", (decision_id,)
             ).rowcount
         return deleted > 0
+
+    def start_park(
+        self,
+        *,
+        repo_id: int,
+        branch: str,
+        until_kind: ParkUntil,
+        until_at: datetime | None,
+        target_task_id: str | None,
+        target_repo_id: int | None,
+        target_branch: str | None,
+        target_pr_number: int | None,
+        note: str,
+        at: datetime,
+    ) -> Park | None:
+        """Parks the tracked branch's task. A task is parked at most once at a
+        time: an active park of it is ended (``unparked``) first, so parking
+        again replaces the condition. ``None`` when no branch is tracked under
+        that name."""
+        with self._write() as conn:
+            task_id = self._tracked_task_id(conn, repo_id, branch)
+            if task_id is None:
+                return None
+            conn.execute(
+                "UPDATE parks SET ended_at = ?, ended_reason = 'unparked' "
+                "WHERE task_id = ? AND ended_at IS NULL",
+                (_iso(at), task_id),
+            )
+            cursor = conn.execute(
+                "INSERT INTO parks (task_id, repo_id, branch, until_kind, "
+                "until_at, target_task_id, target_repo_id, target_branch, "
+                "target_pr_number, note, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    task_id,
+                    repo_id,
+                    branch,
+                    until_kind,
+                    _iso(until_at) if until_at else None,
+                    target_task_id,
+                    target_repo_id,
+                    target_branch,
+                    target_pr_number,
+                    note,
+                    _iso(at),
+                ),
+            )
+            row = conn.execute(
+                "SELECT * FROM parks WHERE id = ?", (cursor.lastrowid,)
+            ).fetchone()
+        return _park(row)
+
+    def end_park(self, park_id: int, reason: ParkEnd, at: datetime) -> bool:
+        """Ends an active park; ``False`` when it had ended already."""
+        with self._write() as conn:
+            changed = conn.execute(
+                "UPDATE parks SET ended_at = ?, ended_reason = ? "
+                "WHERE id = ? AND ended_at IS NULL",
+                (_iso(at), reason, park_id),
+            ).rowcount
+        return changed > 0
+
+    def active_parks(self) -> list[Park]:
+        """Every park that has not ended (a task archived with its park open
+        is for the caller to end)."""
+        rows = self._conn.execute(
+            "SELECT * FROM parks WHERE ended_at IS NULL ORDER BY id"
+        )
+        return [_park(r) for r in rows]
+
+    def active_park(self, repo_id: int, branch: str) -> Park | None:
+        """The active park of the task tracked under this branch name."""
+        row = self._conn.execute(
+            "SELECT p.* FROM parks p JOIN branches b ON b.task_id = p.task_id "
+            "WHERE b.repo_id = ? AND b.name = ? AND b.removed_at IS NULL "
+            "AND p.ended_at IS NULL",
+            (repo_id, branch),
+        ).fetchone()
+        return _park(row) if row else None
+
+    def parks(self, *, task_id: str | None = None) -> list[Park]:
+        """Every park, ended or not (of one task, when given), oldest first."""
+        if task_id is None:
+            rows = self._conn.execute("SELECT * FROM parks ORDER BY id")
+        else:
+            rows = self._conn.execute(
+                "SELECT * FROM parks WHERE task_id = ? ORDER BY id", (task_id,)
+            )
+        return [_park(r) for r in rows]
+
+    def task_state(self, task_id: str) -> tuple[bool, bool]:
+        """``(removed, landed)`` of a task: whether its branch is no longer
+        tracked, and whether it was removed as the cleanup after its PR merged.
+        An unknown task counts as removed and not landed."""
+        row = self._conn.execute(
+            "SELECT removed_at, landed FROM branches WHERE task_id = ?", (task_id,)
+        ).fetchone()
+        if row is None:
+            return (True, False)
+        return (row["removed_at"] is not None, bool(row["landed"]))
 
     def task_status_moved(
         self, repo_id: int, branch: str, stage: str, pr_number: int

@@ -24,7 +24,7 @@ from toolbelt.ui.estimate_feed import LiveTask, ModelHub, live_estimates
 from toolbelt.ui.lane_history import build_lanes, with_pr_lanes
 from toolbelt.ui.personal_review import validated_tasks
 from toolbelt.ui.pr_activity import PrFacts
-from toolbelt.ui.review_viewed import DEFAULT_BASE, ProgressRequest
+from toolbelt.ui.review_viewed import ProgressRequest, progress_requests
 from toolbelt.ui.snapshot import row_id
 from toolbelt.ui.timeline_lanes import LaneInputs, PrHistory, current_states
 
@@ -292,19 +292,14 @@ def build_card_extras(
     for facts in tracked:
         if facts.repo_id not in all_parents:
             all_parents[facts.repo_id] = store.all_parents(facts.repo_id)
-    progress_requests = []
-    for facts in tracked:
-        looked_up = pr_facts(facts.repo_id, facts.name)
-        if looked_up is not None and looked_up[0].state != "OPEN":
-            continue
-        progress_requests.append(
-            ProgressRequest(
-                repo_id=facts.repo_id,
-                branch=facts.name,
-                base=all_parents[facts.repo_id].get(facts.name) or DEFAULT_BASE,
-            )
-        )
-    progress = review_progress(progress_requests)
+    wanted = progress_requests(
+        [(facts.repo_id, facts.name) for facts in tracked],
+        all_parents,
+        lambda repo_id, name: (
+            looked_up[0].state if (looked_up := pr_facts(repo_id, name)) else None
+        ),
+    )
+    progress = review_progress(wanted)
     for facts in tracked:
         key = (facts.repo_id, facts.name)
         runs = runs_by_branch.get(key, [])

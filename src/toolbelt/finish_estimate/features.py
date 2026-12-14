@@ -217,6 +217,8 @@ DEFAULT_DIMS: tuple[str, ...] = ("repo",)
 #: ``DEFAULT_DIMS``.
 STAGE_DIMS: dict[str, tuple[str, ...]] = {
     "open_pr": ("size",),
+    "review": ("size",),
+    "parked": DEFAULT_DIMS,
     "personal_review": ("size",),
     "done": DEFAULT_DIMS,
     "acknowledge": DEFAULT_DIMS,

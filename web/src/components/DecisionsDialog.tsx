@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { answerDecision, deleteDecision, fetchDecisions } from "../api/client";
 import type { DecisionAnswerInfo, DecisionInfo, DecisionOptionInfo, DecisionPointInfo } from "../api/generated";
+import { ChatLink } from "./AgentsView";
 import { Dialog } from "./Dialog";
 import { Linkified } from "./Linkified";
 
@@ -101,6 +102,13 @@ function PendingDecision({
           <>
             {" ("}
             {session.href ? <a href={session.href}>{session.label}</a> : session.label}
+            {")"}
+          </>
+        )}
+        {decision.proposer === "autonomous" && decision.run_id && (
+          <>
+            {" ("}
+            <ChatLink runId={decision.run_id} />
             {")"}
           </>
         )}

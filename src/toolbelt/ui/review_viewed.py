@@ -2,9 +2,15 @@
 branch's review progress worked out from them.
 
 A mark is for a file's contents (its ``blob`` id): the file's diff changing
-clears the mark, an unrelated commit or a rebase keeps it. Marks are per repo
-and path, in ``review_viewed.db`` in toolbelt's state dir, so the Branches tab
-can say how much of every branch is viewed without opening its Review page.
+clears the mark, an unrelated commit or a rebase keeps it. Marks are per repo,
+head branch and path, in ``review_viewed.db`` in toolbelt's state dir, so a
+file viewed on one branch is not viewed on another, and the Branches tab can
+say how much of every branch is viewed without opening its Review page.
+
+Marks that were kept per repo (before they were per branch, and those a browser
+uploads from its local storage) wait in ``review_viewed_legacy``. A branch
+adopts the ones whose blob is the blob of its own file the first time its marks
+are read (``ViewedStore.adopt_legacy``); the rest never apply to it.
 
 The rules (``ViewedMarks``) are the ones ``web/src/logic/reviewViewed.ts``
 applies to the page's own copy of the marks while a click is on its way to the
@@ -22,7 +28,7 @@ import sqlite3
 import subprocess
 import threading
 from collections import OrderedDict
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -60,6 +66,23 @@ _MIGRATIONS: list[tuple[str, ...]] = [
             UNIQUE (repo_id, path)
         )
         """,
+    ),
+    # Marks were per repo; they are per branch now. The old rows wait as
+    # ``review_viewed_legacy`` for the branches whose files they match.
+    (
+        "ALTER TABLE review_viewed RENAME TO review_viewed_legacy",
+        """
+        CREATE TABLE review_viewed (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            repo_id INTEGER NOT NULL,
+            head TEXT NOT NULL,
+            path TEXT NOT NULL,
+            mark TEXT NOT NULL,
+            commit_id TEXT,
+            UNIQUE (repo_id, head, path)
+        )
+        """,
+        "CREATE TABLE review_viewed_adopted (repo_id INTEGER NOT NULL, head TEXT NOT NULL, PRIMARY KEY (repo_id, head))",
     ),
 ]
 
@@ -173,61 +196,108 @@ class ViewedStore:
             self._conn.execute(f"PRAGMA user_version = {index + 1}")
             self._conn.execute("COMMIT")
 
-    def marks(self, repo_id: int) -> ViewedMarks:
+    def marks(self, repo_id: int, head: str) -> ViewedMarks:
         rows = self._conn.execute(
-            "SELECT path, mark FROM review_viewed WHERE repo_id = ?", (repo_id,)
+            "SELECT path, mark FROM review_viewed WHERE repo_id = ? AND head = ?",
+            (repo_id, head),
         ).fetchall()
         return ViewedMarks({row["path"]: row["mark"] for row in rows})
 
-    def viewed_at(self, repo_id: int) -> dict[str, str]:
+    def viewed_at(self, repo_id: int, head: str) -> dict[str, str]:
         """The branch head commit each viewed path was marked at."""
         rows = self._conn.execute(
             "SELECT path, commit_id FROM review_viewed"
-            " WHERE repo_id = ? AND commit_id IS NOT NULL",
-            (repo_id,),
+            " WHERE repo_id = ? AND head = ? AND commit_id IS NOT NULL",
+            (repo_id, head),
         ).fetchall()
         return {row["path"]: row["commit_id"] for row in rows}
 
     def set(
-        self, repo_id: int, path: str, mark: str | None, commit_id: str | None
+        self,
+        repo_id: int,
+        head: str,
+        path: str,
+        mark: str | None,
+        commit_id: str | None,
     ) -> None:
-        """Replace the path's mark (``None``: drop it). A re-marked file counts
-        as the newest."""
+        """Replace the path's mark on the branch (``None``: drop it). A
+        re-marked file counts as the newest."""
         self._conn.execute("BEGIN IMMEDIATE")
         self._conn.execute(
-            "DELETE FROM review_viewed WHERE repo_id = ? AND path = ?",
-            (repo_id, path),
+            "DELETE FROM review_viewed WHERE repo_id = ? AND head = ? AND path = ?",
+            (repo_id, head, path),
         )
         if mark is not None:
             self._conn.execute(
-                "INSERT INTO review_viewed (repo_id, path, mark, commit_id)"
-                " VALUES (?, ?, ?, ?)",
-                (repo_id, path, mark, commit_id),
+                "INSERT INTO review_viewed (repo_id, head, path, mark, commit_id)"
+                " VALUES (?, ?, ?, ?, ?)",
+                (repo_id, head, path, mark, commit_id),
             )
-        self._trim(repo_id)
+        self._trim(repo_id, head)
         self._conn.execute("COMMIT")
 
     def import_marks(
         self, repo_id: int, marks: Mapping[str, str], viewed_at: Mapping[str, str]
     ) -> None:
         """Keep the marks a browser had before they lived here, for the paths
-        the server has no mark of yet."""
+        the legacy marks have none of yet. They apply to a branch only where
+        its file has the blob they were made at (``adopt_legacy``)."""
         self._conn.execute("BEGIN IMMEDIATE")
         for path, mark in marks.items():
             self._conn.execute(
-                "INSERT OR IGNORE INTO review_viewed (repo_id, path, mark, commit_id)"
-                " VALUES (?, ?, ?, ?)",
+                "INSERT OR IGNORE INTO review_viewed_legacy"
+                " (repo_id, path, mark, commit_id) VALUES (?, ?, ?, ?)",
                 (repo_id, path, mark, viewed_at.get(path)),
             )
-        self._trim(repo_id)
         self._conn.execute("COMMIT")
 
-    def _trim(self, repo_id: int) -> None:
+    def needs_adoption(self, repo_id: int, head: str) -> bool:
+        """Whether the branch has not looked at the legacy marks yet (and
+        there are some for its repo)."""
+        row = self._conn.execute(
+            "SELECT 1 FROM review_viewed_adopted WHERE repo_id = ? AND head = ?",
+            (repo_id, head),
+        ).fetchone()
+        if row is not None:
+            return False
+        return (
+            self._conn.execute(
+                "SELECT 1 FROM review_viewed_legacy WHERE repo_id = ? LIMIT 1",
+                (repo_id,),
+            ).fetchone()
+            is not None
+        )
+
+    def adopt_legacy(
+        self, repo_id: int, head: str, files: Sequence[api.ReviewChangedFile]
+    ) -> None:
+        """Give the branch the legacy marks of its files that were made at the
+        file's current blob (a Viewed or an un-viewed mark): a mark of other
+        contents was made on some other branch's version of the file and says
+        nothing about this one. Done once per branch; the branch's own marks
+        win."""
+        self._conn.execute("BEGIN IMMEDIATE")
+        for file in files:
+            self._conn.execute(
+                "INSERT OR IGNORE INTO review_viewed"
+                " (repo_id, head, path, mark, commit_id)"
+                " SELECT repo_id, ?, path, mark, commit_id FROM review_viewed_legacy"
+                " WHERE repo_id = ? AND path = ? AND mark IN (?, ?)",
+                (head, repo_id, file.path, file.blob, f"{_UNVIEWED_PREFIX}{file.blob}"),
+            )
         self._conn.execute(
-            "DELETE FROM review_viewed WHERE repo_id = ? AND id NOT IN"
-            " (SELECT id FROM review_viewed WHERE repo_id = ? ORDER BY id DESC"
-            " LIMIT ?)",
-            (repo_id, repo_id, MAX_MARKS),
+            "INSERT OR IGNORE INTO review_viewed_adopted (repo_id, head) VALUES (?, ?)",
+            (repo_id, head),
+        )
+        self._trim(repo_id, head)
+        self._conn.execute("COMMIT")
+
+    def _trim(self, repo_id: int, head: str) -> None:
+        self._conn.execute(
+            "DELETE FROM review_viewed WHERE repo_id = ? AND head = ? AND id NOT IN"
+            " (SELECT id FROM review_viewed WHERE repo_id = ? AND head = ?"
+            " ORDER BY id DESC LIMIT ?)",
+            (repo_id, head, repo_id, head, MAX_MARKS),
         )
 
 
@@ -241,6 +311,50 @@ class ProgressRequest:
 
 
 type PairKey = tuple[int, str, str]
+
+
+def progress_requests(
+    branches: Iterable[tuple[int, str]],
+    parents: Mapping[int, Mapping[str, str]],
+    pr_state: Callable[[int, str], str | None],
+) -> list[ProgressRequest]:
+    """The branches to summarize, each against its parent (or ``DEFAULT_BASE``).
+    ``pr_state(repo_id, branch)``: the state of its PR's last lookup (``None``:
+    no PR is known); a branch whose PR has landed or closed has nothing left to
+    review and is left out."""
+    return [
+        ProgressRequest(
+            repo_id=repo_id,
+            branch=name,
+            base=parents[repo_id].get(name) or DEFAULT_BASE,
+        )
+        for repo_id, name in branches
+        if pr_state(repo_id, name) in (None, "OPEN")
+    ]
+
+
+def review_finished(progress: api.ReviewProgress) -> bool:
+    """Every file of the diff is viewed (an empty diff is). Opening or
+    publishing a branch's PR waits for this."""
+    return progress.viewed_files == progress.files and progress.remaining_lines == 0
+
+
+def review_gap(progress: api.ReviewProgress | None) -> str | None:
+    """Why the review is not finished, as it is shown to the user (``None``:
+    it is). ``progress`` is ``None`` when the diff could not be worked out."""
+    if progress is None:
+        return (
+            "The review progress of this branch could not be worked out: open "
+            "it in the Review tab."
+        )
+    if review_finished(progress):
+        return None
+    left = progress.files - progress.viewed_files
+    return (
+        f"The review is not finished: {left} {'file' if left == 1 else 'files'} "
+        f"({progress.remaining_lines} lines) not viewed yet. Mark every file "
+        "Viewed in the Review tab first."
+    )
 
 
 class ReviewProgressFeed:
@@ -286,9 +400,16 @@ class ReviewProgressFeed:
                 by_repo.setdefault(request.repo_id, []).append(request)
         store = self._open_store()
         try:
-            marks_of = {repo_id: store.marks(repo_id) for repo_id in by_repo}
+            return self._summaries(store, paths, by_repo)
         finally:
             store.close()
+
+    def _summaries(
+        self,
+        store: ViewedStore,
+        paths: Mapping[int, Path],
+        by_repo: Mapping[int, Sequence[ProgressRequest]],
+    ) -> dict[tuple[int, str], api.ReviewProgress]:
         found: dict[tuple[int, str], api.ReviewProgress] = {}
         queued = False
         for repo_id, repo_requests in by_repo.items():
@@ -310,10 +431,44 @@ class ReviewProgressFeed:
                     shown = self._latest.get(key)
                     files = self._files.get(shown) if shown is not None else None
                 if files is not None:
-                    found[key] = marks_of[repo_id].progress(files, request.base)
+                    if store.needs_adoption(repo_id, request.branch):
+                        store.adopt_legacy(repo_id, request.branch, files)
+                    found[key] = store.marks(repo_id, request.branch).progress(
+                        files, request.base
+                    )
         if queued:
             self._wake_worker()
         return found
+
+    def progress_now(self, request: ProgressRequest) -> api.ReviewProgress | None:
+        """The branch's progress at its current tips, worked out now if need
+        be (the gate before a PR is opened or published must not read a
+        summary of older tips). ``None``: it cannot be worked out. Runs git, so
+        not on the event loop."""
+        repo = self._repo_paths().get(request.repo_id)
+        if repo is None:
+            return None
+        tips = _tips(repo, [request])
+        base_tip, head_tip = tips.get(request.base), tips.get(request.branch)
+        if base_tip is None or head_tip is None:
+            return None
+        pair = (request.repo_id, base_tip, head_tip)
+        with self._lock:
+            files = self._files.get(pair)
+        if files is None:
+            self._compute(pair, repo)
+            with self._lock:
+                files = self._files.get(pair)
+            if files is None:
+                return None
+        store = self._open_store()
+        try:
+            if store.needs_adoption(request.repo_id, request.branch):
+                store.adopt_legacy(request.repo_id, request.branch, files)
+            marks = store.marks(request.repo_id, request.branch)
+        finally:
+            store.close()
+        return marks.progress(files, request.base)
 
     def _wake_worker(self) -> None:
         loop = self._loop

@@ -58,6 +58,7 @@ type FilterKey = Literal["next", "pr", "ci", "review", "comments", "merge"]
 type ClaimKind = Literal["worktree", "ref"]
 type SlackPostKind = Literal["post", "bump", "reassign"]
 type DecisionStatus = Literal["pending", "answered"]
+type ParkUntil = Literal["time", "pr_merged", "task_done"]
 type FileApprovalState = Literal["approved", "changes_requested"]
 
 # The lanes (see timeline_lanes.py): the kinds of their
@@ -275,6 +276,21 @@ class LaneState(Model):
     detail: str
 
 
+class ParkInfo(Model):
+    """A task's active park: what it waits for and why."""
+
+    until: ParkUntil
+    #: ``until == "time"``: when the park ends (ISO).
+    at: str | None
+    #: The awaited task's branch name and PR number, as they were when the park
+    #: began (``pr_merged`` / ``task_done``).
+    target: str | None
+    target_pr_number: int | None
+    note: str
+    #: When the task was parked (ISO).
+    since: str
+
+
 class LoadedStatus(Model):
     load: Literal["loaded"]
     pr: PrState
@@ -296,6 +312,12 @@ class LoadedStatus(Model):
     #: ``next_action.blockers``): unlike ``next`` it can name several; empty
     #: when it is merged or closed.
     blockers: list[Blocker]
+    #: The branch has no PR or a draft one, and not every file of its diff is
+    #: viewed in the Review view: its next action is Review, and a draft cannot
+    #: be published yet.
+    review_pending: bool
+    #: The task is parked (``docs/parking.md``); ``None`` when it is not.
+    park: ParkInfo | None
     #: The repo has a no-review policy (``merge_without_review`` in the config) and
     #: the PR is open, not blocked on an unmerged parent PR and its CI is whole
     #: (no run awaiting approval, no required check missing): the card offers
@@ -628,7 +650,7 @@ class Snapshot(Model):
 # ---- the aggregate view (see aggregate.py) --------------------------------------
 
 #: Who a task in flight can be waiting on (``Who`` without ``none``).
-type WaitingOnKey = Literal["you", "agent", "auto", "ci", "others"]
+type WaitingOnKey = Literal["you", "agent", "auto", "ci", "others", "parked"]
 
 
 class WaitingOn(Model):
@@ -1519,6 +1541,26 @@ class CardExtras(Model):
     spend_read_at: str | None
 
 
+class ParkRequest(Model):
+    """The body of ``POST /api/park``: park the branch's task."""
+
+    #: The branch's row id (see ``Branch.id``).
+    id: str
+    until: ParkUntil
+    #: ``time``: when the park ends (an ISO instant in the future).
+    at: str | None = None
+    #: ``pr_merged`` / ``task_done``: the row id of the awaited branch.
+    target: str | None = None
+    note: str = ""
+
+
+class UnparkRequest(Model):
+    """The body of ``POST /api/unpark``."""
+
+    #: The branch's row id (see ``Branch.id``).
+    id: str
+
+
 class MergeRequest(Model):
     """The body of ``POST /api/merge``: land the branch's PR."""
 
@@ -1629,6 +1671,8 @@ class DecisionInfo(Model):
     #: ``interactive`` or ``autonomous``.
     proposer: Literal["interactive", "autonomous"]
     session_id: str | None
+    #: The autonomous run that asked (its chat), or None.
+    run_id: str | None
     title: str
     points: list[DecisionPointInfo]
     status: DecisionStatus
@@ -2338,11 +2382,14 @@ class ReviewCommentEvent(Model):
 
 
 class ReviewViewedEvent(Model):
-    """A repo's Viewed marks changed: an open Review view reads them again."""
+    """A branch's Viewed marks changed: an open Review view of it reads them
+    again."""
 
     type: Literal["review_viewed"]
     v: int
     repo_id: int
+    #: The branch the Review view showed (its ``head``).
+    head: str
 
 
 class UntrackedEvent(Model):
@@ -2577,7 +2624,7 @@ class ReviewFiles(Model):
 
 
 class ReviewViewedState(Model):
-    """A repo's Viewed marks (see ``review_viewed``)."""
+    """A branch's Viewed marks (see ``review_viewed``)."""
 
     #: The blob id each viewed path was marked at (``unviewed:<blob>``: a test
     #: or deleted file the reviewer un-viewed).
@@ -2591,6 +2638,8 @@ class ReviewViewedSet(Model):
     a file."""
 
     repo: int
+    #: The branch the Review view shows: the marks are its own.
+    head: str
     #: The file as the review lists it (its status and lines decide whether it
     #: starts viewed).
     file: ReviewChangedFile
@@ -2791,6 +2840,8 @@ class Wire(Model):
     agents_enabled: AgentsEnabled
     agents_launching: AgentsLaunching
     merge_request: MergeRequest
+    park_request: ParkRequest
+    unpark_request: UnparkRequest
     merge_queue_request: MergeQueueRequest
     review_files: ReviewFiles
     review_since_viewed_request: ReviewSinceViewedRequest

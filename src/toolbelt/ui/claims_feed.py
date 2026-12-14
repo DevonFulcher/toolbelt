@@ -30,6 +30,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from toolbelt.parking.model import Park
 from toolbelt.task_claims.claim_file import Claim, ClaimActivity
 from toolbelt.task_claims.operations import collect_garbage
 from toolbelt.task_claims.process_liveness import ProcessLiveness
@@ -112,11 +113,18 @@ class ClaimsFeed:
         liveness: ProcessLiveness = SYSTEM_LIVENESS,
         deciding: Callable[[int, str], bool] = lambda repo_id, branch: False,
         validated: Callable[[int, str], bool] = lambda repo_id, branch: False,
+        review_pending: Callable[[int, str], bool] = lambda repo_id, branch: False,
+        park: Callable[[int, str], Park | None] = lambda repo_id, branch: None,
     ) -> None:
+        #: The branch's active park (see ``ParkingFeed``).
+        self._park = park
         #: Whether the task has a question for the user that is not answered
         #: (decisions are not claim files; the feed only hands the answer on).
         self._deciding = deciding
         self._validated = validated
+        #: Whether the branch's diff is not fully viewed in the Review view
+        #: yet (see ``review_viewed``).
+        self._review_pending = review_pending
         #: Checks each tick that a holder's recorded process still runs; it
         #: caches start times, so a tick costs a syscall per holder.
         self._liveness = liveness
@@ -165,6 +173,15 @@ class ClaimsFeed:
         """A validate run reviewed the branch and no changes were requested
         since (see ``personal_review``)."""
         return self._validated(repo_id, branch)
+
+    def review_pending(self, repo_id: int, branch: str) -> bool:
+        """The branch's diff is not fully viewed yet: it reads Review before a
+        PR is opened or published."""
+        return self._review_pending(repo_id, branch)
+
+    def park(self, repo_id: int, branch: str) -> Park | None:
+        """The branch's active park: what would wait on you is set aside."""
+        return self._park(repo_id, branch)
 
     def deciding(self, repo_id: int, branch: str) -> bool:
         """An agent asked the user something about the branch and it is not

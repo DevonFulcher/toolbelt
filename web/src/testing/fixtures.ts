@@ -41,6 +41,7 @@ const BLOCKER_OF_WHO: Record<LoadedStatus["next"]["who"], Blocker[]> = {
   auto: ["autonomous"],
   ci: ["ci"],
   others: ["teammates"],
+  parked: ["parked"],
   none: [],
 };
 
@@ -83,6 +84,7 @@ function laneStatesFor(status: Omit<LoadedStatus, "lane_states">): LaneState[] {
 
 const BLOCKER_NAMES: Record<Blocker, string> = {
   me: "Me",
+  parked: "Parked",
   agent: "Agent",
   autonomous: "Autonomous",
   ci: "CI",
@@ -112,6 +114,8 @@ export function pr(overrides: Partial<LoadedStatus> = {}): LoadedStatus {
     conflict: null,
     next: defaultNext,
     can_merge_without_review: false,
+    review_pending: false,
+    park: null,
     detail: null,
     ...overrides,
     blockers: overrides.blockers ?? BLOCKER_OF_WHO[(overrides.next ?? defaultNext).who],

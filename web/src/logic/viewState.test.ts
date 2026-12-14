@@ -92,6 +92,7 @@ describe("the URL state", () => {
   test("each preset sets a distinct Blockers value", () => {
     expect(PRESETS.map((preset) => preset.label)).toEqual([
       "Priorities",
+      "Parked",
       "With an agent",
       "Autonomous agent",
       "Waiting on CI",

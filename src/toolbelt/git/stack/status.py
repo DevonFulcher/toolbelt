@@ -7,6 +7,7 @@ testable without shelling out.
 """
 
 import asyncio
+import hashlib
 import json
 import re
 from collections.abc import AsyncIterator
@@ -14,6 +15,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
 from pathlib import Path
+from typing import NamedTuple
 
 from toolbelt import logged_process
 
@@ -193,6 +195,22 @@ def is_ai_comment(body: str) -> bool:
     return any(marker.search(first_line) for marker in _AI_COMMENT_MARKERS)
 
 
+class CommentKey(NamedTuple):
+    """A review comment as it was written: its GitHub node id and a hash of its
+    body, so an edited comment is a different key."""
+
+    comment_id: str
+    body_hash: str
+
+    @staticmethod
+    def of(comment: dict) -> CommentKey | None:
+        """The key of a ``comments`` node, ``None`` when it has no ``id``."""
+        if not comment.get("id"):
+            return None
+        digest = hashlib.sha256((comment.get("body") or "").encode()).hexdigest()
+        return CommentKey(comment["id"], digest[:16])
+
+
 def is_bot(login: str) -> bool:
     folded = login.casefold()
     return folded.endswith("[bot]") or "copilot" in folded
@@ -258,11 +276,15 @@ def count_unresolved_nodes(nodes: list[dict]) -> int:
     return sum(1 for node in nodes if not node["isResolved"])
 
 
-def count_unresolved_bot_nodes(nodes: list[dict]) -> int:
+def count_unresolved_bot_nodes(
+    nodes: list[dict], ai_comments: frozenset[CommentKey] = frozenset()
+) -> int:
     """Count unresolved threads a bot started (its comment is the thread's
     first) among a `reviewThreads` connection's nodes."""
     return sum(
-        1 for node in nodes if not node["isResolved"] and thread_started_by_bot(node)
+        1
+        for node in nodes
+        if not node["isResolved"] and thread_started_by_bot(node, ai_comments)
     )
 
 
@@ -286,9 +308,12 @@ def replied_at(nodes: list[dict], author: str) -> datetime | None:
     return max(times, default=None)
 
 
-def thread_started_by_bot(node: dict) -> bool:
-    """A bot account started the thread, or its first comment says an AI wrote
-    it (see ``is_ai_comment``)."""
+def thread_started_by_bot(
+    node: dict, ai_comments: frozenset[CommentKey] = frozenset()
+) -> bool:
+    """A bot account started the thread, its first comment says an AI wrote it
+    (see ``is_ai_comment``), or its first comment is one of ``ai_comments``
+    (labelled AI-written by a model: see ``toolbelt.ui.comment_authors``)."""
     comments = (node.get("comments") or {}).get("nodes") or []
     if not comments:
         return False
@@ -297,6 +322,7 @@ def thread_started_by_bot(node: dict) -> bool:
         author.get("__typename") == "Bot"
         or is_bot(author.get("login") or "")
         or is_ai_comment(comments[0].get("body") or "")
+        or CommentKey.of(comments[0]) in ai_comments
     )
 
 
