@@ -373,6 +373,7 @@ export function ReviewPage({ counts }: { counts: Counts }) {
   // given elsewhere, the PR opening) as well as after an action here.
   const [verdicts, setVerdicts] = useState(0);
   const validation = useApp((s) => s.extras[`${repo}:${head}`]?.agent.validation);
+  const headStatus = useApp((s) => s.statuses[`${repo}:${head}`]);
   const personal = useLoad(
     requested === null ? null : `personal|${repo}|${head}|${verdicts}|${JSON.stringify(validation ?? null)}`,
     () => fetchPersonalReview(Number(repo), head),
@@ -460,6 +461,17 @@ export function ReviewPage({ counts }: { counts: Counts }) {
               <span aria-hidden>⎇</span> {shortRevision(head)}
             </span>
             <span className="review-chip review-chip-range">{`${shortRevision(base)} … ${shortRevision(head)}`}</span>
+            {headStatus?.load === "loaded" && headStatus.pr !== "none" && headStatus.pr_url !== null && (
+              <a
+                className="review-chip review-chip-pr"
+                href={headStatus.pr_url}
+                target="_blank"
+                rel="noreferrer"
+                title="Open the pull request on GitHub"
+              >
+                {`${headStatus.pr_number !== null ? `PR #${headStatus.pr_number}` : "PR"} · ${headStatus.pr}`}
+              </a>
+            )}
             <span className="review-topbar-spacer" />
             <span className="review-viewed-count" aria-live="polite">{`${countViewed(marks, ordered)} / ${total} files viewed`}</span>
             <div className="review-layout" role="group" aria-label="Diff layout">
