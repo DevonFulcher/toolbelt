@@ -1341,6 +1341,16 @@
             }
           ]
         },
+        "from_saved_lookup_seconds": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "has_action": {
           "type": "boolean"
         },
@@ -1403,6 +1413,7 @@
       "required": [
         "has_action",
         "fetch_failure",
+        "from_saved_lookup_seconds",
         "trigger",
         "reason",
         "can_override",

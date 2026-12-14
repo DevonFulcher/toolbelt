@@ -14,6 +14,7 @@ from toolbelt.git.stack.store import (
 )
 from toolbelt.ui import api_models as api
 from toolbelt.ui.card_extras import build_card_extras
+from toolbelt.ui.live_status import SavedSnapshot
 from toolbelt.ui.review_viewed import ProgressRequest
 
 
@@ -159,6 +160,21 @@ def test_a_branch_with_a_decision_has_no_fetch_failure():
     (branch,) = build_card_extras(r.dispatcher, store, NOW).branches
 
     assert branch.agent.fetch_failure is None
+
+
+def test_conflicts_decided_on_a_saved_lookup_show_its_age_and_not_the_fetch_failure():
+    saved = PrSnapshot(status(has_conflicts=True), None)
+    r = rig(a=saved)
+    r.failing = {"a": RuntimeError("GitHub graphql rate limit exceeded")}
+    r.saved = {"a": SavedSnapshot(saved, 750.0)}
+    r.tick()
+    store, _, _ = tracked_store()
+
+    (branch,) = build_card_extras(r.dispatcher, store, NOW).branches
+
+    assert branch.agent.has_action is True
+    assert branch.agent.fetch_failure is None
+    assert branch.agent.from_saved_lookup_seconds == 750.0
 
 
 def test_the_latest_run_and_the_autonomous_cost_come_from_the_run_records():

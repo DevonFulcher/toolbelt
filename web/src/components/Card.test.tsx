@@ -1491,7 +1491,7 @@ describe("a card's agent and spend slots", () => {
     lane_states: [laneState("agent", over.latest_run ? `agent_${over.latest_run.state}` as const : "agent_none")],
     agent: {
       has_action: true,
-      fetch_failure: null,
+      fetch_failure: null, from_saved_lookup_seconds: null,
       trigger: "fix_ci",
       reason: null,
       can_override: false, starting: false, start_error: null,
@@ -1687,6 +1687,14 @@ describe("a card's agent and spend slots", () => {
     expect(found.agent_status[2]).not.toContain("nothing for an agent to do");
   });
 
+  test("merge conflicts decided on a saved lookup say how old it is, not that GitHub could not be asked", () => {
+    const found = show(extras({ trigger: "resolve_conflicts", from_saved_lookup_seconds: 750 }));
+
+    expect(found.agent_status[2]).toContain("may resolve conflicts now");
+    expect(found.agent_status[2]).toContain("from a saved lookup 13 min old");
+    expect(found.agent_status[2]).not.toContain("Can't check GitHub");
+  });
+
   test("a PR that could not be fetched for another reason says it is retried shortly", () => {
     const found = show(
       extras({ has_action: false, trigger: null, fetch_failure: { error: "GithubUnavailable: 502", retry_at: null } }),
@@ -1698,7 +1706,7 @@ describe("a card's agent and spend slots", () => {
   test("the latest run shows its result and the cost of every run on the task", () => {
     const done = extras({
       has_action: false,
-      fetch_failure: null,
+      fetch_failure: null, from_saved_lookup_seconds: null,
       trigger: null,
       latest_run: {
         run_id: "r1",

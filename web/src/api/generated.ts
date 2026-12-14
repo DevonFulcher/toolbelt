@@ -1301,6 +1301,7 @@ export interface BranchExtras {
 export interface CardAgent {
   can_override: boolean;
   fetch_failure: CardFetchFailure | null;
+  from_saved_lookup_seconds: number | null;
   has_action: boolean;
   latest_run: AgentRunInfo | null;
   reason: AgentReason | null;

@@ -54,6 +54,17 @@ in the table above holds back this work too: a question you have not answered
 (deciding), a dirty or mid-merge worktree, no worktree, a claim, thrash (3 or
 more bot reviews, or CI failed on 3 or more commits) and the limits.
 
+### When GitHub cannot be asked
+
+A task whose PR lookup fails (GitHub rate limited or down) is normally left
+undecided, because an agent must not act on a status that may be out of date.
+Merge conflicts are the exception: resolving them is local git and a plain
+push, and the run checks the conflict itself and does nothing when there is
+none, so a task whose saved lookup says it conflicts is decided on that lookup.
+The card says the decision is from a saved lookup of N minutes ago and no longer
+reads "Can't check GitHub" for that task. Fixing CI and resolving comments need
+a fresh lookup and wait for one.
+
 ### Running one by hand
 
 With "Start runs" off, a task nothing holds back reads "An agent could take this, but Start runs is off" and has a **Run an agent now** button.

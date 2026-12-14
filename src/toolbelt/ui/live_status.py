@@ -55,6 +55,20 @@ from toolbelt.ui.pr_fetch import PrSnapshot
 # (branch, repo path) -> that branch's PR status and history.
 StatusFetcher = Callable[[str, Path], Awaitable[PrSnapshot]]
 
+
+@dataclass(frozen=True)
+class SavedSnapshot:
+    """A branch's last good lookup, read without asking GitHub."""
+
+    snapshot: PrSnapshot
+    #: Seconds since that lookup finished.
+    age_seconds: float
+
+
+#: Reads the saved lookup of the branch checked out at the path (``None``: there
+#: is none). Blocking (a database read).
+SavedStatusReader = Callable[[str, Path], SavedSnapshot | None]
+
 DEFAULT_INTERVAL_SECONDS = 20.0
 DEFAULT_SETTLED_INTERVAL_SECONDS = 300.0
 DEFAULT_NO_PR_INTERVAL_SECONDS = 60.0
@@ -432,6 +446,18 @@ class StatusRefresher:
         if cached.status is None or cached.error is not None:
             raise RuntimeError(cached.error or "no lookup of the PR")
         return PrSnapshot(cached.status, cached.facts, cached.conflict)
+
+    def saved_snapshot(self, branch: TrackedBranch) -> SavedSnapshot | None:
+        """The branch's last good lookup, however old and whether or not the
+        latest attempt failed, without a GitHub call (``None``: it was never
+        looked up). Blocking: it reads the saved lookups."""
+        fetched = self.get(branch.repo_id, branch.branch)
+        if fetched is None or fetched.status is None or fetched.wall_at is None:
+            return None
+        age = (self._wall_clock() - fetched.wall_at).total_seconds()
+        return SavedSnapshot(
+            PrSnapshot(fetched.status, fetched.facts, fetched.conflict), max(age, 0.0)
+        )
 
     async def restore(self) -> None:
         """Loads the saved lookups into the cache, with their real ages. A

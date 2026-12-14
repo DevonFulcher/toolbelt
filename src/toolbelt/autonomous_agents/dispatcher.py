@@ -50,7 +50,8 @@ from toolbelt.git.stack.store import AgentRun
 from toolbelt.logger import logger
 from toolbelt.task_claims.resolution import TrackedTask
 from toolbelt.ui.claims_feed import BranchHolder
-from toolbelt.ui.live_status import StatusFetcher
+from toolbelt.ui.live_status import SavedStatusReader, StatusFetcher
+from toolbelt.ui.next_action import RESOLVE_CONFLICTS
 from toolbelt.ui.pr_activity import CI_FAILED_ROLLUPS, COMMIT, REVIEW, PrFacts
 from toolbelt.ui.pr_fetch import PrSnapshot
 
@@ -100,6 +101,9 @@ class Decision:
     #: The branch's head when decided (what a run would be launched on).
     head_sha: str
     decided_at: datetime
+    #: Set when the PR could not be fetched and this was decided on its saved
+    #: lookup: how many seconds old that lookup is.
+    from_saved_lookup_seconds: float | None = None
     #: The PR, as of the last fetch: what an agent is told about it.
     pr_number: int | None = None
     pr_url: str | None = None
@@ -184,7 +188,10 @@ class Dispatcher:
         | None = None,
         parent_of: Callable[[int, str], str | None] = lambda repo_id, branch: None,
         github_wait: Callable[[], float] = lambda: 0.0,
+        saved: SavedStatusReader = lambda branch, root: None,
     ) -> None:
+        #: A task's last good lookup, for a fetch that failed (see ``_refresh``).
+        self._saved = saved
         #: Seconds until GitHub's rate limit allows a PR lookup again (0: it
         #: does). The lookup's failure reaches ``fetch`` as a message only, so
         #: this is how a failure learns when it is worth retrying.
@@ -233,6 +240,9 @@ class Dispatcher:
         #: start an agent on what GitHub no longer says); the others are
         #: decided as usual, and these are fetched again next tick.
         self.fetch_failures: dict[tuple[int, str], FetchFailure] = {}
+        #: The tasks in ``fetch_failures`` that are decided anyway, on their
+        #: saved lookup (merge conflicts only), with how old it is in seconds.
+        self.saved_ages: dict[tuple[int, str], float] = {}
         #: Tasks a person asked to start a run on that has not started yet (the
         #: decision it needs takes seconds), and why one that did not start did
         #: not (shown until the next request for that task).
@@ -269,10 +279,15 @@ class Dispatcher:
         kept between ticks, so a decision is never made on a copy older than the
         saved lookup. A fetch that fails (GitHub rate limited or down, the PR
         gone) fails only its own task: it is recorded in ``fetch_failures`` and
-        asked again next tick."""
+        asked again next tick. The one thing decided on the saved lookup of such
+        a task is merge conflicts: resolving them is local git and a plain push,
+        and the run checks the conflict itself and does nothing when there is
+        none, so a stale flag is safe. Anything else (CI, comments) needs a
+        fresh lookup."""
         gate = asyncio.Semaphore(self._concurrency)
         snapshots: dict[tuple[int, str], PrSnapshot] = {}
         failures: dict[tuple[int, str], FetchFailure] = {}
+        ages: dict[tuple[int, str], float] = {}
 
         async def one(item: DispatchTask) -> None:
             key = item.task.key
@@ -288,11 +303,22 @@ class Dispatcher:
                     text if len(text) <= 160 else f"{text[:160]}…",
                     self._wall_clock() + timedelta(seconds=wait) if wait > 0 else None,
                 )
+                saved = await asyncio.to_thread(
+                    self._saved, item.task.branch, item.repo_path
+                )
+                if (
+                    saved is not None
+                    and agent_trigger(saved.snapshot.status, self._wall_clock())
+                    == RESOLVE_CONFLICTS
+                ):
+                    snapshots[key] = saved.snapshot
+                    ages[key] = saved.age_seconds
             else:
                 snapshots[key] = snapshot
 
         await asyncio.gather(*(one(item) for item in tasks))
         self.fetch_failures = failures
+        self.saved_ages = ages
         return snapshots
 
     async def _look_into_ci(
@@ -348,6 +374,7 @@ class Dispatcher:
         if not world.enabled:
             self.decisions = {}
             self.fetch_failures = {}
+            self.saved_ages = {}
             self.blockers = global_blockers(world)
             self.ticked_at = now
             if self.on_tick is not None:
@@ -755,6 +782,7 @@ class Dispatcher:
             and decide(facts, world, override=True) is None,
             head_sha=state.head_sha,
             decided_at=world.now,
+            from_saved_lookup_seconds=self.saved_ages.get(task.key),
             pr_number=snapshot.facts.number if snapshot.facts else None,
             pr_url=snapshot.status.url,
             base_ref=snapshot.facts.base_ref if snapshot.facts else None,

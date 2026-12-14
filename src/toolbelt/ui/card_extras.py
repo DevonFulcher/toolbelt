@@ -333,13 +333,18 @@ def build_card_extras(
                 ],
                 agent=api.CardAgent(
                     has_action=decision is not None,
+                    # A task decided on its saved lookup is not undecided for
+                    # want of GitHub: the decision says what it was based on.
                     fetch_failure=api.CardFetchFailure(
                         error=failure.error,
                         retry_at=failure.retry_at.isoformat()
                         if failure.retry_at
                         else None,
                     )
-                    if failure
+                    if failure and decision is None
+                    else None,
+                    from_saved_lookup_seconds=decision.from_saved_lookup_seconds
+                    if decision
                     else None,
                     trigger=decision.trigger if decision else None,  # type: ignore[arg-type]
                     reason=reason_info(decision.reason)

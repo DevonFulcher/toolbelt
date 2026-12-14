@@ -33,6 +33,7 @@ from toolbelt.git.stack.status import (
 from toolbelt.git.stack.store import AgentRun, TokenCounts
 from toolbelt.task_claims.resolution import TrackedTask
 from toolbelt.ui.claims_feed import BranchHolder
+from toolbelt.ui.live_status import SavedSnapshot
 from toolbelt.ui.pr_activity import PrFacts, TimelineItem
 from toolbelt.ui.pr_fetch import PrSnapshot
 
@@ -113,6 +114,8 @@ class Rig:
         #: Branches whose fetch raises this.
         self.failing: dict[str, Exception] = {}
         self.github_wait = 0.0
+        #: The saved lookups the dispatcher falls back on, by branch.
+        self.saved: dict[str, SavedSnapshot] = {}
 
         async def fetch(branch: str, _path: Path) -> PrSnapshot:
             self.fetched.append(branch)
@@ -149,6 +152,7 @@ class Rig:
             launching=lambda: self.launching,
             explain_ci=explain_ci,
             github_wait=lambda: self.github_wait,
+            saved=lambda branch, _path: self.saved.get(branch),
         )
 
     def tick(self) -> None:
@@ -497,6 +501,54 @@ def test_a_failed_fetch_leaves_only_that_task_undecided_and_says_why():
     assert failure.error == "GitHub graphql rate limit exceeded"
     assert failure.retry_at == NOW + timedelta(seconds=600)
     assert list(r.dispatcher.fetch_failures) == [(1, "b")]
+
+
+def test_merge_conflicts_are_decided_on_the_saved_lookup_when_github_cannot_be_asked():
+    saved = PrSnapshot(status(has_conflicts=True), None)
+    r = rig(a=saved)
+    r.failing = {"a": RuntimeError("GitHub graphql rate limit exceeded")}
+    r.github_wait = 600.0
+    r.saved = {"a": SavedSnapshot(saved, 750.0)}
+
+    r.tick()
+
+    decision = r.decision("a")
+    assert decision is not None and decision.may_start
+    assert decision.trigger == "resolve_conflicts"
+    assert decision.from_saved_lookup_seconds == 750.0
+    assert r.launched == ["a"]
+    assert r.dispatcher.fetch_failures[(1, "a")].error == (
+        "GitHub graphql rate limit exceeded"
+    )
+
+
+def test_ci_and_comments_are_not_decided_on_a_saved_lookup():
+    failing_ci = PrSnapshot(status(ci=CiState.FAILED), None)
+    bot_threads = PrSnapshot(status(open_comments=2, bot_comments=2), None)
+    r = rig(a=failing_ci, b=bot_threads)
+    r.failing = {"a": RuntimeError("rate limited"), "b": RuntimeError("rate limited")}
+    r.saved = {
+        "a": SavedSnapshot(failing_ci, 60.0),
+        "b": SavedSnapshot(bot_threads, 60.0),
+    }
+
+    r.tick()
+
+    assert r.dispatcher.decisions == {}
+    assert r.launched == []
+    assert sorted(b for _, b in r.dispatcher.fetch_failures) == ["a", "b"]
+
+
+def test_a_saved_lookup_is_used_only_while_the_fetch_fails():
+    saved = PrSnapshot(status(has_conflicts=True), None)
+    r = rig(a=saved)
+    r.saved = {"a": SavedSnapshot(saved, 750.0)}
+
+    r.tick()
+
+    decision = r.decision("a")
+    assert decision is not None and decision.from_saved_lookup_seconds is None
+    assert r.dispatcher.saved_ages == {}
 
 
 def test_a_task_whose_fetch_fails_is_not_decided_on_its_older_snapshot():

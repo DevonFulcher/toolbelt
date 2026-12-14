@@ -1266,6 +1266,9 @@ class CardAgent(Model):
     #: Why there is no decision: the PR could not be fetched, which is not the
     #: same as "nothing for an agent to do" (``has_action`` is false either way).
     fetch_failure: CardFetchFailure | None
+    #: The decision was made on the PR's saved lookup because GitHub could not
+    #: be asked (merge conflicts only): how many seconds old that lookup is.
+    from_saved_lookup_seconds: float | None
     trigger: AgentTrigger | None
     #: Why no agent is on the task (``working``: one is); ``None`` with an
     #: action: one may start on it.

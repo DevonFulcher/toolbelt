@@ -160,6 +160,7 @@ from toolbelt.ui.live_status import (
     DEFAULT_TICK_SECONDS,
     EventHub,
     Fetched,
+    SavedSnapshot,
     StatusFetcher,
     StatusRefresher,
     StructureWatcher,
@@ -1179,6 +1180,14 @@ def create_app(
                 )
         raise LookupError(f"{root} is not a registered repo")
 
+    def saved_lookup(branch: str, root: Path) -> SavedSnapshot | None:
+        for repo_id, repo_path, _ in _registered_repos():
+            if repo_path == root:
+                return refresher.saved_snapshot(
+                    TrackedBranch(repo_id=repo_id, branch=branch, path=root)
+                )
+        return None
+
     if dispatcher is None:
         repo_facts = RepoFactsCache()
         dispatcher = Dispatcher(
@@ -1203,6 +1212,7 @@ def create_app(
             ),
             parent_of=lambda repo_id, branch: _all_parents(repo_id).get(branch),
             github_wait=lambda: requests.blocked("graphql"),
+            saved=saved_lookup,
             explain_ci=ci_explainer(
                 lambda query, variables: requests.graphql(
                     query, variables, caller="ci_history"

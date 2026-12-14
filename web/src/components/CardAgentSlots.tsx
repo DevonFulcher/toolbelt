@@ -88,14 +88,16 @@ export function AgentSlots({
           <span className="muted">nothing for an agent to do</span>
         ) : agent.reason === null ? (
           <>
-            <span className="agent-ready">{`may ${TRIGGER_LABEL[agent.trigger ?? "fix_ci"].toLowerCase()} now`}</span>{" "}
+            <span className="agent-ready">{`may ${TRIGGER_LABEL[agent.trigger ?? "fix_ci"].toLowerCase()} now`}</span>
+            <SavedLookupNote seconds={agent.from_saved_lookup_seconds} />{" "}
             <PillButton disabled={busy} onClick={() => act(() => startAgentRun(branchId))}>
               {busy ? "Starting…" : "Run an agent now"}
             </PillButton>
           </>
         ) : (
           <>
-            <span className="agent-blocked">{`${TRIGGER_LABEL[agent.trigger ?? "fix_ci"]}: ${reasonText(agent.reason)}`}</span>{" "}
+            <span className="agent-blocked">{`${TRIGGER_LABEL[agent.trigger ?? "fix_ci"]}: ${reasonText(agent.reason)}`}</span>
+            <SavedLookupNote seconds={agent.from_saved_lookup_seconds} />{" "}
             {agent.can_override && (
               <PillButton disabled={busy} onClick={() => act(() => startAgentRun(branchId))}>
                 {busy ? "Starting…" : "Run an agent anyway"}
@@ -199,5 +201,13 @@ export function SpendSlots({
             : `${runCost(spend.autonomous_usd)} over ${spend.autonomous_runs} run${spend.autonomous_runs === 1 ? "" : "s"}`}
       </Slot>
     </>
+  );
+}
+
+/** Said when GitHub could not be asked and the decision rests on the saved lookup of the PR. */
+function SavedLookupNote({ seconds }: { seconds: number | null }) {
+  if (seconds === null) return null;
+  return (
+    <span className="muted">{` (GitHub could not be asked: from a saved lookup ${Math.max(1, Math.round(seconds / 60))} min old)`}</span>
   );
 }

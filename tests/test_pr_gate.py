@@ -658,3 +658,23 @@ class TestSharedSnapshot:
 
         with pytest.raises(RuntimeError, match="rate limit"):
             run(s.refresher.snapshot(self.branch(), max_age=300))
+
+    def test_the_saved_snapshot_is_the_last_good_lookup_even_after_a_failure(self):
+        s = Flaky()
+        s.pass_after(0)
+        s.failure = RateLimited("graphql", 60)
+        s.github.change(PULL)
+        s.clock.now += 400
+        with pytest.raises(RuntimeError):
+            run(s.refresher.snapshot(self.branch(), max_age=300))
+        asked = len(s.github.asked)
+
+        saved = s.refresher.saved_snapshot(self.branch())
+
+        assert saved is not None
+        assert saved.snapshot == PrSnapshot(OPEN, FACTS)
+        assert saved.age_seconds >= 0
+        assert len(s.github.asked) == asked  # no GitHub call
+
+    def test_there_is_no_saved_snapshot_for_a_branch_never_looked_up(self):
+        assert Flaky().refresher.saved_snapshot(self.branch()) is None

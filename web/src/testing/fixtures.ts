@@ -152,7 +152,7 @@ export function branchExtras(id: string, overrides: Partial<BranchExtras> = {}):
     lane_states: [],
     agent: {
       has_action: false,
-      fetch_failure: null,
+      fetch_failure: null, from_saved_lookup_seconds: null,
       trigger: null,
       reason: null,
       can_override: false,
