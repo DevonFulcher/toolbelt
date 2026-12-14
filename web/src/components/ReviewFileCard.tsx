@@ -192,7 +192,14 @@ export const ReviewFileCard = memo(function ReviewFileCard({
               {load.data.difftastic.language === "Text" && (
                 <div className="review-note">Line diff: no syntax tree for this language.</div>
               )}
-              <DiffPane revisions={revisions} diff={load.data} layout={layout} onDefinition={onDefinition} onError={onError} />
+              {/* A new file has nothing to compare against: one full-width pane, not an empty half. */}
+              <DiffPane
+                revisions={revisions}
+                diff={load.data}
+                layout={file.status === "A" ? "unified" : layout}
+                onDefinition={onDefinition}
+                onError={onError}
+              />
             </>
           ) : (
             <div className="review-note" style={{ minHeight: placeholderHeight(file) }}>
