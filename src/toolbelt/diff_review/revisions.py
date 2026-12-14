@@ -205,6 +205,48 @@ class RevisionPair:
             )
         return found
 
+    def since_viewed(self, paths: list[str]) -> list[api.ReviewSinceViewed]:
+        """For a pair whose ``base`` is the commit the ``paths`` were viewed at
+        and whose ``head`` is the review's head: what changed in each since.
+        ``base`` must be an ancestor of ``head``; when it is not (a rebase or
+        force-push rewrote it) or git no longer has it, there is nothing to
+        diff against."""
+        try:
+            ancestor = self.commit(Side.OLD) == self.base
+        except RevisionError:
+            ancestor = False
+        if not ancestor:
+            return [
+                api.ReviewSinceViewed(
+                    path=path,
+                    viewed_commit=self.base,
+                    state="gone",
+                    commits=0,
+                    file=None,
+                )
+                for path in paths
+            ]
+        changed = {file.path: file for file in self.changed_files()}
+        found: list[api.ReviewSinceViewed] = []
+        for path in paths:
+            file = changed.get(path)
+            found.append(
+                api.ReviewSinceViewed(
+                    path=path,
+                    viewed_commit=self.base,
+                    state="unchanged" if file is None else "changed",
+                    commits=0 if file is None else self._commits_touching(path),
+                    file=file,
+                )
+            )
+        return found
+
+    def _commits_touching(self, path: str) -> int:
+        out = _git(
+            self.repo, "rev-list", "--count", f"{self.base}..{self.head}", "--", path
+        )
+        return int(out.decode().strip())
+
     def text(self, side: Side, path: str) -> str:
         return self.text_at(self.commit(side), path)
 

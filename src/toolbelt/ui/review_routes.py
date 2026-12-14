@@ -108,6 +108,26 @@ def review_router(sessions: LspSessions) -> APIRouter:
             old_commit=old_commit, new_commit=new_commit, files=changed
         )
 
+    @router.post("/since-viewed", response_model=api.ReviewSinceViewedList)
+    def since_viewed(body: api.ReviewSinceViewedRequest) -> api.ReviewSinceViewedList:
+        """What changed in each viewed file since the commit it was viewed at.
+        The diff itself comes from ``/file`` with that commit as ``base``."""
+        paths_by_commit: dict[str, list[str]] = {}
+        for viewed in body.viewed:
+            if not _COMMIT_ID.fullmatch(viewed.commit):
+                raise HTTPException(
+                    status_code=400, detail=f"not a commit id: {viewed.commit!r}"
+                )
+            paths_by_commit.setdefault(viewed.commit, []).append(viewed.path)
+        found: list[api.ReviewSinceViewed] = []
+        try:
+            for commit, paths in paths_by_commit.items():
+                pair = revision_pair(body.repo, commit, body.head)
+                found.extend(pair.since_viewed(paths))
+        except RevisionError as err:
+            raise HTTPException(status_code=400, detail=str(err)) from err
+        return api.ReviewSinceViewedList(files=found)
+
     @router.get("/file", response_model=api.ReviewFile)
     async def file(
         request: Request,

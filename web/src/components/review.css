@@ -43,8 +43,8 @@
 
 .review-card { border: 1px solid var(--line); border-radius: 8px; background: var(--card); scroll-margin-top: calc(var(--review-bar-h, 52px) + 12px); min-width: 0; }
 .review-card[data-viewed="true"] { opacity: 0.75; }
-.review-card-head { position: sticky; top: calc(var(--review-bar-h, 52px) + 12px); z-index: 3; background: var(--card); border-radius: 8px 8px 0 0; display: flex; align-items: center; gap: 8px; padding: 8px 12px; min-width: 0; }
-.review-card-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 13px ui-monospace, monospace; }
+.review-card-head { flex-wrap: wrap; position: sticky; top: calc(var(--review-bar-h, 52px) + 12px); z-index: 3; background: var(--card); border-radius: 8px 8px 0 0; display: flex; align-items: center; gap: 8px; padding: 8px 12px; min-width: 0; }
+.review-card-path { flex: 1 1 14ch; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 13px ui-monospace, monospace; }
 .review-chevron { flex: none; width: 18px; height: 18px; border: 0; background: none; cursor: pointer; position: relative; }
 .review-chevron::before { content: ""; position: absolute; left: 4px; top: 5px; border-left: 5px solid transparent; border-right: 5px solid transparent; border-top: 6px solid var(--muted); }
 .review-chevron[aria-expanded="false"]::before { transform: rotate(-90deg); }
@@ -123,3 +123,8 @@
 /* A line added or removed whole is not underlined; only a change inside a line is. */
 .review-diff .review-whole-line .cm-changedText { background: none; }
 .review-language-warning { cursor: help; }
+
+.review-vs { flex: none; font-size: 11px; color: var(--muted); white-space: nowrap; }
+.review-vs[data-since="true"] { color: var(--amber); }
+.review-since { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 4px 12px 6px 38px; font-size: 12px; color: var(--amber); background: var(--card); border-top: 1px solid var(--line); }
+.review-since button { border: 1px solid var(--line); border-radius: 6px; background: none; color: var(--fg); padding: 1px 8px; font-size: 12px; cursor: pointer; }

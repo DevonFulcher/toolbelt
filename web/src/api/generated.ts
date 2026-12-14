@@ -242,6 +242,8 @@ export interface Wire {
   review_file: ReviewFile;
   review_files: ReviewFiles;
   review_hover: ReviewHover;
+  review_since_viewed_list: ReviewSinceViewedList;
+  review_since_viewed_request: ReviewSinceViewedRequest;
   review_submit_request: ReviewSubmitRequest;
   review_threads: ReviewThreads;
   run_message: RunMessage;
@@ -1860,6 +1862,35 @@ export interface ReviewChangedFile {
 }
 export interface ReviewHover {
   text: string | null;
+}
+export interface ReviewSinceViewedList {
+  files: ReviewSinceViewed[];
+}
+/**
+ * What changed in one viewed file between the commit it was viewed at and
+ * the review's head.
+ */
+export interface ReviewSinceViewed {
+  commits: number;
+  file: ReviewChangedFile | null;
+  path: string;
+  state: "changed" | "unchanged" | "gone";
+  viewed_commit: string;
+}
+/**
+ * The body of ``POST /api/review/since-viewed``.
+ */
+export interface ReviewSinceViewedRequest {
+  head: string;
+  repo: number;
+  viewed: ViewedFile[];
+}
+/**
+ * A file the reviewer marked Viewed, and the branch head they marked it at.
+ */
+export interface ViewedFile {
+  commit: string;
+  path: string;
 }
 /**
  * The body of ``POST /api/review/submit``.

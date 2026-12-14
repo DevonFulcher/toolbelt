@@ -2548,6 +2548,44 @@ class ReviewFiles(Model):
     files: list[ReviewChangedFile]
 
 
+class ViewedFile(Model):
+    """A file the reviewer marked Viewed, and the branch head they marked it at."""
+
+    path: str
+    #: A full commit id.
+    commit: str
+
+
+class ReviewSinceViewedRequest(Model):
+    """The body of ``POST /api/review/since-viewed``."""
+
+    repo: int
+    #: The full commit id the review's head resolved to (see ``ReviewFiles``).
+    head: str
+    viewed: list[ViewedFile]
+
+
+class ReviewSinceViewed(Model):
+    """What changed in one viewed file between the commit it was viewed at and
+    the review's head."""
+
+    path: str
+    viewed_commit: str
+    #: ``changed``: ``file`` is the file's diff since ``viewed_commit``;
+    #: ``unchanged``: the file reads as it did then; ``gone``: ``viewed_commit``
+    #: is not in the head's history (a rebase or force-push rewrote it) or git
+    #: no longer has it, so there is nothing to diff against.
+    state: Literal["changed", "unchanged", "gone"]
+    #: Commits between ``viewed_commit`` and the head that touch the file (0
+    #: unless ``changed``).
+    commits: int
+    file: ReviewChangedFile | None
+
+
+class ReviewSinceViewedList(Model):
+    files: list[ReviewSinceViewed]
+
+
 class DifftasticModel(Model):
     """difftastic's JSON output: its format is not stable, so keys this client
     does not read are ignored."""
@@ -2695,6 +2733,8 @@ class Wire(Model):
     merge_request: MergeRequest
     merge_queue_request: MergeQueueRequest
     review_files: ReviewFiles
+    review_since_viewed_request: ReviewSinceViewedRequest
+    review_since_viewed_list: ReviewSinceViewedList
     review_file: ReviewFile
     review_hover: ReviewHover
     review_definition: ReviewDefinition

@@ -16,6 +16,7 @@ import {
   fetchReviewComments,
   fetchReviewFile,
   fetchReviewFiles,
+  fetchSinceViewed,
   fetchReviewText,
   fetchReviewThreads,
   type ReviewRevisions,
@@ -29,12 +30,23 @@ import type {
   ReviewComment,
   ReviewDefinitionTarget,
   ReviewCommentList,
+  ReviewSinceViewed,
   ReviewThread,
   ReviewVerdict,
 } from "../api/generated";
 import { ReviewDiffLoader } from "../logic/reviewLoader";
 import { groupByPath } from "../logic/reviewComments";
 import { buildTree, treeFiles } from "../logic/reviewTree";
+import {
+  type DiffMode,
+  loadDiffMode,
+  loadViewedRevisions,
+  parseSinceKey,
+  saveDiffMode,
+  setViewedRevision,
+  viewedSinceRequests,
+  type ViewedRevisions,
+} from "../logic/reviewSince";
 import { countViewed, isViewed, loadViewed, remainingLines, setViewed, type ViewedMarks } from "../logic/reviewViewed";
 import type { Counts } from "../store/selectors";
 import { useApp, useAppStore } from "../store/StoreContext";
@@ -402,14 +414,22 @@ export function ReviewPage({ counts }: { counts: Counts }) {
   const ordered = useMemo(() => (listing === null ? [] : treeFiles(buildTree(listing.files))), [listing]);
   const order = useMemo(() => ordered.map((f) => f.path), [ordered]);
 
+  // What changed in each viewed file since it was viewed. The latest answer for a path is kept while a newer one loads.
+  const sinceByPath = useRef(new Map<string, ReviewSinceViewed>());
   const [loader, setLoader] = useState<ReviewDiffLoader | null>(null);
   useEffect(() => {
     if (revisions === null || ordered.length === 0) return;
     const byPath = new Map(ordered.map((f) => [f.path, f] as const));
-    const made = new ReviewDiffLoader(
-      (path, signal) => fetchReviewFile(revisions, byPath.get(path) as ReviewChangedFile, fetch, signal),
-      CONCURRENT_DIFFS,
-    );
+    const made = new ReviewDiffLoader((key, signal) => {
+      const sinceKey = parseSinceKey(key);
+      if (sinceKey === null) return fetchReviewFile(revisions, byPath.get(key) as ReviewChangedFile, fetch, signal);
+      // A diff since the viewed revision names that commit as its old side.
+      const since = sinceByPath.current.get(sinceKey.path);
+      if (since === undefined || since.file === null || since.viewed_commit !== sinceKey.viewedCommit) {
+        return Promise.reject(new Error(`${sinceKey.path} has no known change since it was viewed.`));
+      }
+      return fetchReviewFile({ ...revisions, base: sinceKey.viewedCommit }, since.file, fetch, signal);
+    }, CONCURRENT_DIFFS);
     setLoader(made);
     return () => {
       made.dispose();
@@ -423,14 +443,58 @@ export function ReviewPage({ counts }: { counts: Counts }) {
     localStorage.setItem(LAYOUT_KEY, next);
     setLayout(next);
   };
+  const [diffMode, setDiffMode] = useState<DiffMode>(() => loadDiffMode(localStorage));
+  const chooseDiffMode = (next: DiffMode): void => {
+    saveDiffMode(localStorage, next);
+    setDiffMode(next);
+  };
+  // Files whose diff is turned the other way from the page's mode (this page's session only).
+  const [flipped, setFlipped] = useState<ReadonlySet<string>>(new Set());
+  const flip = useCallback(
+    (path: string) =>
+      setFlipped((previous) => {
+        const next = new Set(previous);
+        if (!next.delete(path)) next.add(path);
+        return next;
+      }),
+    [],
+  );
   const [marks, setMarks] = useState<ViewedMarks>({});
+  const [viewedAt, setViewedAt] = useState<ViewedRevisions>({});
   useEffect(() => {
-    if (repoId !== null) setMarks(loadViewed(localStorage, repoId));
+    if (repoId === null) return;
+    setMarks(loadViewed(localStorage, repoId));
+    setViewedAt(loadViewedRevisions(localStorage, repoId));
   }, [repoId]);
+  const sinceRequests = useMemo(() => viewedSinceRequests(marks, viewedAt, ordered), [marks, viewedAt, ordered]);
+  const [sinceViewed, setSinceViewed] = useState<ReadonlyMap<string, ReviewSinceViewed>>(new Map());
+  const [sinceProblem, setSinceProblem] = useState<string | null>(null);
+  const sinceKeyOfRequests = JSON.stringify(sinceRequests);
+  useEffect(() => {
+    if (revisions === null || sinceRequests.length === 0) return;
+    let current = true;
+    fetchSinceViewed(revisions.repo, revisions.head, sinceRequests)
+      .then((answer) => {
+        if (!current) return;
+        const next = new Map(sinceByPath.current);
+        for (const entry of answer.files) next.set(entry.path, entry);
+        sinceByPath.current = next;
+        setSinceViewed(next);
+      })
+      .catch((failure: unknown) => current && setSinceProblem(failure instanceof Error ? failure.message : String(failure)));
+    return () => {
+      current = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [revisions, sinceKeyOfRequests]);
   const markViewed = useCallback(
     (changed: ReviewChangedFile, viewed: boolean) => {
       if (repoId === null) return;
       setMarks((previous) => setViewed(localStorage, repoId, previous, changed, viewed));
+      // The head the file was viewed at: later edits are diffed from it. Un-viewing forgets it.
+      setViewedAt((previous) =>
+        setViewedRevision(localStorage, repoId, previous, changed.path, viewed && revisions !== null ? revisions.head : null),
+      );
       if (!viewed) return;
       // The card collapses and the page below it moves up: bring the next file
       // still to view back to the top, unless it is already on screen.
@@ -444,7 +508,7 @@ export function ReviewPage({ counts }: { counts: Counts }) {
         }),
       );
     },
-    [repoId, ordered, marks, scrollTo],
+    [repoId, revisions, ordered, marks, scrollTo],
   );
   const viewedPaths = useMemo(() => new Set(ordered.filter((f) => isViewed(marks, f)).map((f) => f.path)), [ordered, marks]);
 
@@ -565,6 +629,13 @@ export function ReviewPage({ counts }: { counts: Counts }) {
     observer.observe(bar);
     return () => observer.disconnect();
   });
+  // The answer holds only while the file is still marked at the commit it was asked about.
+  const sinceFor = (changed: ReviewChangedFile): ReviewSinceViewed | undefined => {
+    const answer = sinceViewed.get(changed.path);
+    return answer !== undefined && answer.viewed_commit === viewedAt[changed.path] && marks[changed.path] !== changed.blob
+      ? answer
+      : undefined;
+  };
   const total = ordered.length;
   const remaining = remainingLines(marks, ordered);
   return (
@@ -611,6 +682,18 @@ export function ReviewPage({ counts }: { counts: Counts }) {
               {`${remaining.totalLines === 0 ? 100 : Math.floor(((remaining.totalLines - remaining.remainingLines) / remaining.totalLines) * 100)}%`}
             </span>
             <span className="review-viewed-count" aria-live="polite">{`${countViewed(marks, ordered)} / ${total} files viewed`}</span>
+            <div
+              className="review-layout"
+              role="group"
+              aria-label="Diff basis"
+              title="Branch: every file against where the branch left its base. Since reviewed: a file you marked Viewed and that changed since is diffed from the revision you viewed."
+            >
+              {(["branch", "since"] as const).map((choice) => (
+                <button key={choice} type="button" aria-pressed={diffMode === choice} onClick={() => chooseDiffMode(choice)}>
+                  {choice === "branch" ? "Branch" : "Since reviewed"}
+                </button>
+              ))}
+            </div>
             <div className="review-layout" role="group" aria-label="Diff layout">
               {(["split", "unified"] as const).map((choice) => (
                 <button key={choice} type="button" aria-pressed={layout === choice} onClick={() => chooseLayout(choice)}>
@@ -647,6 +730,7 @@ export function ReviewPage({ counts }: { counts: Counts }) {
               }
             />
             {problem !== null ? <div className="notice">{problem}</div> : null}
+            {sinceProblem !== null ? <div className="notice">{`Could not read what changed since viewed: ${sinceProblem}`}</div> : null}
             {listProblem !== null ? <div className="notice">{listProblem}</div> : null}
             {total === 0 ? <div className="empty">No changes.</div> : null}
             {loader !== null && revisions !== null
@@ -658,6 +742,10 @@ export function ReviewPage({ counts }: { counts: Counts }) {
                     loader={loader}
                     layout={layout}
                     viewed={isViewed(marks, changed)}
+                    since={sinceFor(changed)}
+                    mode={diffMode}
+                    flipped={flipped.has(changed.path)}
+                    onFlip={flip}
                     near={near.has(changed.path)}
                     comments={commentsByPath.get(changed.path) ?? NO_COMMENTS}
                     threads={threadsByPath.get(changed.path) ?? NO_THREADS}

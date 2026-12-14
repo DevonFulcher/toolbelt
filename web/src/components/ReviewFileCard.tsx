@@ -6,10 +6,11 @@ import { MergeView, unifiedMergeView } from "@codemirror/merge";
 import { EditorView } from "@codemirror/view";
 import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ReviewRevisions, ReviewSide } from "../api/client";
-import type { ReviewChangedFile, ReviewComment, ReviewDefinitionTarget, ReviewFile, ReviewThread } from "../api/generated";
+import type { ReviewChangedFile, ReviewComment, ReviewDefinitionTarget, ReviewFile, ReviewSinceViewed, ReviewThread } from "../api/generated";
 import { buildChanges, wholeLines } from "../logic/diffChanges";
 import { inlineItems, offLine } from "../logic/reviewComments";
 import type { ReviewDiffLoader } from "../logic/reviewLoader";
+import { type DiffMode, shortCommit, shownDiff, sinceKey } from "../logic/reviewSince";
 import { CopyButton } from "./CopyButton";
 import { lspExtensions, readOnlyExtensions, wholeLineMarks } from "./reviewEditor";
 import { CommentCard, CommentForm, type CommentActions, ThreadCard } from "./ReviewComments";
@@ -60,6 +61,7 @@ export function DiffPane({
   threads,
   actions,
   jump,
+  oldSideComments,
   onDefinition,
   onError,
 }: {
@@ -70,6 +72,8 @@ export function DiffPane({
   threads: ReviewThread[];
   actions: CommentActions;
   jump: ReviewJump | null;
+  /** Whether the old side takes comments: it does not when it is an earlier revision of the file than the branch's base (a diff since viewed), because comments are kept against the base. */
+  oldSideComments: boolean;
   onDefinition: (side: ReviewSide, target: ReviewDefinitionTarget) => void;
   onError: (message: string) => void;
 }) {
@@ -77,8 +81,8 @@ export function DiffPane({
   // The editors, to update what they show under lines without building them again.
   const views = useRef<Partial<Record<ReviewSide, EditorView>>>({});
   const items = useMemo(
-    () => ({ old: inlineItems(comments, threads, "old"), new: inlineItems(comments, threads, "new") }),
-    [comments, threads],
+    () => ({ old: oldSideComments ? inlineItems(comments, threads, "old") : [], new: inlineItems(comments, threads, "new") }),
+    [comments, threads, oldSideComments],
   );
   const latest = useRef({ items, actions });
   useEffect(() => {
@@ -92,6 +96,12 @@ export function DiffPane({
     const lines = wholeLines(difftastic, a, b);
     const whole = { old: lines.old, new: lines.new };
     const extensions = (side: ReviewSide, path: string) => {
+      const lsp =
+        // Only files a configured language server handles have hover and definitions.
+        diff.language_server === null
+          ? []
+          : lspExtensions({ revisions, side, path, onDefinition: (t) => onDefinition(side, t), onError });
+      if (side === "old" && !oldSideComments) return [wholeLineMarks(whole[side]), readOnlyExtensions(path), lsp];
       const commenting = commentEditor({
         side,
         path: diff.path,
@@ -103,10 +113,7 @@ export function DiffPane({
         wholeLineMarks(whole[side]),
         readOnlyExtensions(path, commenting.onLineNumber),
         commenting.extension,
-      // Only files a configured language server handles have hover and definitions.
-      diff.language_server === null
-        ? []
-        : lspExtensions({ revisions, side, path, onDefinition: (t) => onDefinition(side, t), onError }),
+        lsp,
       ];
     };
     // CodeMirror passes its own "\n"-normalized copies of the texts to `override`.
@@ -151,13 +158,13 @@ export function DiffPane({
       views.current = {};
       view.destroy();
     };
-  }, [revisions, diff, layout, onDefinition, onError]);
+  }, [revisions, diff, layout, oldSideComments, onDefinition, onError]);
   useEffect(() => {
     for (const side of ["old", "new"] as const) {
       const view = views.current[side];
-      if (view !== undefined) showItems(view, items[side]);
+      if (view !== undefined && (side === "new" || oldSideComments)) showItems(view, items[side]);
     }
-  }, [items]);
+  }, [items, oldSideComments]);
   useEffect(() => {
     const view = jump === null ? undefined : views.current[jump.side];
     if (jump !== null && view !== undefined) scrollToLine(view, jump.line);
@@ -171,6 +178,12 @@ export interface ReviewFileCardProps {
   loader: ReviewDiffLoader;
   layout: ReviewLayout;
   viewed: boolean;
+  /** What changed in the file since it was viewed (``undefined``: not known, or it was not viewed). */
+  since: ReviewSinceViewed | undefined;
+  /** Which diff every card shows, and whether this file's is turned the other way. */
+  mode: DiffMode;
+  flipped: boolean;
+  onFlip: (path: string) => void;
   /** Whether the card is near the screen (its diff is wanted, its editor built). */
   near: boolean;
   /** The file's comments and the PR's threads on it. */
@@ -192,6 +205,10 @@ export const ReviewFileCard = memo(function ReviewFileCard({
   loader,
   layout,
   viewed,
+  since,
+  mode,
+  flipped,
+  onFlip,
   near,
   comments,
   threads,
@@ -214,20 +231,35 @@ export const ReviewFileCard = memo(function ReviewFileCard({
   const [composing, setComposing] = useState(false);
   // Once the card has been near, its editor stays built.
   const [shown, setShown] = useState(false);
+  const chosen = shownDiff(file, since, mode, flipped);
+  const sinceViewed = chosen.viewedCommit !== null;
+  const loadKey = chosen.viewedCommit === null ? file.path : sinceKey(file.path, chosen.viewedCommit);
   const load = useSyncExternalStore(
     loader.subscribe,
-    () => loader.get(file.path),
-    () => loader.get(file.path),
+    () => loader.get(loadKey),
+    () => loader.get(loadKey),
   );
+  // Switching to the other diff of the file lets go of the one it showed.
+  const lastKey = useRef(loadKey);
+  useEffect(() => {
+    if (lastKey.current !== loadKey) loader.unwant(lastKey.current);
+    lastKey.current = loadKey;
+  }, [loadKey, loader]);
   useEffect(() => {
     if (near) setShown(true);
-    if (near && open && !file.binary) loader.want(file.path);
-    else loader.unwant(file.path);
-  }, [near, open, file.binary, file.path, loader]);
-  const kind = KIND[file.status];
+    if (near && open && !file.binary) loader.want(loadKey);
+    else loader.unwant(loadKey);
+  }, [near, open, file.binary, loadKey, loader]);
+  // The language server of the old side reads the revision the old side is.
+  const diffRevisions = useMemo<ReviewRevisions>(
+    () => (chosen.viewedCommit === null ? revisions : { ...revisions, base: chosen.viewedCommit }),
+    [revisions, chosen.viewedCommit],
+  );
+  const kind = KIND[chosen.file.status];
   const name = file.old_path === null ? file.path : `${file.old_path} → ${file.path}`;
-  const unified = file.status === "A" || layout === "unified";
-  const listed = useMemo(() => offLine(comments, threads, unified), [comments, threads, unified]);
+  const unified = chosen.file.status === "A" || layout === "unified";
+  // A diff since viewed has no comments on its old side, so those are listed on the card like the unified layout's.
+  const listed = useMemo(() => offLine(comments, threads, unified || sinceViewed), [comments, threads, unified, sinceViewed]);
   return (
     <section
       className="review-card"
@@ -253,9 +285,12 @@ export const ReviewFileCard = memo(function ReviewFileCard({
             "binary"
           ) : (
             <>
-              <span className="review-added">{`+${file.added}`}</span> <span className="review-deleted">{`-${file.deleted}`}</span>
+              <span className="review-added">{`+${chosen.file.added}`}</span> <span className="review-deleted">{`-${chosen.file.deleted}`}</span>
             </>
           )}
+        </span>
+        <span className="review-vs" data-since={sinceViewed} title={sinceViewed ? "The diff starts from the revision you viewed" : "The diff starts from where the branch left its base"}>
+          {chosen.viewedCommit === null ? "vs base" : `vs viewed ${shortCommit(chosen.viewedCommit)}`}
         </span>
         <button
           type="button"
@@ -281,6 +316,22 @@ export const ReviewFileCard = memo(function ReviewFileCard({
           Viewed
         </label>
       </header>
+      {(chosen.changedSince !== null || chosen.viewedGone) && (
+        <div className="review-since" role="status">
+          {chosen.changedSince !== null ? (
+            <>
+              <span>
+                {`Changed since viewed · ${shortCommit(chosen.changedSince.viewedCommit)}..${shortCommit(revisions.head)} (${chosen.changedSince.commits} ${chosen.changedSince.commits === 1 ? "commit" : "commits"})`}
+              </span>
+              <button type="button" onClick={() => onFlip(file.path)}>
+                {sinceViewed ? "Show branch diff" : "Show diff since viewed"}
+              </button>
+            </>
+          ) : (
+            <span>Viewed revision no longer on the branch: showing the diff against the base.</span>
+          )}
+        </div>
+      )}
       {open && (
         <div className="review-card-body">
           {(composing || listed.comments.length > 0 || listed.threads.length > 0) && (
@@ -322,13 +373,14 @@ export const ReviewFileCard = memo(function ReviewFileCard({
               )}
               {/* A new file has nothing to compare against: one full-width pane, not an empty half. */}
               <DiffPane
-                revisions={revisions}
+                revisions={diffRevisions}
                 diff={load.data}
                 layout={unified ? "unified" : layout}
                 comments={comments}
                 threads={threads}
                 actions={actions}
                 jump={jump}
+                oldSideComments={!sinceViewed}
                 onDefinition={onDefinition}
                 onError={onError}
               />

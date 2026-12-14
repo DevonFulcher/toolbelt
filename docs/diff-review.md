@@ -17,6 +17,45 @@ for that branch against its parent.
 new commit that changes the file clears its mark, an unrelated commit or a
 rebase keeps it.
 
+## Diff since reviewed
+
+Ticking **Viewed** also records the branch head commit the file was viewed at
+(in the browser, beside the mark; un-viewing forgets it). When a later commit
+changes the file, its mark is cleared (the card reopens, as above), and the
+card says what happened since: *Changed since viewed · abc1234..def5678 (N
+commits)*, with N the commits between the two that touch the file.
+
+The **Branch | Since reviewed** toggle in the top bar (kept in the browser)
+picks what such a file shows:
+
+- *Branch*: the file against where the branch left its base, as before.
+- *Since reviewed*: the file from the revision you viewed (that commit's version
+  of it; a file that did not exist then is a new file) to the current head. The
+  card's `+N -M` are the lines of that diff.
+
+Every card's header says which pair it shows: `vs base` or `vs viewed abc1234`.
+The button in the card's *Changed since viewed* line turns that one file to the
+other diff, whatever the toggle says (until the page is reloaded). A file that
+was not viewed, or reads as it did when viewed, always shows the base diff.
+If the viewed commit is no longer on the branch's history (a rebase or
+force-push rewrote it), the card says *Viewed revision no longer on the branch*
+and shows the base diff.
+
+The `+N -M left` counts, the progress bar and `N / M files viewed` stay against
+the base: they say how much of the branch is viewed. In a diff since viewed the
+old side is an earlier revision of the file, not the branch's base, so it takes
+no comments (comments are kept against the base); comments already on the old
+side are listed on the card. Hover and definitions on the old side read that
+earlier revision.
+
+`POST /api/review/since-viewed` takes the review's head commit and the
+`(path, viewed commit)` pairs (only files whose contents changed since viewing)
+and answers for each `changed` (with the file's change since, as a
+`ReviewChangedFile`, and the commit count), `unchanged` or `gone`. The diff
+itself is the ordinary `/api/review/file` request with the viewed commit as
+`base`, so it is built by difftastic once and kept in the file cache like any
+other (the cache key is the two commit ids and the file).
+
 ## Comments and a verdict
 
 Click a line number in a file's diff, on the old or the new side, to write a

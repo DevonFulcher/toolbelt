@@ -31,6 +31,7 @@ import type {
   ReviewDefinition,
   ReviewFile,
   ReviewFiles,
+  ReviewSinceViewedList,
   ReviewHover,
   Spend,
 } from "./generated";
@@ -442,6 +443,14 @@ async function reviewGet<T>(
 
 export const fetchReviewFiles = (revisions: ReviewRevisions, fetchImpl: typeof fetch = fetch) =>
   reviewGet<ReviewFiles>("files", { ...revisions }, fetchImpl);
+
+/** What changed in each viewed file since the commit it was viewed at, as of the review's ``head`` commit. */
+export const fetchSinceViewed = (
+  repo: number,
+  head: string,
+  viewed: { path: string; commit: string }[],
+  fetchImpl: typeof fetch = fetch,
+) => postJson<ReviewSinceViewedList>(`${REVIEW_URL}/since-viewed`, { repo, head, viewed }, fetchImpl);
 
 export const fetchReviewFile = (
   revisions: ReviewRevisions,

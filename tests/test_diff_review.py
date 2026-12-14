@@ -272,6 +272,101 @@ def test_a_file_of_two_commits_is_built_once_and_served_from_the_cache(
     assert any("cached" in m for m in caplog.messages)
 
 
+def since_viewed(client: TestClient, head: str, *viewed: tuple[str, str]):
+    return client.post(
+        "/api/review/since-viewed",
+        json={
+            "repo": repo_id(),
+            "head": head,
+            "viewed": [{"path": path, "commit": commit} for path, commit in viewed],
+        },
+    )
+
+
+def test_since_viewed_says_which_viewed_files_changed_and_in_how_many_commits(
+    client: TestClient, repo: Path
+) -> None:
+    viewed_at = git(repo, "rev-parse", "feature")
+    commit(repo, "touch keep", **{"keep.py": "x = 3\n"})
+    commit(repo, "touch keep again", **{"keep.py": "x = 3\ny = 1\n"})
+    commit(repo, "elsewhere", **{"notes.txt": "hello\n"})
+    head = git(repo, "rev-parse", "feature")
+
+    response = since_viewed(
+        client, head, ("keep.py", viewed_at), ("added.py", viewed_at)
+    )
+
+    by_path = {f["path"]: f for f in response.json()["files"]}
+    assert by_path["keep.py"]["state"] == "changed"
+    assert by_path["keep.py"]["commits"] == 2
+    assert by_path["keep.py"]["viewed_commit"] == viewed_at
+    assert (
+        by_path["keep.py"]["file"]["added"],
+        by_path["keep.py"]["file"]["deleted"],
+    ) == (2, 1)
+    assert by_path["added.py"] == {
+        "path": "added.py",
+        "viewed_commit": viewed_at,
+        "state": "unchanged",
+        "commits": 0,
+        "file": None,
+    }
+
+
+def test_since_viewed_has_nothing_to_diff_when_the_viewed_commit_left_the_branch(
+    client: TestClient, repo: Path
+) -> None:
+    git(repo, "switch", "-c", "abandoned")
+    commit(repo, "rewritten away", **{"keep.py": "x = 9\n"})
+    abandoned = git(repo, "rev-parse", "HEAD")
+    git(repo, "switch", "feature")
+    head = git(repo, "rev-parse", "feature")
+    unknown = "0" * 40
+
+    response = since_viewed(client, head, ("keep.py", abandoned), ("keep.py", unknown))
+
+    assert [
+        (f["viewed_commit"], f["state"], f["file"]) for f in response.json()["files"]
+    ] == [
+        (abandoned, "gone", None),
+        (unknown, "gone", None),
+    ]
+
+
+def test_since_viewed_wants_commit_ids(client: TestClient, repo: Path) -> None:
+    head = git(repo, "rev-parse", "feature")
+
+    response = since_viewed(client, head, ("keep.py", "main"))
+
+    assert response.status_code == 400
+
+
+@pytest.mark.skipif(shutil.which("difft") is None, reason="difftastic is not installed")
+def test_a_file_since_viewed_is_diffed_from_the_viewed_commit_not_the_base(
+    client: TestClient, repo: Path
+) -> None:
+    viewed_at = git(repo, "rev-parse", "feature")
+    commit(repo, "touch keep", **{"keep.py": "x = 3\n"})
+    head = git(repo, "rev-parse", "feature")
+    since = since_viewed(client, head, ("keep.py", viewed_at)).json()["files"][0][
+        "file"
+    ]
+
+    response = client.get(
+        "/api/review/file",
+        params={
+            "repo": repo_id(),
+            "base": viewed_at,
+            "head": head,
+            "status": since["status"],
+            "path": since["path"],
+        },
+    )
+
+    body = response.json()
+    assert (body["old_text"], body["new_text"]) == ("x = 2\n", "x = 3\n")
+
+
 def test_hover_comes_from_the_language_server(client: TestClient, repo: Path) -> None:
     response = client.get(
         "/api/review/hover",

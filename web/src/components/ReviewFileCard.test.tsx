@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, test, vi } from "vitest";
-import type { ReviewChangedFile } from "../api/generated";
+import type { ReviewChangedFile, ReviewSinceViewed } from "../api/generated";
 import type { ReviewDiffLoader } from "../logic/reviewLoader";
 import { ReviewFileCard, type ReviewFileCardProps } from "./ReviewFileCard";
 import { ReviewFileTree } from "./ReviewFileTree";
@@ -38,6 +38,10 @@ function card(over: Partial<ReviewFileCardProps> & { file?: ReviewChangedFile } 
     loader,
     layout: "split",
     viewed: false,
+    since: undefined,
+    mode: "branch",
+    flipped: false,
+    onFlip: vi.fn(),
     near: false,
     comments: [],
     threads: [],
@@ -96,6 +100,74 @@ describe("ReviewFileCard", () => {
     card({ viewed: true });
 
     expect(screen.getByRole("button", { name: "Expand src/a.py" })).toBeTruthy();
+  });
+});
+
+const VIEWED_AT = "1234567".padEnd(40, "0");
+const HEAD = "abcdef0".padEnd(40, "0");
+const changedSince = (over: Partial<ReviewSinceViewed> = {}): ReviewSinceViewed => ({
+  path: "src/a.py",
+  viewed_commit: VIEWED_AT,
+  state: "changed",
+  commits: 3,
+  file: changed("src/a.py", { added: 2, deleted: 5, blob: "c:d" }),
+  ...over,
+});
+
+describe("ReviewFileCard diff since viewed", () => {
+  const revisions = { repo: 1, base: "b", head: HEAD };
+
+  test("a file with no viewed revision says it is against the base", () => {
+    card();
+
+    expect(screen.getByText("vs base")).toBeTruthy();
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  test("in since mode a file changed since viewed shows that diff: its counts, its revision and the way back", () => {
+    const shown = card({ since: changedSince(), mode: "since", revisions, near: true });
+
+    expect(screen.getByText("vs viewed 1234567")).toBeTruthy();
+    expect(screen.getByText("+2")).toBeTruthy();
+    expect(screen.getByText("-5")).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toContain("Changed since viewed · 1234567..abcdef0 (3 commits)");
+    expect(shown.calls).toContain(`want src/a.py\0since\0${VIEWED_AT}`);
+    fireEvent.click(screen.getByRole("button", { name: "Show branch diff" }));
+    expect(shown.props.onFlip).toHaveBeenCalledWith("src/a.py");
+  });
+
+  test("in branch mode the card still says it changed since viewed and offers the diff since", () => {
+    const shown = card({ since: changedSince({ commits: 1 }), mode: "branch", revisions, near: true });
+
+    expect(screen.getByText("vs base")).toBeTruthy();
+    expect(screen.getByText("+3")).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toContain("(1 commit)");
+    expect(shown.calls).toContain("want src/a.py");
+    fireEvent.click(screen.getByRole("button", { name: "Show diff since viewed" }));
+    expect(shown.props.onFlip).toHaveBeenCalledWith("src/a.py");
+  });
+
+  test("flipping a file in since mode shows its base diff", () => {
+    card({ since: changedSince(), mode: "since", flipped: true, revisions });
+
+    expect(screen.getByText("vs base")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Show diff since viewed" })).toBeTruthy();
+  });
+
+  test("a viewed revision that left the branch says so and shows the base diff", () => {
+    card({ since: changedSince({ state: "gone", file: null, commits: 0 }), mode: "since", revisions });
+
+    expect(screen.getByText("vs base")).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toContain("Viewed revision no longer on the branch");
+    expect(screen.queryByRole("button", { name: /diff/ })).toBeNull();
+  });
+
+  test("switching to the other diff lets go of the one shown before", () => {
+    const shown = card({ since: changedSince(), mode: "since", revisions, near: true });
+    shown.rerender({ flipped: true });
+
+    expect(shown.calls).toContain(`unwant src/a.py\0since\0${VIEWED_AT}`);
+    expect(shown.calls.at(-1)).toBe("want src/a.py");
   });
 });
 

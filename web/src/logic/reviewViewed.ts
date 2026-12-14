@@ -22,6 +22,9 @@ export function loadViewed(storage: Storage, repo: number): ViewedMarks {
 /** The mark of a test file the reviewer un-viewed, so it is not marked again on load. */
 const unviewedMark = (file: ReviewChangedFile): string => `unviewed:${file.blob}`;
 
+/** Whether a mark is a test file's un-view rather than a blob id. */
+export const isUnviewedMark = (mark: string): boolean => mark.startsWith("unviewed:");
+
 /** Whether a path is a test file: `test` or `tests` is a word of its name or of a directory (`tests/`, `test_x.py`, `x.test.ts`, `x_test.go`). */
 export const isTestPath = (path: string): boolean => /(^|[^a-z0-9])tests?([^a-z0-9]|$)/i.test(path);
 
