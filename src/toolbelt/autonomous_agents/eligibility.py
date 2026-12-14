@@ -23,9 +23,9 @@ from toolbelt.autonomous_agents.limits import (
     AgentLimits,
 )
 from toolbelt.autonomous_agents.screen import ScreenState
-from toolbelt.git.stack.status import BranchStatus
+from toolbelt.git.stack.status import BranchStatus, PrState
 from toolbelt.git.stack.store import AgentRun
-from toolbelt.ui.next_action import next_action
+from toolbelt.ui.next_action import RESOLVE_COMMENTS, next_action
 
 type ReasonCode = Literal[
     "disabled",
@@ -117,9 +117,19 @@ def agent_trigger(status: BranchStatus, now: datetime) -> str | None:
     dispatcher reads ``next_action`` for a task, so what the cards show and what
     an agent acts on cannot differ (a test keeps them in step). ``now`` is the
     wall clock the cards use: a PR waiting for replies is not an agent's to
-    resolve."""
+    resolve.
+
+    The one exception is a bot's unresolved review comments: on an open PR
+    (not a draft) they are an agent's work whatever the card's Next says (for
+    example "Approve CI run" or "Waiting for review"), so the trigger is
+    ``resolve_comments`` then. Conflicts and failing CI still win when they are
+    the Next."""
     kind = next_action(status, None, now=now).kind
-    return kind if kind in TRIGGERS else None
+    if kind in TRIGGERS:
+        return kind
+    if status.pr is PrState.OPEN and status.bot_comments > 0:
+        return RESOLVE_COMMENTS
+    return None
 
 
 def working_days_between(start: date, end: date) -> int:

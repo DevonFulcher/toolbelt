@@ -465,7 +465,9 @@ def test_what_an_agent_acts_on_is_what_the_card_says_for_every_status():
     """``agent_trigger`` and the card's full-context ``next_action`` cannot
     drift: whenever the former is a kind, the latter is that kind or (when a
     claim, an agent or a question holds the branch) would be, for whatever the
-    parent and Slack say."""
+    parent and Slack say. The exception is a bot's unresolved comments on an
+    open PR: the trigger is ``resolve_comments`` while the card shows what it
+    otherwise would (never a conflict or failing CI: those win on both)."""
     parents = (
         None,
         ParentContext("p", PrState.OPEN),
@@ -473,11 +475,11 @@ def test_what_an_agent_acts_on_is_what_the_card_says_for_every_status():
     )
     slacks = (None, SlackContext(posted=False), SlackContext(True, bump_due=True))
     triggers = set()
-    for pr, ci, review, comments, conflicts, replied_at in product(
+    for pr, ci, review, (comments, bots), conflicts, replied_at in product(
         PrState,
         CiState,
         ReviewState,
-        (0, 2),
+        ((0, 0), (2, 0), (2, 2)),
         (False, True),
         (None, NOW - timedelta(hours=1)),
     ):
@@ -487,6 +489,7 @@ def test_what_an_agent_acts_on_is_what_the_card_says_for_every_status():
             review=review,
             url=None if pr is PrState.NONE else "https://github.com/o/r/pull/5",
             open_comments=comments,
+            bot_comments=bots,
             replied_at=replied_at,
             has_conflicts=conflicts,
         )
@@ -494,6 +497,13 @@ def test_what_an_agent_acts_on_is_what_the_card_says_for_every_status():
         if trigger is None:
             continue
         triggers.add(trigger)
+        if trigger == "resolve_comments":
+            assert pr is PrState.OPEN and bots > 0
+            assert next_action(status, None, now=NOW).kind not in (
+                "resolve_conflicts",
+                "fix_ci",
+            )
+            continue
         for parent, slack, claimed, deciding, validated in product(
             parents, slacks, (False, True), (False, True), (False, True)
         ):
@@ -510,7 +520,7 @@ def test_what_an_agent_acts_on_is_what_the_card_says_for_every_status():
                 card.kind,
                 card.would_be.kind if card.would_be else None,
             ), (status, parent, slack, claimed, deciding)
-    assert triggers == {"resolve_conflicts", "fix_ci"}
+    assert triggers == {"resolve_conflicts", "fix_ci", "resolve_comments"}
 
 
 def test_a_status_with_nothing_for_an_agent_has_no_trigger():
@@ -535,3 +545,58 @@ def test_unresolved_threads_alone_give_an_agent_no_trigger_but_failing_ci_still_
     assert agent_trigger(threads, NOW) is None
     assert agent_trigger(stale, NOW) is None
     assert agent_trigger(failing, NOW) == "fix_ci"
+
+
+def open_with_bot_threads(**over) -> BranchStatus:
+    base = BranchStatus(
+        pr=PrState.OPEN,
+        ci=CiState.WAITING_FOR_APPROVAL,
+        review=ReviewState.NONE,
+        url="u",
+        open_comments=3,
+        bot_comments=2,
+    )
+    return replace(base, **over)
+
+
+@pytest.mark.parametrize(
+    "over",
+    [
+        {"ci": CiState.WAITING_FOR_APPROVAL},
+        {"ci": CiState.RUNNING},
+        {"ci": CiState.SUCCESS, "review": ReviewState.REQUESTED},
+        {"ci": CiState.SUCCESS, "review": ReviewState.APPROVED},
+    ],
+)
+def test_a_bots_unresolved_comments_on_an_open_pr_are_picked_up_whatever_the_card_says(
+    over,
+):
+    assert agent_trigger(open_with_bot_threads(**over), NOW) == "resolve_comments"
+
+
+def test_conflicts_and_failing_ci_still_win_over_a_bots_comments():
+    assert (
+        agent_trigger(open_with_bot_threads(has_conflicts=True), NOW)
+        == "resolve_conflicts"
+    )
+    assert agent_trigger(open_with_bot_threads(ci=CiState.FAILED), NOW) == "fix_ci"
+
+
+def test_a_draft_a_closed_pr_or_only_a_persons_threads_are_not_picked_up():
+    assert agent_trigger(open_with_bot_threads(pr=PrState.DRAFT), NOW) is None
+    assert agent_trigger(open_with_bot_threads(pr=PrState.MERGED), NOW) is None
+    assert agent_trigger(open_with_bot_threads(bot_comments=0), NOW) is None
+
+
+def test_a_bots_comments_are_held_back_like_any_other_trigger():
+    task_ = task(action_kind="resolve_comments", deciding=True)
+
+    assert reason_code(task_, world()) == "deciding"
+    assert (
+        reason_code(task(action_kind="resolve_comments", worktree_clean=False), world())
+        == "worktree_dirty"
+    )
+    assert (
+        reason_code(task(action_kind="resolve_comments", bot_reviews=3), world())
+        == "thrash"
+    )

@@ -41,6 +41,19 @@ card (with when it clears, if it clears by itself):
 | screen asleep / locked | agents only run while you are at the laptop |
 | back-off | a pause after a task's run |
 
+### Bots' comments are picked up whatever the card says
+
+An open PR (not a draft) with unresolved review threads that a bot started
+(Copilot and similar, or an AI-written comment under a person's login, see
+[comment authors](comment-authors.md)) is an agent's to resolve even when the
+card's Next is something else: "Approve CI run", "Waiting on CI", "Waiting for
+review" or "Merge". The card's Next does not change; its Agent section reads
+"Resolve comments" with the reason an agent is not on it, or that one may start.
+Conflicts and failing CI still come first when they are the Next. Every reason
+in the table above holds back this work too: a question you have not answered
+(deciding), a dirty or mid-merge worktree, no worktree, a claim, thrash (3 or
+more bot reviews, or CI failed on 3 or more commits) and the limits.
+
 ### Running one by hand
 
 With "Start runs" off, a task nothing holds back reads "An agent could take this, but Start runs is off" and has a **Run an agent now** button.
