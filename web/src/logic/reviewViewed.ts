@@ -28,10 +28,13 @@ export const isUnviewedMark = (mark: string): boolean => mark.startsWith("unview
 /** Whether a path is a test file: `test` or `tests` is a word of its name or of a directory (`tests/`, `test_x.py`, `x.test.ts`, `x_test.go`). */
 export const isTestPath = (path: string): boolean => /(^|[^a-z0-9])tests?([^a-z0-9]|$)/i.test(path);
 
-/** Viewed by the reviewer at the file's current contents, or a test file nobody has marked (a mark of older contents, or an un-view, makes it not viewed). */
+/** A file that starts viewed: a test file, or a deleted one (there is nothing new to read in it). */
+const startsViewed = (file: ReviewChangedFile): boolean => isTestPath(file.path) || file.status === "D";
+
+/** Viewed by the reviewer at the file's current contents, or a test or deleted file nobody has marked (a mark of older contents, or an un-view, makes it not viewed). */
 export function isViewed(marks: ViewedMarks, file: ReviewChangedFile): boolean {
   const mark = marks[file.path];
-  return mark === undefined ? isTestPath(file.path) : mark === file.blob;
+  return mark === undefined ? startsViewed(file) : mark === file.blob;
 }
 
 /** The lines of the files not yet viewed, and the lines of all of them. */
@@ -63,7 +66,7 @@ export function setViewed(
   // Delete first so a re-marked file counts as the newest.
   delete next[file.path];
   if (viewed) next[file.path] = file.blob;
-  else if (isTestPath(file.path)) next[file.path] = unviewedMark(file);
+  else if (startsViewed(file)) next[file.path] = unviewedMark(file);
   const paths = Object.keys(next);
   for (const stale of paths.slice(0, Math.max(0, paths.length - MAX_MARKS))) delete next[stale];
   try {

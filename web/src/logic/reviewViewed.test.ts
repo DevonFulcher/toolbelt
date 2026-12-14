@@ -65,6 +65,15 @@ describe("test files", () => {
     expect(isViewed(loadViewed(localStorage, 5), test_file)).toBe(false);
   });
 
+  test("a deleted file is viewed until the reviewer un-views it, like a test file", () => {
+    const deleted = { ...file("src/old.py"), status: "D" as const };
+    expect(isViewed({}, deleted)).toBe(true);
+
+    const marks = setViewed(localStorage, 5, {}, deleted, false);
+    expect(isViewed(marks, deleted)).toBe(false);
+    expect(isViewed({}, file("src/old.py"))).toBe(false);
+  });
+
   test("a test file edited after it was marked is not viewed any more", () => {
     const viewed = setViewed(localStorage, 5, {}, file("tests/a.py"), true);
     expect(isViewed(viewed, file("tests/a.py"))).toBe(true);
