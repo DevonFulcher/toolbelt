@@ -113,3 +113,5 @@
 .review-summary-jump { flex: none; border: 0; background: none; color: var(--accent); cursor: pointer; padding: 0; font: 12px ui-monospace, monospace; }
 .review-summary-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .review-conversation textarea { width: 100%; box-sizing: border-box; font: inherit; }
+/* A line added or removed whole is not underlined; only a change inside a line is. */
+.review-diff .review-whole-line .cm-changedText { background: none; }

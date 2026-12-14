@@ -42,3 +42,18 @@ export function buildChanges(file: DifftasticFile, aText: string, bText: string)
   }
   return changes;
 }
+
+/**
+ * The 0-indexed lines of each side that have no counterpart on the other: a
+ * line added or removed whole, which has no change inside it to point at.
+ */
+export function wholeLines(file: DifftasticFile, aText: string, bText: string): { old: Set<number>; new: Set<number> } {
+  if (file.status === "created") return { old: new Set(), new: new Set(splitLines(bText).keys()) };
+  if (file.status === "deleted") return { old: new Set(splitLines(aText).keys()), new: new Set() };
+  const found = { old: new Set<number>(), new: new Set<number>() };
+  for (const [l, r] of alignedLines(file)) {
+    if (l !== null && r === null) found.old.add(l);
+    if (r !== null && l === null) found.new.add(r);
+  }
+  return found;
+}

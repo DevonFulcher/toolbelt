@@ -1,15 +1,27 @@
 // CodeMirror pieces of the review view: read-only editors, and hover and go
 // to definition from the language server.
 import { python } from "@codemirror/lang-python";
-import { EditorState, type Extension } from "@codemirror/state";
+import { EditorState, type Extension, RangeSetBuilder } from "@codemirror/state";
 import { oneDark } from "@codemirror/theme-one-dark";
-import { type BlockInfo, EditorView, hoverTooltip, lineNumbers } from "@codemirror/view";
+import { type BlockInfo, Decoration, EditorView, hoverTooltip, lineNumbers } from "@codemirror/view";
 import { fetchReviewDefinition, fetchReviewHover, type ReviewRevisions, type ReviewSide } from "../api/client";
 import type { ReviewDefinitionTarget } from "../api/generated";
 
 export const isPython = (path: string): boolean => path.endsWith(".py");
 
 const prefersDark = (): boolean => window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false;
+
+/** Marks lines (0-indexed) added or removed whole, so the diff does not underline them: only a change inside a line is underlined. */
+export function wholeLineMarks(lines: Set<number>): Extension {
+  const mark = Decoration.line({ class: "review-whole-line" });
+  return EditorView.decorations.compute([], (state) => {
+    const builder = new RangeSetBuilder<Decoration>();
+    for (const n of [...lines].sort((x, y) => x - y)) {
+      if (n < state.doc.lines) builder.add(state.doc.line(n + 1).from, state.doc.line(n + 1).from, mark);
+    }
+    return builder.finish();
+  });
+}
 
 /** ``onLineNumber``: what a click on a line number does (it returns whether it handled it). */
 export function readOnlyExtensions(

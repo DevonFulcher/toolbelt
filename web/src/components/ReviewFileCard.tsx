@@ -7,11 +7,11 @@ import { EditorView } from "@codemirror/view";
 import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ReviewRevisions, ReviewSide } from "../api/client";
 import type { ReviewChangedFile, ReviewComment, ReviewDefinitionTarget, ReviewFile, ReviewThread } from "../api/generated";
-import { buildChanges } from "../logic/diffChanges";
+import { buildChanges, wholeLines } from "../logic/diffChanges";
 import { inlineItems, offLine } from "../logic/reviewComments";
 import type { ReviewDiffLoader } from "../logic/reviewLoader";
 import { CopyButton } from "./CopyButton";
-import { lspExtensions, readOnlyExtensions } from "./reviewEditor";
+import { lspExtensions, readOnlyExtensions, wholeLineMarks } from "./reviewEditor";
 import { CommentCard, CommentForm, type CommentActions, ThreadCard } from "./ReviewComments";
 import { commentEditor, scrollToLine, showItems } from "./reviewCommentWidgets";
 
@@ -75,6 +75,8 @@ export function DiffPane({
     if (parent === null) return;
     const { old_text: a, new_text: b, difftastic } = diff;
     const oldPath = diff.old_path ?? diff.path;
+    const lines = wholeLines(difftastic, a, b);
+    const whole = { old: lines.old, new: lines.new };
     const extensions = (side: ReviewSide, path: string) => {
       const commenting = commentEditor({
         side,
@@ -84,6 +86,7 @@ export function DiffPane({
         actions: () => latest.current.actions,
       });
       return [
+        wholeLineMarks(whole[side]),
         readOnlyExtensions(path, commenting.onLineNumber),
         commenting.extension,
       // Only files a configured language server handles have hover and definitions.
