@@ -22,7 +22,7 @@ export function runHeader(parts: Partial<RunHeader> = {}): RunHeader {
     pr_url: "https://github.com/acme/api/pull/7",
     claim: null,
     stop_reason: null,
-    summary: "Replied to two threads.",
+    summary: "Replied to **two** threads.",
     error: null,
     activity: null,
     work_item_id: null,

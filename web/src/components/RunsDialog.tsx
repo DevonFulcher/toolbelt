@@ -6,6 +6,7 @@ import type { AgentRunInfo } from "../api/generated";
 import { ChatLink, RUN_TEXT, RUN_TONE, jobsLabel, runCost, when } from "./AgentsView";
 import { Dialog } from "./Dialog";
 import { Pill } from "./presentation";
+import { Markdown } from "./runChat/Markdown";
 import { RunTranscript } from "./runChat/RunTranscript";
 
 export function RunsDialog({ branch, runs, onClose }: { branch: string; runs: AgentRunInfo[]; onClose: () => void }) {
@@ -50,7 +51,9 @@ export function RunsDialog({ branch, runs, onClose }: { branch: string; runs: Ag
           {run.error ? (
             <p className="error">{run.error}</p>
           ) : run.summary ? (
-            <p className="agent-run-summary">{run.summary}</p>
+            <div className="agent-run-summary">
+              <Markdown text={run.summary} />
+            </div>
           ) : null}
           <ChatLink runId={run.run_id} />
           <RunTranscript key={run.run_id} runId={run.run_id} />

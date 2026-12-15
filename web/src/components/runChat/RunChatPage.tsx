@@ -12,6 +12,7 @@ import { RUN_TEXT, RUN_TONE, TRIGGER_LABEL, runCost } from "../AgentsView";
 import { FilterBar } from "../FilterBar";
 import { useNow } from "../useNow";
 import { ItemView, PendingMessage } from "./ChatEntries";
+import { Markdown } from "./Markdown";
 import { RunChatComposer } from "./RunChatComposer";
 import { StopControl } from "./StopControl";
 import { useRunChat } from "./useRunChat";
@@ -179,7 +180,7 @@ function EndCard({ run, earlier }: { run: RunHeader; earlier: boolean }) {
         <span className="muted">{`${runCost(run.cost_usd)} · ${run.turns} turns`}</span>
         {run.stop_reason && run.stop_reason !== run.state && <span className="muted">{`stopped: ${run.stop_reason.replace("_", " ")}`}</span>}
       </div>
-      {run.error ? <p className="error">{run.error}</p> : run.summary ? <p>{run.summary}</p> : null}
+      {run.error ? <p className="error">{run.error}</p> : run.summary ? <Markdown text={run.summary} /> : null}
     </section>
   );
 }

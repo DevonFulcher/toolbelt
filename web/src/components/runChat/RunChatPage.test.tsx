@@ -66,7 +66,7 @@ describe("the run chat", () => {
     expect(screen.getByText("pondering")).toBeInTheDocument();
     // The end card.
     const end = screen.getByRole("region", { name: "How the run ended" });
-    expect(within(end).getByText("Replied to two threads.")).toBeInTheDocument();
+    expect(within(end).getByText("two").tagName).toBe("STRONG");
   });
 
   test("tool calls are rows with the key argument; many fold into one line; results clip and errors are marked", async () => {
