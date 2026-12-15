@@ -41,7 +41,8 @@ State and lifetime:
 
 - `working` while a turn runs: `ttl_seconds` 180, rewritten every 30 s.
 - `idle` when the turn ends (also when it fails or is interrupted): ttl 1800,
-  claims kept.
+  `claims: []`. A tool call that touches a worktree or ref while idle claims it
+  again (state `working`).
 - `blocked` on a permission prompt or input dialog: ttl 1800. The next tool
   result puts it back to `working`.
 - The main holder's claims are turn-scoped: every turn starts with an empty list.

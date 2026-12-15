@@ -312,6 +312,7 @@ from toolbelt.ui.untracked_prs import (
 )
 from toolbelt.ui.webhook_forwarders import GithubHooks, WebhookForwarders
 from toolbelt.ui.work_feed import WorkFeed
+from toolbelt.ui.worktree_state import WorktreeRequest, WorktreeStateFeed
 from toolbelt.work_items.board import WorkBoard
 from toolbelt.work_items.model import Change, ItemUpdate, WorkItemError, WorkItemId
 from toolbelt.work_items.store import default_work_db_path
@@ -821,6 +822,7 @@ def create_app(
     remover: Callable[[RemoveRequest], RemoveOutcome] = run_toolbelt_remove,
     base_syncer: Callable[[Path], SyncBaseOutcome] = run_toolbelt_sync_base,
     behind_feed: BehindBaseFeed | None = None,
+    worktree_state_feed: WorktreeStateFeed | None = None,
     worktree_of: Callable[[Path, str], Path | None] = checked_out_worktree,
     github: GithubRequests | None = None,
     slack_settings: SlackConfig | None = None,
@@ -1336,6 +1338,22 @@ def create_app(
         requests=behind_requests, changed=lambda: views.notify("extras")
     )
 
+    def worktree_requests() -> list[WorktreeRequest]:
+        """Every tracked branch."""
+        store = StackStore(default_db_path())
+        try:
+            return [
+                WorktreeRequest(repo_id=repo.id, repo_path=repo.path, branch=name)
+                for repo in store.repos()
+                for name in store.all_parents(repo.id)
+            ]
+        finally:
+            store.close()
+
+    worktree_states = worktree_state_feed or WorktreeStateFeed(
+        requests=worktree_requests, changed=lambda: views.notify("extras")
+    )
+
     def base_sync_changed() -> None:
         """A sync with the base started or ended: tell the card, and publish
         the stack's branches when the command has moved them."""
@@ -1403,6 +1421,7 @@ def create_app(
         set_parent=set_parents.state,
         remove=removals.state,
         behind_base=behind_base_info(behind, base_syncs),
+        worktree_state=worktree_states.state,
         review_progress=tracked_review_progress,
         working_hours=working_hours,
         estimate_hub=estimate_hub,
@@ -2144,6 +2163,7 @@ def create_app(
         tasks.append(asyncio.create_task(merge_queue.run()))
         tasks.append(asyncio.create_task(sibling_conflicts.run()))
         tasks.append(asyncio.create_task(behind.run(hub)))
+        tasks.append(asyncio.create_task(worktree_states.run(hub)))
         tasks.append(asyncio.create_task(task_status_sync.run()))
         try:
             yield

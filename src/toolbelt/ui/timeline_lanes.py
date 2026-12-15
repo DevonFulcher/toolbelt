@@ -1773,6 +1773,7 @@ NOT_TIMELINE_STATUS: dict[str, str] = {
     "ProposalStatus": "Whether you decided a proposal: it belongs to no task yet, so it has no timeline.",
     "ProposalTag": "A reason tag on a rejected proposal, not a status.",
     "WorkStatus": "Whether a work item is open or closed: work items are not branches, so they have no timeline.",
+    "WorktreeOperation": "A git operation stopped in a worktree (rebase, merge, ...): the state of the checkout read now, not recorded progress of a task.",
     "Who": "Who a next action waits on: a property of the next lane's kinds, shown beside the Next pill.",
 }
 

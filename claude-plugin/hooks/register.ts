@@ -237,6 +237,12 @@ const scheduleFlush = ($: EngineInterface): void => {
 const touch = ($: EngineInterface, agentId: string | undefined, kind: ClaimKind, value: string): void => {
   const holder = holderFor(agentId)
   const key = `${kind}:${value}`
+  if (holder.state === 'idle') {
+    // work resumed without a new turn: what the idle holder remembered is from the turn
+    // that ended, so only this touch is claimed again
+    holder.claims.clear()
+    holder.state = 'working'
+  }
   const isNew = !holder.claims.has(key)
   holder.claims.set(key, { kind, value, touchedAt: now() })
   if (holder.state === 'working' && timer === null) startTimer($)
@@ -685,7 +691,9 @@ const writeHolder = async ($: EngineInterface, holder: Holder, isEnded: boolean)
     updated_at: at,
     // contract has no delete here: an ended holder is written already expired
     ttl_seconds: isEnded ? 0 : TTL_SECONDS[holder.state],
-    claims: isEnded
+    // an idle holder is not working on anything, so it claims nothing (a touch while idle
+    // starts the claims over, see touch)
+    claims: isEnded || holder.state === 'idle'
       ? []
       : [...holder.claims.values()].map(claim =>
           claim.kind === 'worktree'

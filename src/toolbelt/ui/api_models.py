@@ -1506,6 +1506,34 @@ class BehindBaseInfo(Model):
     notice: str | None
 
 
+type WorktreeOperation = Literal[
+    "rebase", "merge", "cherry_pick", "revert", "bisect", "am"
+]
+
+
+class WorktreeGitState(Model):
+    """What git says about a branch's checked-out worktree: the operation it is
+    stopped in the middle of, the changes not committed, and where it stands
+    against its upstream. Independent of who holds the worktree."""
+
+    #: The operation in progress (``None``: none).
+    operation: WorktreeOperation | None
+    #: Files in a merge conflict.
+    conflicted: int
+    #: Files with a change in the index.
+    staged: int
+    #: Files modified in the working tree and not staged.
+    modified: int
+    #: Files deleted (staged or not).
+    deleted: int
+    #: Files renamed (staged).
+    renamed: int
+    untracked: int
+    #: Commits ahead of and behind the upstream branch (``None``: it has none).
+    ahead: int | None
+    behind: int | None
+
+
 class RemoveInfo(Model):
     """What removing a branch does to its stack, and a removal in flight."""
 
@@ -1564,6 +1592,9 @@ class BranchExtras(Model):
     #: How much of its diff against its parent is viewed in the Review view
     #: (``None``: no diff to review, or not worked out yet).
     review_progress: ReviewProgress | None = None
+    #: The state of its worktree (``None``: it has no worktree, or it was not
+    #: read yet).
+    worktree_state: WorktreeGitState | None = None
 
 
 class CardExtras(Model):

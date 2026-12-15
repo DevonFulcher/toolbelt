@@ -222,6 +222,7 @@ export type TaskLive = TaskLoading | TaskDetails | TaskUnavailable;
 export type HolderKind = "agent" | "human" | "autonomous";
 export type HolderState = "working" | "idle" | "blocked";
 export type UntrackedPrs = UntrackedLoading | UntrackedLoaded | UntrackedFailed;
+export type WorktreeOperation = "rebase" | "merge" | "cherry_pick" | "revert" | "bisect" | "am";
 export type ProposalTag = "not_relevant" | "too_big" | "already_done" | "wrong_repo" | "low_value" | "unclear";
 export type ProposalStatus = "pending" | "approved" | "rejected";
 export type DependencyKind = "blocks" | "discovered_from" | "related";
@@ -1307,6 +1308,7 @@ export interface BranchExtras {
   review_progress?: ReviewProgress | null;
   set_parent?: SetParentInfo | null;
   spend: CardSpend;
+  worktree_state?: WorktreeGitState | null;
 }
 /**
  * What a task card says about the autonomous agents on one branch.
@@ -1431,6 +1433,22 @@ export interface CardSpend {
   autonomous_usd: number;
   interactive_unpriced_calls: number;
   interactive_usd: number;
+}
+/**
+ * What git says about a branch's checked-out worktree: the operation it is
+ * stopped in the middle of, the changes not committed, and where it stands
+ * against its upstream. Independent of who holds the worktree.
+ */
+export interface WorktreeGitState {
+  ahead: number | null;
+  behind: number | null;
+  conflicted: number;
+  deleted: number;
+  modified: number;
+  operation: WorktreeOperation | null;
+  renamed: number;
+  staged: number;
+  untracked: number;
 }
 /**
  * Which administered repos have a webhook that is not working changed.

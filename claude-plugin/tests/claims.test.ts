@@ -467,7 +467,7 @@ describe('worktree resolution', () => {
 })
 
 describe('turn scope and state', () => {
-  test('working then idle keeps claims, the next turn starts empty', async ($, on) => {
+  test('working then idle claims nothing, the next turn starts empty', async ($, on) => {
     const w = world(on)
     await startTurn($, w)
     expect(mainDoc(w)).toMatchObject({ state: 'working', ttl_seconds: 180, claims: [] })
@@ -477,8 +477,7 @@ describe('turn scope and state', () => {
     expect(claimed(mainDoc(w))).toEqual(['/g/wt/repo/a'])
 
     await endTurn($, w)
-    expect(mainDoc(w)).toMatchObject({ state: 'idle', ttl_seconds: 1800 })
-    expect(claimed(mainDoc(w))).toEqual(['/g/wt/repo/a'])
+    expect(mainDoc(w)).toMatchObject({ state: 'idle', ttl_seconds: 1800, claims: [] })
 
     await $.turn.start({ text: 'again', turnId: 't2' })
     await w.clock.settle()
@@ -486,6 +485,35 @@ describe('turn scope and state', () => {
     await $.tool.call(EDIT('/g/wt/repo/b/f.ts'))
     await w.clock.settle()
     expect(claimed(mainDoc(w))).toEqual(['/g/wt/repo/b'])
+  })
+
+  test('an idle holder that touches a worktree again claims only the new touch', async ($, on) => {
+    const w = world(on)
+    await startTurn($, w)
+    await $.tool.call(EDIT('/g/wt/repo/a/f.ts'))
+    await w.clock.settle()
+    await endTurn($, w)
+    await $.classic.Notification({ message: 'm', notification_type: 'idle_prompt' } as never)
+    await w.clock.settle()
+    expect(mainDoc(w)).toMatchObject({ state: 'idle', claims: [] })
+
+    await $.tool.call(EDIT('/g/wt/repo/b/f.ts'))
+    await w.clock.settle()
+    expect(mainDoc(w)).toMatchObject({ state: 'working', ttl_seconds: 180 })
+    expect(claimed(mainDoc(w))).toEqual(['/g/wt/repo/b'])
+
+    await endTurn($, w)
+    expect(mainDoc(w)).toMatchObject({ state: 'idle', claims: [] })
+  })
+
+  test('a blocked holder keeps its claims', async ($, on) => {
+    const w = world(on)
+    await startTurn($, w)
+    await $.tool.call(EDIT('/g/wt/repo/a/f.ts'))
+    await $.classic.PermissionRequest({ tool_name: 'Bash', tool_input: {}, permission_suggestions: [] } as never)
+    await w.clock.settle()
+    expect(mainDoc(w).state).toBe('blocked')
+    expect(claimed(mainDoc(w))).toEqual(['/g/wt/repo/a'])
   })
 
   test('a failed or aborted turn is a turn end', async ($, on) => {

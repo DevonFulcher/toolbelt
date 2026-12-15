@@ -62,6 +62,9 @@ class PushedViews:
             None,
         ),
         behind_base: Callable[[int, str], api.BehindBaseInfo | None] = lambda *_: None,
+        worktree_state: Callable[[int, str], api.WorktreeGitState | None] = lambda *_: (
+            None
+        ),
         review_progress: Callable[
             [Sequence[ProgressRequest]], dict[tuple[int, str], api.ReviewProgress]
         ] = lambda _: {},
@@ -80,6 +83,7 @@ class PushedViews:
         self._set_parent = set_parent
         self._remove = remove
         self._behind_base = behind_base
+        self._worktree_state = worktree_state
         self._review_progress = review_progress
         self._working_hours = working_hours
         self._repo_slug = repo_slug
@@ -133,6 +137,7 @@ class PushedViews:
                 self._remove,
                 self._behind_base,
                 self._review_progress,
+                self._worktree_state,
             )
         finally:
             store.close()

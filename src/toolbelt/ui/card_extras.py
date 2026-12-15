@@ -242,6 +242,7 @@ def build_card_extras(
     review_progress: Callable[
         [Sequence[ProgressRequest]], dict[tuple[int, str], api.ReviewProgress]
     ] = lambda _: {},
+    worktree_state: Callable[[int, str], api.WorktreeGitState | None] = lambda *_: None,
 ) -> api.CardExtras:
     """``opening_pr(repo_id, branch)``: whether the PR of an approved branch is
     being opened, and why it could not be. ``set_parent(repo_id, branch)``: the
@@ -249,7 +250,8 @@ def build_card_extras(
     ``remove(repo_id, branch)``: whether the branch is being removed, and why
     the last removal failed. ``behind_base(repo_id, branch)``: how far the
     branch is behind its base and the state of a sync with it.
-    ``review_progress(requests)``: how much of each
+    ``worktree_state(repo_id, branch)``: what git says about the branch's
+    worktree. ``review_progress(requests)``: how much of each
     branch's diff against its parent is viewed (a branch whose PR has landed or
     closed is not asked about: it has nothing left to review)."""
     repo_names = {repo.id: repo.name for repo in store.repos()}
@@ -376,6 +378,7 @@ def build_card_extras(
                     all_parents[facts.repo_id], facts.name, remove(*key)
                 ),
                 behind_base=behind_base(*key),
+                worktree_state=worktree_state(*key),
                 spend=api.CardSpend(
                     interactive_usd=usage.cost_usd if usage else 0.0,
                     interactive_unpriced_calls=usage.unpriced_calls if usage else 0.0,

@@ -75,10 +75,12 @@ file name without `.json` (a file that disagrees is ignored).
   orphaned inside a live agent process keeps its holder alive until
   SubagentStop, its own `turn.complete`, or the session ends.
 - **Semantics.** `working` live claims make the task "With an agent". `idle` =
-  the agent's turn ended and it waits for the user; `blocked` = it waits on a
-  permission prompt/question. idle/blocked live holders do NOT change the
-  task's status; the UI shows a chip ("agent idle" / "agent blocked on you")
-  with the session link. The main holder's claims are TURN-SCOPED: at a new main
+  the agent's turn ended and it waits for the user: the holder is written with
+  `claims: []`, so it claims no worktree or ref and nothing is derived from it
+  (a tool call that touches a worktree or ref while idle claims it again, as
+  `working`). `blocked` = it waits on a permission prompt/question and keeps its
+  claims; a blocked live holder does NOT change the task's status, the UI shows
+  a chip ("agent blocked on you") with the session link. The main holder's claims are TURN-SCOPED: at a new main
   turn the writer starts with an empty claims list. A subagent holder's claims
   live until the subagent stops, independent of the main turn: a background
   subagent keeps working, and keeps its claims and heartbeat, after the main
@@ -207,7 +209,7 @@ tt task gc                              # delete expired files, orphaned revocat
 
 `release` of an agent's claim never edits the agent's file: it records a
 revocation the writer honours (see above). An agent that is `working` and
-heartbeating is refused without `--force`; a stale, idle or blocked one is
+heartbeating is refused without `--force`; a stale or blocked one is
 not. `release` exits 1 when it released nothing or refused something.
 
 ## In `tt ui`
@@ -218,8 +220,9 @@ not. `release` exits 1 when it released nothing or refused something.
   stays *Done* (the claim is ignored there, but still shown as a chip).
 - A child that is approved but waits on a parent that reads "With an agent"
   is "Blocked on <parent>", waiting on *others* (the agent has the parent).
-- `idle` / `blocked` holders do not change the status: the card gets a chip
-  ("agent idle", "agent blocked on you") linking the session; a stale working
+- A `blocked` holder does not change the status: the card gets a chip
+  ("agent blocked on you") linking the session; an `idle` holder has no claims,
+  so nothing is derived from it; a stale working
   holder is flagged.
 - The Branches view's **With an agent** saved filter (Blockers: agent) lists a
   claimed branch whatever else blocks it; a claim takes `me` out of the

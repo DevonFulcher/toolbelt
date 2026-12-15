@@ -347,6 +347,7 @@ main:has(.focus-bar) { --focus-h: 2.6rem; }
 .rollup { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
 .rollup-count { color: var(--muted); font-size: 12px; }
 .claim-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-left: 4px; }
+.worktree-state { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .claim-chip { font-size: 11px; }
 .claim-chip a { color: inherit; }
 

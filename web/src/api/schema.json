@@ -1372,6 +1372,17 @@
         },
         "spend": {
           "$ref": "#/$defs/CardSpend"
+        },
+        "worktree_state": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorktreeGitState"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -9938,6 +9949,84 @@
       ],
       "title": "WorkWriteAccepted",
       "type": "object"
+    },
+    "WorktreeGitState": {
+      "additionalProperties": false,
+      "description": "What git says about a branch's checked-out worktree: the operation it is\nstopped in the middle of, the changes not committed, and where it stands\nagainst its upstream. Independent of who holds the worktree.",
+      "properties": {
+        "ahead": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "behind": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "conflicted": {
+          "type": "integer"
+        },
+        "deleted": {
+          "type": "integer"
+        },
+        "modified": {
+          "type": "integer"
+        },
+        "operation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorktreeOperation"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "renamed": {
+          "type": "integer"
+        },
+        "staged": {
+          "type": "integer"
+        },
+        "untracked": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "operation",
+        "conflicted",
+        "staged",
+        "modified",
+        "deleted",
+        "renamed",
+        "untracked",
+        "ahead",
+        "behind"
+      ],
+      "title": "WorktreeGitState",
+      "type": "object"
+    },
+    "WorktreeOperation": {
+      "enum": [
+        "rebase",
+        "merge",
+        "cherry_pick",
+        "revert",
+        "bisect",
+        "am"
+      ],
+      "type": "string"
     },
     "WouldBeAction": {
       "additionalProperties": false,
