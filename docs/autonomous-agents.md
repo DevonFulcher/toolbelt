@@ -108,6 +108,19 @@ A **Validate** run is a fourth job, started only by hand on a task with no PR
 (a review of the branch before it is published); see
 [personal review](personal-review.md).
 
+## All agent definitions
+
+The **Agents** view ends with "All agents": one card per kind of agent toolbelt
+can run (the three PR jobs, validate, review comment, chat on a task, implement,
+create ticket, propose, curate guidelines, classify comment authors). Each shows
+what it does, what starts it (automatic, on demand or daily), the tools it may
+use and whether it is read-only, its model and per-run caps, and its
+instruction text, collapsed, where that is a fixed template (the `{...}` fields
+are filled per run); an agent whose instructions are built per run says what
+from instead. The list is `autonomous_agents/definitions.py`, served by
+`GET /api/agents/definitions`; the tool lists, models and text are the ones the
+runners use, so a new kind of agent is added there and nowhere in the web.
+
 ## Limits
 
 Defaults are conservative; override any of them in `agents:` of

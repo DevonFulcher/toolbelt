@@ -79,7 +79,9 @@ from toolbelt.autonomous_agents.limits import (
 )
 from toolbelt.autonomous_agents.proposer import ProposerRunner
 from toolbelt.autonomous_agents.questions import RunQuestions
+from toolbelt.autonomous_agents.reflector import ReflectRunner
 from toolbelt.autonomous_agents.runner import AgentRunner
+from toolbelt.autonomous_agents.runner import Query as AgentQuery
 from toolbelt.autonomous_agents.screen import read_screen_state
 from toolbelt.autonomous_agents.work_chat import (
     ChatRepo,
@@ -122,7 +124,11 @@ from toolbelt.ui import api_models as api
 from toolbelt.ui import branch_links
 from toolbelt.ui import personal_review as personal_review_module
 from toolbelt.ui import spend_feed as spend_module
-from toolbelt.ui.agents_view import build_agents, runs_window_start
+from toolbelt.ui.agents_view import (
+    build_agent_definitions,
+    build_agents,
+    runs_window_start,
+)
 from toolbelt.ui.aggregate_feed import (
     AggregateService,
     PageRunner,
@@ -263,6 +269,7 @@ from toolbelt.ui.review_viewed import (
     review_gap,
 )
 from toolbelt.ui.review_viewed_routes import review_viewed_router
+from toolbelt.ui.self_feed import SelfFeed, build_self_review
 from toolbelt.ui.set_parent import (
     SetParentOutcome,
     SetParentTracker,
@@ -840,6 +847,7 @@ def create_app(
     forwarders: WebhookForwarders | None = None,
     decisions: DecisionBook | None = None,
     proposals: ProposalBook | None = None,
+    self_query: AgentQuery | None = None,
     review_servers: Sequence[LanguageServer] = (PYTHON_SERVER,),
     open_pr: OpenPr = personal_review_module.open_pr,
 ) -> FastAPI:
@@ -1429,6 +1437,13 @@ def create_app(
         build_proposals=lambda: build_proposals(
             proposal_book, lambda: proposer_status["text"], worker_run_states
         ),
+        build_self_review=lambda: build_self_review(
+            db_path=default_db_path,
+            running=reflector.running is not None,
+            blockers=dispatcher.blockers,
+            launching=_agents_launching(),
+            now=wall_clock(),
+        ),
     )
 
     def set_proposer_status(text: str) -> None:
@@ -1460,6 +1475,22 @@ def create_app(
         wall_clock=wall_clock,
     )
     curator.on_change = lambda: views.notify("agents", "proposals")
+    reflector = ReflectRunner(
+        db_path=default_db_path,
+        workdir=lambda: state_dir() / "self",
+        projects=transcripts_dir,
+        limits=limits,
+        wall_clock=wall_clock,
+        query=self_query,
+    )
+    reflector.on_change = lambda: views.notify("agents", "self_review")
+    self_feed = SelfFeed(
+        runner=reflector,
+        db_path=default_db_path,
+        blockers=lambda: dispatcher.blockers,
+        launching=_agents_launching,
+        wall_clock=wall_clock,
+    )
     proposer.on_change = lambda: views.notify("agents", "proposals")
     proposal_feed = ProposalFeed(
         book=proposal_book,
@@ -2155,6 +2186,7 @@ def create_app(
             asyncio.create_task(views.run()),
             asyncio.create_task(proposal_feed.run()),
             asyncio.create_task(proposal_worker.run()),
+            asyncio.create_task(self_feed.run()),
         ]
         if forwarders is not None:
             tasks.append(asyncio.create_task(forwarders.run()))
@@ -2558,6 +2590,10 @@ def create_app(
 
         return await asyncio.to_thread(build)
 
+    @app.get("/api/agents/definitions", response_model=api.AgentDefinitions)
+    async def agent_definitions_view() -> api.AgentDefinitions:
+        return build_agent_definitions(limits)
+
     @app.post("/api/merge", status_code=202)
     async def merge_branch(body: api.MergeRequest) -> dict[str, bool]:
         """Merge the branch's PR. It is merged in the background: the PR reads
@@ -2767,6 +2803,27 @@ def create_app(
             lambda: proposer_status["text"],
             worker_run_states,
         )
+
+    @app.get("/api/self", response_model=api.SelfReview)
+    async def get_self_review() -> api.SelfReview:
+        return await asyncio.to_thread(
+            build_self_review,
+            db_path=default_db_path,
+            running=reflector.running is not None,
+            blockers=dispatcher.blockers,
+            launching=_agents_launching(),
+            now=wall_clock(),
+        )
+
+    @app.post("/api/self/run", status_code=202, response_model=api.SelfRunAccepted)
+    async def run_self_review() -> api.SelfRunAccepted:
+        """Start a review by hand. The run is recorded and started in the
+        background: the view reads ``running`` until it ends, and what it found
+        arrives as a ``self_review`` event."""
+        reason = self_feed.refusal()
+        if reason is not None:
+            raise HTTPException(status_code=409, detail=reason)
+        return api.SelfRunAccepted(run_id=await self_feed.run_now())
 
     @app.post("/api/proposals/approve", response_model=api.ProposalInfo)
     async def approve_proposal(body: api.ProposalApproveRequest) -> api.ProposalInfo:

@@ -17,7 +17,7 @@ import { WORK_PRIORITIES, WORK_STATUSES } from "../logic/workLayout";
 import { StableSelect } from "./StableSelect";
 
 // The order of the tabs. It is not the default view: that is `DEFAULT_STATE.view`.
-const ORDER: View[] = ["proposals", "tasks", "stacked", "review", "agents", "aggregate", "spend"];
+const ORDER: View[] = ["proposals", "tasks", "stacked", "review", "agents", "self", "aggregate", "spend"];
 
 const VIEW_LABELS: Record<View, { label: string; title: string }> = {
   stacked: {
@@ -43,6 +43,10 @@ const VIEW_LABELS: Record<View, { label: string; title: string }> = {
   tasks: {
     label: "Tasks",
     title: "Work items (tt work): priority, what blocks them and who holds them. Create, edit, close and delete them here",
+  },
+  self: {
+    label: "Self",
+    title: "A daily report from an agent on how you worked with agents over the last 24 hours: themes, frustrations, unproductivity and a recommendation",
   },
   review: {
     label: "Review",
@@ -119,6 +123,7 @@ export function FilterBar({ counts, aggregate }: { counts: Counts; aggregate?: R
   const isProposals = view.view === "proposals";
   const isReview = view.view === "review";
   const isTasks = view.view === "tasks";
+  const isSelf = view.view === "self";
   const pendingProposals = useApp((s) => s.proposalsView?.proposals.filter((p) => p.status === "pending").length ?? 0);
 
   return (
@@ -141,7 +146,7 @@ export function FilterBar({ counts, aggregate }: { counts: Counts; aggregate?: R
         </span>
       </div>
       <div className="controls-row controls-options">
-        {!isSpend && !isAgents && !isProposals && !isTasks && (
+        {!isSpend && !isAgents && !isProposals && !isTasks && !isSelf && (
           <label>
             Repo
             <StableSelect
@@ -152,7 +157,7 @@ export function FilterBar({ counts, aggregate }: { counts: Counts; aggregate?: R
             />
           </label>
         )}
-        {isAgents || isProposals ? null : isTasks ? (
+        {isAgents || isProposals || isSelf ? null : isTasks ? (
           <>
             <label>
               Filter

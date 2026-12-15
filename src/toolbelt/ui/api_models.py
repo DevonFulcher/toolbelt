@@ -1127,6 +1127,7 @@ type AgentTrigger = Literal[
     "propose",
     "implement",
     "curate",
+    "reflect",
     "work",
     "review",
 ]
@@ -1253,6 +1254,34 @@ class Agents(Model):
     decisions: list[AgentDecision]
     #: The most recent runs, newest first.
     runs: list[AgentRunInfo]
+
+
+class AgentDefinition(Model):
+    """One kind of autonomous agent: what it does, may use, what starts it,
+    which model and what it is told (``autonomous_agents.definitions``)."""
+
+    #: The trigger name a run of it is recorded under.
+    id: str
+    name: str
+    does: str
+    #: ``None``: every tool not in ``tools_disallowed``.
+    tools_allowed: list[str] | None
+    tools_disallowed: list[str]
+    #: It cannot change files or run commands.
+    read_only: bool
+    scope: str
+    started_by: Literal["automatic", "on_demand", "daily"]
+    started_text: str
+    model: str
+    caps: str
+    #: The instruction text as a template, when it is a fixed one.
+    instructions: str | None
+    #: What the instructions are built from, when ``instructions`` is ``None``.
+    instructions_note: str | None
+
+
+class AgentDefinitions(Model):
+    definitions: list[AgentDefinition]
 
 
 class CardFetchFailure(Model):
@@ -1848,6 +1877,48 @@ class ProposalList(Model):
     guidelines: ProposalGuidelines | None
 
 
+class SelfFinding(Model):
+    """One daily self-review: a report on the user's work with agents over a
+    period, with a recommendation (markdown)."""
+
+    id: str
+    #: When it was written: the end of the period.
+    created_at: str
+    period: str
+    themes: list[str]
+    frustrations: list[str]
+    unproductivity: list[str]
+    recommendation: str
+    #: The run that wrote it: its conversation.
+    run_id: str | None
+    model: str
+
+
+class SelfReview(Model):
+    """The Self view: the findings, newest first, and what the daily review is
+    doing."""
+
+    findings: list[SelfFinding]
+    #: What the review is doing or why it is not, in a sentence.
+    status: str
+    #: A review is running now.
+    running: bool
+    #: The last review's start, state, error and run (``None``: none yet).
+    last_run_at: str | None
+    last_run_state: AgentRunState | None
+    last_run_error: str | None
+    last_run_id: str | None
+    #: When the next review is due by itself (``None``: none has run yet).
+    next_run_at: str | None
+    cadence_hours: int
+
+
+class SelfRunAccepted(Model):
+    """The answer to ``POST /api/self/run``: the review started."""
+
+    run_id: str
+
+
 class ProposalGuidelinesRequest(Model):
     """The body of ``POST /api/proposals/guidelines``: a new version."""
 
@@ -2380,6 +2451,14 @@ class ProposalsEvent(Model):
     proposals: ProposalList
 
 
+class SelfReviewEvent(Model):
+    """The self-review changed (what the Self view shows)."""
+
+    type: Literal["self_review"]
+    v: int
+    self_review: SelfReview
+
+
 class SpendEvent(Model):
     """The spend ledger was read again: the Spend view's data for each of its
     windows (a one-, seven- and thirty-day breakdown)."""
@@ -2497,6 +2576,7 @@ type ServerEvent = Annotated[
     | WebhooksEvent
     | AgentsEvent
     | ProposalsEvent
+    | SelfReviewEvent
     | SpendEvent
     | WorkEvent
     | WorkFailedEvent
@@ -2930,6 +3010,7 @@ class Wire(Model):
     work_write_accepted: WorkWriteAccepted
     work_chat_start: WorkChatStart
     agents: Agents
+    agent_definitions: AgentDefinitions
     agents_enabled: AgentsEnabled
     agents_launching: AgentsLaunching
     merge_request: MergeRequest

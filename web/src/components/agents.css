@@ -43,3 +43,9 @@
 .agent-message-error .agent-message-label, .agent-message-error .agent-message-text { color: var(--red); }
 /* In the dialog the conversation fills it and the dialog scrolls, not the list. */
 .modal-body .agent-conversation { max-height: none; margin: 0; padding: 0; border: 0; background: none; overflow: visible; }
+.agent-definition { display: grid; gap: 6px; }
+.agent-definition-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.agent-definition-facts { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; font-size: 12px; }
+.agent-definition-facts dt { color: var(--muted); }
+.agent-definition-facts dd { margin: 0; overflow-wrap: anywhere; }
+.agent-definition-instructions summary { cursor: pointer; font-size: 12px; color: var(--muted); }

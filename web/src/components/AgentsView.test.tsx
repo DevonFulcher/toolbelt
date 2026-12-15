@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import type { Agents } from "../api/generated";
+import type { AgentDefinitions, Agents } from "../api/generated";
 import { agents } from "../testing/agentsFixtures";
 import { branch, noPr, NOW, snapshot } from "../testing/fixtures";
 import { renderWith } from "../testing/render";
@@ -9,6 +9,41 @@ import { App } from "./App";
 afterEach(() => {
   vi.unstubAllGlobals();
 });
+
+const DEFINITIONS: AgentDefinitions = {
+  definitions: [
+    {
+      id: "fix_ci",
+      name: "Fix / re-run CI",
+      does: "Fixes failing checks.",
+      tools_allowed: ["Bash", "Read"],
+      tools_disallowed: ["Task"],
+      read_only: false,
+      scope: "The worktree.",
+      started_by: "automatic",
+      started_text: "Automatically when eligible.",
+      model: "claude-sonnet-5-5",
+      caps: "$1.50, 40 turns, 15 minutes",
+      instructions: "## Your task\n\nFix the CI.",
+      instructions_note: null,
+    },
+    {
+      id: "propose",
+      name: "Propose",
+      does: "Proposes work.",
+      tools_allowed: null,
+      tools_disallowed: ["Bash"],
+      read_only: true,
+      scope: "MCP servers.",
+      started_by: "on_demand",
+      started_text: "By hand.",
+      model: "claude-sonnet-5-5",
+      caps: "$1.00",
+      instructions: null,
+      instructions_note: "Built per run.",
+    },
+  ],
+};
 
 function serve(initial: Agents | Error, extra: { refuseStart?: string } = {}) {
   let current = initial;
@@ -27,12 +62,17 @@ function serve(initial: Agents | Error, extra: { refuseStart?: string } = {}) {
       }
       return { ok: true, status: 200, json: async () => body };
     }
+    if (_url === "/api/agents/definitions") return { ok: true, status: 200, json: async () => DEFINITIONS };
     if (current instanceof Error) return { ok: false, status: 502, json: async () => ({}) };
     return { ok: true, status: 200, json: async () => current };
   });
   vi.stubGlobal("fetch", fetchMock);
   return { fetchMock, posts };
 }
+
+/** The calls to the live agents payload (the static definitions are fetched once, apart). */
+const agentsCalls = (fetchMock: ReturnType<typeof serve>["fetchMock"]): string[] =>
+  fetchMock.mock.calls.map(([url]) => url).filter((url) => url !== "/api/agents/definitions");
 
 function show(search = "?view=agents") {
   return renderWith(<App clock={() => NOW} />, snapshot([branch(1, "devon/a", { status: noPr() })]), { search });
@@ -286,7 +326,7 @@ describe("the agents view", () => {
         await vi.advanceTimersByTimeAsync(120_000);
       });
 
-      expect(fetchMock).not.toHaveBeenCalled();
+      expect(agentsCalls(fetchMock)).toEqual([]);
     } finally {
       vi.useRealTimers();
     }
@@ -303,9 +343,26 @@ describe("the agents view", () => {
         await vi.advanceTimersByTimeAsync(120_000);
       });
 
-      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(agentsCalls(fetchMock)).toEqual(["/api/agents"]);
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("agent definitions", () => {
+  test("lists every agent with its facts and collapsed instructions", async () => {
+    serve(agents());
+    show();
+    const list = await screen.findByRole("region", { name: "Agent definitions" });
+    const ci = await within(list).findByText("Fix / re-run CI");
+    expect(ci).toBeTruthy();
+    expect(within(list).getByText("Read-only")).toBeTruthy();
+    expect(within(list).getByText("Bash, Read; disallowed: Task")).toBeTruthy();
+    expect(within(list).getByText("any tool not disallowed; disallowed: Bash")).toBeTruthy();
+    expect(within(list).getByText("Instructions: Built per run.")).toBeTruthy();
+    const details = list.querySelector("details");
+    expect(details?.open).toBe(false);
+    expect(details?.textContent).toContain("Fix the CI.");
   });
 });

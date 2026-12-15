@@ -23,6 +23,9 @@ DEFAULT_BRANCHES = ("main", "master")
 _TASK_KEY = re.compile(r"^[A-Z][A-Z0-9]+-\d+$")
 _WORKTREE = re.compile(r"Created worktree at (\S.*)")
 _ANSI = re.compile(r"\x1b\[[0-9;]*m")
+#: The ticket agent uses the user's Jira MCP server and nothing that changes
+#: files or runs commands.
+TICKET_DISALLOWED_TOOLS = ["Bash", "Edit", "Write", "NotebookEdit", "Task", "WebFetch"]
 _TICKET_SCHEMA = {
     "type": "object",
     "properties": {"task_key": {"type": "string"}},
@@ -137,7 +140,7 @@ async def create_ticket(
         cwd=str(workdir),
         max_turns=12,
         max_budget_usd=0.25,
-        disallowed_tools=["Bash", "Edit", "Write", "NotebookEdit", "Task", "WebFetch"],
+        disallowed_tools=TICKET_DISALLOWED_TOOLS,
         permission_mode="bypassPermissions",
         setting_sources=["user"],
         output_format={"type": "json_schema", "schema": _TICKET_SCHEMA},

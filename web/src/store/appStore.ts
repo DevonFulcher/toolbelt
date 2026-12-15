@@ -10,6 +10,7 @@ import { createStore, type StoreApi } from "zustand/vanilla";
 import type {
   Agents,
   ProposalList,
+  SelfReview,
   BranchExtras,
   CardExtras,
   FetchedBranch,
@@ -99,6 +100,8 @@ export interface AppState {
   agentsView: Agents | null;
   /** The Proposals view's data, pushed (``null`` until the server has worked it out). */
   proposalsView: ProposalList | null;
+  /** The Self view's data, pushed (`null` until the page has it). */
+  selfReviewView: SelfReview | null;
   /** The Tasks view's work items, pushed (``null`` until fetched). */
   work: WorkItem[] | null;
   /** Writes to tasks that were sent and have not shown up yet, or failed, by task id (`NEW_WORK` for a create). */
@@ -155,6 +158,7 @@ export interface AppState {
   extrasChanged(extras: CardExtras, v?: number): void;
   agentsChanged(agents: Agents, v?: number): void;
   proposalsChanged(proposals: ProposalList, v?: number): void;
+  selfReviewChanged(selfReview: SelfReview, v?: number): void;
   workChanged(items: WorkItem[], v?: number): void;
   /** A write to task `key` is about to be sent: its button reads in progress at once. */
   workActionStarted(key: string, action: WorkAction, base: Omit<WorkBase, "ids">): void;
@@ -276,6 +280,7 @@ export function createAppStore(init: StoreInit = {}): AppStore {
     spendReadAt: null,
     agentsView: null,
     proposalsView: null,
+    selfReviewView: null,
     work: null,
     workOps: {},
     reviewSubmits: {},
@@ -441,6 +446,12 @@ export function createAppStore(init: StoreInit = {}): AppStore {
       const state = get();
       if (v !== undefined && state.version !== null && v <= state.version) return;
       set({ ...(v === undefined ? {} : { version: v }), proposalsView: proposals });
+    },
+
+    selfReviewChanged(selfReview, v) {
+      const state = get();
+      if (v !== undefined && state.version !== null && v <= state.version) return;
+      set({ ...(v === undefined ? {} : { version: v }), selfReviewView: selfReview });
     },
 
     workChanged(items, v) {

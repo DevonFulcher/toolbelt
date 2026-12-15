@@ -58,7 +58,7 @@ _BUSY_TIMEOUT_MS = 30_000
 _SQL = Path(__file__).parent / "sql"
 #: A comment longer than this is cut before it is sent.
 _BODY_LIMIT = 1500
-_SYSTEM_PROMPT = """\
+SYSTEM_PROMPT = """\
 You decide whether code-review comments on a GitHub pull request were written by \
 a person or by an AI (an AI reviewer, a coding agent, or a person who pasted an \
 AI's output). Each comment is JSON with: ref, login, account_type, \
@@ -181,7 +181,7 @@ class SdkCommentModel(CommentModel):
             max_budget_usd=self._limits.classify_call_usd,
             tools=[],
             setting_sources=[],
-            system_prompt=_SYSTEM_PROMPT,
+            system_prompt=SYSTEM_PROMPT,
         )
         result: Any = None
         async with asyncio.timeout(self._limits.classify_timeout_seconds):

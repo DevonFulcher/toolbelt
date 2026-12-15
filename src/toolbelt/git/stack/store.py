@@ -44,6 +44,7 @@ from toolbelt.proposals.model import (
     content_from_json,
     content_to_json,
 )
+from toolbelt.self_review.model import Finding, FindingContent
 from toolbelt.tasks.tracker import TaskStatusChange, TaskStatusHistory
 
 STATE_DIR_ENV_VAR = "TOOLBELT_HOME"
@@ -923,6 +924,27 @@ _MIGRATIONS: list[tuple[str, ...]] = [
         # them), comma separated in the order the agent works them.
         "ALTER TABLE agent_runs ADD COLUMN issues TEXT",
     ),
+    (
+        # What the daily self-review agent found about the user's work with
+        # agents (see ``toolbelt.self_review``). A row is never edited or
+        # deleted. ``created_at`` is the end of the period the finding covers;
+        # ``themes``, ``frustrations`` and ``unproductivity`` are JSON lists of
+        # text; ``run_id`` is the run that wrote it.
+        """
+        CREATE TABLE self_findings (
+            id TEXT PRIMARY KEY,
+            created_at TEXT NOT NULL,
+            period TEXT NOT NULL,
+            themes TEXT NOT NULL,
+            frustrations TEXT NOT NULL,
+            unproductivity TEXT NOT NULL,
+            recommendation TEXT NOT NULL,
+            run_id TEXT,
+            model TEXT NOT NULL
+        )
+        """,
+        "CREATE INDEX self_findings_by_created ON self_findings (created_at)",
+    ),
 ]
 
 
@@ -1473,6 +1495,22 @@ def _proposal(r: sqlite3.Row) -> Proposal:
         sources_read=tuple(json.loads(r["sources_read"])),
         model=r["model"],
         prompt_version=r["prompt_version"],
+    )
+
+
+def _finding(r: sqlite3.Row) -> Finding:
+    return Finding(
+        id=r["id"],
+        created_at=r["created_at"],
+        content=FindingContent(
+            period=r["period"],
+            themes=tuple(json.loads(r["themes"])),
+            frustrations=tuple(json.loads(r["frustrations"])),
+            unproductivity=tuple(json.loads(r["unproductivity"])),
+            recommendation=r["recommendation"],
+        ),
+        run_id=r["run_id"],
+        model=r["model"],
     )
 
 
@@ -2858,6 +2896,35 @@ class StackStore:
                 "work_note = COALESCE(?, work_note) WHERE id = ?",
                 (task_key, branch, worker_run_id, work_note, proposal_id),
             )
+
+    # ---- self-review findings ----------------------------------------------
+
+    def add_finding(self, finding: Finding) -> None:
+        content = finding.content
+        with self._write() as conn:
+            conn.execute(
+                "INSERT INTO self_findings (id, created_at, period, themes, "
+                "frustrations, unproductivity, recommendation, run_id, model) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    finding.id,
+                    finding.created_at,
+                    content.period,
+                    json.dumps(list(content.themes)),
+                    json.dumps(list(content.frustrations)),
+                    json.dumps(list(content.unproductivity)),
+                    content.recommendation,
+                    finding.run_id,
+                    finding.model,
+                ),
+            )
+
+    def findings(self) -> list[Finding]:
+        """Every finding, newest first."""
+        rows = self._conn.execute(
+            "SELECT * FROM self_findings ORDER BY created_at DESC, rowid DESC"
+        ).fetchall()
+        return [_finding(r) for r in rows]
 
     def add_file_approval(
         self,

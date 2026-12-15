@@ -22,6 +22,7 @@ import { formatAbsolute } from "../logic/format";
 import { formatUsd } from "../logic/spendFormat";
 import type { Counts } from "../store/selectors";
 import { useApp, useAppStore } from "../store/StoreContext";
+import { AgentDefinitionsList } from "./AgentDefinitionsList";
 import { FilterBar } from "./FilterBar";
 import { Markdown } from "./runChat/Markdown";
 import "./agents.css";
@@ -39,6 +40,7 @@ export const TRIGGER_LABEL: Record<AgentTrigger, string> = {
   curate: "Curate guidelines",
   work: "Chat on a task",
   review: "Review comment",
+  reflect: "Self review",
 };
 
 /** The job a run or decision covers: every issue it takes on (the trigger alone when there are none). */
@@ -531,6 +533,7 @@ function AgentsBody({ data, reload }: { data: Agents; reload: () => void }) {
           </section>
         </>
       )}
+      <AgentDefinitionsList />
       <section className="agents-table" aria-label="Recent runs">
         <h2>Recent runs</h2>
         {data.runs.length === 0 ? (

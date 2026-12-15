@@ -1,0 +1,18 @@
+/* The Self view: a status card and the table of findings. */
+.self { display: grid; gap: 12px; min-width: 0; }
+.self-status { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap;
+               background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; }
+.self-status p { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
+.self-status .self-problem { color: var(--red); }
+.self-findings { width: 100%; border-collapse: collapse; table-layout: fixed; background: var(--card);
+                 border: 1px solid var(--line); border-radius: 8px; }
+.self-findings th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em;
+                    color: var(--muted); padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.self-findings td { vertical-align: top; padding: 10px 12px; border-bottom: 1px solid var(--line);
+                    overflow-wrap: anywhere; min-width: 0; }
+.self-findings tr:last-child td { border-bottom: 0; }
+.self-findings ul { margin: 0; padding-left: 16px; display: grid; gap: 4px; }
+.self-findings .self-date { width: 150px; display: grid; gap: 4px; align-content: start; }
+.self-findings .self-date span { font-size: 12px; color: var(--muted); }
+.self-findings .self-recommendation { width: 30%; }
+.self-none { color: var(--muted); }

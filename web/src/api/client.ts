@@ -6,12 +6,14 @@ import type {
   DecisionAnswerInfo,
   DecisionInfo,
   DecisionList,
+  AgentDefinitions,
   Agents,
   ProposalInfo,
   ProposalList,
   WorkItemDetail,
   WorkList,
   ProposalTag,
+  SelfReview,
   MergeQueueInfo,
   ParkInfo,
   ParkRequest,
@@ -249,6 +251,26 @@ export function writeProposalGuidelines(
   );
 }
 
+export const SELF_URL = "/api/self";
+
+/** The daily self-review: its findings and what the review is doing. */
+export async function fetchSelfReview(
+  fetchImpl: typeof fetch = fetch,
+): Promise<SelfReview> {
+  const response = await fetchImpl(SELF_URL, {
+    headers: { Accept: "application/json" },
+  });
+  if (!response.ok) throw new Error(`${SELF_URL}: HTTP ${response.status}`);
+  return (await response.json()) as SelfReview;
+}
+
+/** Start a review now. Answers once the run is recorded; rejects with the server's reason. */
+export async function runSelfReview(
+  fetchImpl: typeof fetch = fetch,
+): Promise<void> {
+  await postJson<unknown>(`${SELF_URL}/run`, {}, fetchImpl);
+}
+
 export const AGENTS_URL = "/api/agents";
 
 /** Entries fetched per page of a run's chat. */
@@ -297,6 +319,18 @@ export async function fetchAgents(
   });
   if (!response.ok) throw new Error(`${AGENTS_URL}: HTTP ${response.status}`);
   return (await response.json()) as Agents;
+}
+
+/** Every kind of autonomous agent: what it does, may use, what starts it. */
+export async function fetchAgentDefinitions(
+  fetchImpl: typeof fetch = fetch,
+): Promise<AgentDefinitions> {
+  const url = `${AGENTS_URL}/definitions`;
+  const response = await fetchImpl(url, {
+    headers: { Accept: "application/json" },
+  });
+  if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
+  return (await response.json()) as AgentDefinitions;
 }
 
 /** Switch the autonomous agents on or off. */

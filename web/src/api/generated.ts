@@ -33,6 +33,7 @@ export type AgentTrigger =
   | "propose"
   | "implement"
   | "curate"
+  | "reflect"
   | "work"
   | "review";
 export type ValidateResult = "pass" | "fail";
@@ -176,6 +177,7 @@ export type ServerEvent =
   | WebhooksEvent
   | AgentsEvent
   | ProposalsEvent
+  | SelfReviewEvent
   | SpendEvent
   | WorkEvent
   | WorkFailedEvent
@@ -237,6 +239,7 @@ export type FilterKey = "next" | "pr" | "ci" | "review" | "comments" | "merge";
  * instantiated).
  */
 export interface Wire {
+  agent_definitions: AgentDefinitions;
   agent_start: AgentStart;
   agents: Agents;
   agents_enabled: AgentsEnabled;
@@ -289,6 +292,28 @@ export interface Wire {
   work_list: WorkList;
   work_update: WorkUpdate;
   work_write_accepted: WorkWriteAccepted;
+}
+export interface AgentDefinitions {
+  definitions: AgentDefinition[];
+}
+/**
+ * One kind of autonomous agent: what it does, may use, what starts it,
+ * which model and what it is told (``autonomous_agents.definitions``).
+ */
+export interface AgentDefinition {
+  caps: string;
+  does: string;
+  id: string;
+  instructions: string | null;
+  instructions_note: string | null;
+  model: string;
+  name: string;
+  read_only: boolean;
+  scope: string;
+  started_by: "automatic" | "on_demand" | "daily";
+  started_text: string;
+  tools_allowed: string[] | null;
+  tools_disallowed: string[];
 }
 /**
  * The body of ``POST /api/agents/start``: start a run by hand.
@@ -1547,6 +1572,44 @@ export interface ProposalEvidence {
   date: string;
   quote: string;
   url: string;
+}
+/**
+ * The self-review changed (what the Self view shows).
+ */
+export interface SelfReviewEvent {
+  self_review: SelfReview;
+  type: "self_review";
+  v: number;
+}
+/**
+ * The Self view: the findings, newest first, and what the daily review is
+ * doing.
+ */
+export interface SelfReview {
+  cadence_hours: number;
+  findings: SelfFinding[];
+  last_run_at: string | null;
+  last_run_error: string | null;
+  last_run_id: string | null;
+  last_run_state: AgentRunState | null;
+  next_run_at: string | null;
+  running: boolean;
+  status: string;
+}
+/**
+ * One daily self-review: a report on the user's work with agents over a
+ * period, with a recommendation (markdown).
+ */
+export interface SelfFinding {
+  created_at: string;
+  frustrations: string[];
+  id: string;
+  model: string;
+  period: string;
+  recommendation: string;
+  run_id: string | null;
+  themes: string[];
+  unproductivity: string[];
 }
 /**
  * The spend ledger was read again: the Spend view's data for each of its

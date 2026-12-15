@@ -408,6 +408,25 @@ Do not use more than {turns} turns or about {minutes} minutes in one turn.
 """
 
 
+def template_for(trigger: str) -> str | None:
+    """The instruction text a ``trigger``'s run is given, as written (the
+    ``{...}`` fields are filled per run), when that text is a fixed template;
+    ``None`` for a trigger whose instructions are built from other data."""
+    match trigger:
+        case "resolve_conflicts" | "fix_ci" | "resolve_comments":
+            return "\n".join([_GENERAL, _TASKS[trigger], _REPORT])
+        case "validate":
+            return f"{_VALIDATE}\n{_VALIDATE_REPORT}"
+        case "implement":
+            return f"{_IMPLEMENT}\n{_IMPLEMENT_REPORT}"
+        case "work":
+            return _WORK
+        case "review":
+            return _REVIEW_CHAT
+        case _:
+            return None
+
+
 def _issues(decision: Decision) -> tuple[str, ...]:
     """What a PR run covers; a decision made without ``issues`` covers its
     ``trigger``."""

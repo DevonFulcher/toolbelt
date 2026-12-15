@@ -50,6 +50,8 @@ function serve(
     }
     if (url === "/api/agents")
       return { ok: true, status: 200, json: async () => agents() };
+    if (url === "/api/agents/definitions")
+      return { ok: true, status: 200, json: async () => ({ definitions: [] }) };
     if (url === "/api/work")
       return { ok: true, status: 200, json: async () => ({ items: [] }) };
     return { ok: true, status: 200, json: async () => ({}) };

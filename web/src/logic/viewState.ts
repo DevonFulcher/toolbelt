@@ -1,5 +1,5 @@
 // The view state (view, filters, sort) and its URL query string. Same
-// parameters as the previous page: `view=stacked|aggregate|spend|agents|proposals|review|tasks`
+// parameters as the previous page: `view=stacked|aggregate|spend|agents|proposals|review|tasks|self`
 // (`weeks=4|26|52` for the aggregate's window; 12 is the default, and
 // `weekends=exclude` for its lead times; `days=1|30` for the spend view's tables, 7 is the default),
 // `done=1`, `sort`/`dir`, `q`, `repo`, `root` (the branch id the
@@ -9,7 +9,7 @@
 import type { Blocker, FilterKey } from "../api/generated";
 import { WORK_STATUSES, type WorkFilters } from "./workLayout";
 
-export const VIEWS = ["stacked", "aggregate", "spend", "agents", "proposals", "review", "tasks"] as const;
+export const VIEWS = ["stacked", "aggregate", "spend", "agents", "proposals", "review", "tasks", "self"] as const;
 export type View = (typeof VIEWS)[number];
 
 // The aggregate view's time windows, in weeks (the server's `WINDOWS`).

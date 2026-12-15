@@ -3,12 +3,14 @@ the limits they run under, as the API's wire models."""
 
 from datetime import datetime, timedelta
 
+from toolbelt.autonomous_agents.definitions import agent_definitions
 from toolbelt.autonomous_agents.dispatcher import Dispatcher
 from toolbelt.autonomous_agents.eligibility import (
     Reason,
     month_start,
     spend_since,
 )
+from toolbelt.autonomous_agents.limits import AgentLimits
 from toolbelt.git.stack.store import AgentRun, StackStore
 from toolbelt.ui import api_models as api
 from toolbelt.ui.snapshot import row_id
@@ -45,6 +47,31 @@ def run_info(run: AgentRun, repo_names: dict[int, str]) -> api.AgentRunInfo:
         activity=run.activity,
         work_item_id=run.work_item_id,
         result=run.result,  # type: ignore[arg-type]
+    )
+
+
+def build_agent_definitions(limits: AgentLimits) -> api.AgentDefinitions:
+    return api.AgentDefinitions(
+        definitions=[
+            api.AgentDefinition(
+                id=d.id,
+                name=d.name,
+                does=d.does,
+                tools_allowed=list(d.tools_allowed)
+                if d.tools_allowed is not None
+                else None,
+                tools_disallowed=list(d.tools_disallowed),
+                read_only=d.read_only,
+                scope=d.scope,
+                started_by=d.started_by.value,  # type: ignore[arg-type]
+                started_text=d.started_text,
+                model=d.model,
+                caps=d.caps,
+                instructions=d.instructions,
+                instructions_note=d.instructions_note,
+            )
+            for d in agent_definitions(limits)
+        ]
     )
 
 

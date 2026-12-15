@@ -72,8 +72,10 @@ class PushedViews:
         estimate_hub: ModelHub | None = None,
         priors: Callable[[], dict[str, Prior]] = dict,
         build_proposals: Callable[[], api.ProposalList] | None = None,
+        build_self_review: Callable[[], api.SelfReview] | None = None,
     ) -> None:
         self._build_proposals = build_proposals
+        self._build_self_review = build_self_review
         self._estimate_hub = estimate_hub
         self._priors = priors
         #: Every model's answer for each task in flight, by card id: what the
@@ -110,6 +112,7 @@ class PushedViews:
         self.extras: api.CardExtras | None = None
         self.agents: api.Agents | None = None
         self.proposals: api.ProposalList | None = None
+        self.self_review: api.SelfReview | None = None
         self.spend: list[api.Spend] = []
         self._last: dict[str, str] = {}
         self._running: set[str] = set()
@@ -159,6 +162,10 @@ class PushedViews:
         assert self._build_proposals is not None
         return self._build_proposals()
 
+    def _compute_self_review(self) -> api.SelfReview:
+        assert self._build_self_review is not None
+        return self._build_self_review()
+
     def _compute_spend(self) -> list[api.Spend]:
         return [self._spend.spend(days) for days in BREAKDOWN_DAYS]
 
@@ -167,6 +174,7 @@ class PushedViews:
             "extras": self._compute_extras,
             "agents": self._compute_agents,
             "proposals": self._compute_proposals,
+            "self_review": self._compute_self_review,
             "spend": self._compute_spend,
         }[kind]
         value = await asyncio.to_thread(compute)
@@ -221,6 +229,7 @@ class PushedViews:
             "agents",
             "spend",
             *(("proposals",) if self._build_proposals else ()),
+            *(("self_review",) if self._build_self_review else ()),
         )
 
     async def run(self) -> None:

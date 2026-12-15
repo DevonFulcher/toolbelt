@@ -170,6 +170,116 @@
       "title": "AgentDecision",
       "type": "object"
     },
+    "AgentDefinition": {
+      "additionalProperties": false,
+      "description": "One kind of autonomous agent: what it does, may use, what starts it,\nwhich model and what it is told (``autonomous_agents.definitions``).",
+      "properties": {
+        "caps": {
+          "type": "string"
+        },
+        "does": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "instructions": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "instructions_note": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "model": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "read_only": {
+          "type": "boolean"
+        },
+        "scope": {
+          "type": "string"
+        },
+        "started_by": {
+          "enum": [
+            "automatic",
+            "on_demand",
+            "daily"
+          ],
+          "type": "string"
+        },
+        "started_text": {
+          "type": "string"
+        },
+        "tools_allowed": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tools_disallowed": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "does",
+        "tools_allowed",
+        "tools_disallowed",
+        "read_only",
+        "scope",
+        "started_by",
+        "started_text",
+        "model",
+        "caps",
+        "instructions",
+        "instructions_note"
+      ],
+      "title": "AgentDefinition",
+      "type": "object"
+    },
+    "AgentDefinitions": {
+      "additionalProperties": false,
+      "properties": {
+        "definitions": {
+          "items": {
+            "$ref": "#/$defs/AgentDefinition"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "definitions"
+      ],
+      "title": "AgentDefinitions",
+      "type": "object"
+    },
     "AgentLimitsInfo": {
       "additionalProperties": false,
       "properties": {
@@ -468,6 +578,7 @@
         "propose",
         "implement",
         "curate",
+        "reflect",
         "work",
         "review"
       ],
@@ -7070,6 +7181,175 @@
       "title": "RunUsage",
       "type": "object"
     },
+    "SelfFinding": {
+      "additionalProperties": false,
+      "description": "One daily self-review: a report on the user's work with agents over a\nperiod, with a recommendation (markdown).",
+      "properties": {
+        "created_at": {
+          "type": "string"
+        },
+        "frustrations": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "id": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "period": {
+          "type": "string"
+        },
+        "recommendation": {
+          "type": "string"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "themes": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "unproductivity": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "created_at",
+        "period",
+        "themes",
+        "frustrations",
+        "unproductivity",
+        "recommendation",
+        "run_id",
+        "model"
+      ],
+      "title": "SelfFinding",
+      "type": "object"
+    },
+    "SelfReview": {
+      "additionalProperties": false,
+      "description": "The Self view: the findings, newest first, and what the daily review is\ndoing.",
+      "properties": {
+        "cadence_hours": {
+          "type": "integer"
+        },
+        "findings": {
+          "items": {
+            "$ref": "#/$defs/SelfFinding"
+          },
+          "type": "array"
+        },
+        "last_run_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "last_run_error": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "last_run_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "last_run_state": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AgentRunState"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "next_run_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "running": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "findings",
+        "status",
+        "running",
+        "last_run_at",
+        "last_run_state",
+        "last_run_error",
+        "last_run_id",
+        "next_run_at",
+        "cadence_hours"
+      ],
+      "title": "SelfReview",
+      "type": "object"
+    },
+    "SelfReviewEvent": {
+      "additionalProperties": false,
+      "description": "The self-review changed (what the Self view shows).",
+      "properties": {
+        "self_review": {
+          "$ref": "#/$defs/SelfReview"
+        },
+        "type": {
+          "const": "self_review",
+          "type": "string"
+        },
+        "v": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "type",
+        "v",
+        "self_review"
+      ],
+      "title": "SelfReviewEvent",
+      "type": "object"
+    },
     "ServerEvent": {
       "discriminator": {
         "mapping": {
@@ -7084,6 +7364,7 @@
           "review_viewed": "#/$defs/ReviewViewedEvent",
           "run_conversation": "#/$defs/RunConversationEvent",
           "run_message_failed": "#/$defs/RunMessageFailedEvent",
+          "self_review": "#/$defs/SelfReviewEvent",
           "spend": "#/$defs/SpendEvent",
           "status": "#/$defs/StatusEvent",
           "structure": "#/$defs/StructureEvent",
@@ -7128,6 +7409,9 @@
         },
         {
           "$ref": "#/$defs/ProposalsEvent"
+        },
+        {
+          "$ref": "#/$defs/SelfReviewEvent"
         },
         {
           "$ref": "#/$defs/SpendEvent"
@@ -10076,6 +10360,9 @@
   "additionalProperties": false,
   "description": "The schema root: lists everything the client reads (never\ninstantiated).",
   "properties": {
+    "agent_definitions": {
+      "$ref": "#/$defs/AgentDefinitions"
+    },
     "agent_start": {
       "$ref": "#/$defs/AgentStart"
     },
@@ -10248,6 +10535,7 @@
     "work_write_accepted",
     "work_chat_start",
     "agents",
+    "agent_definitions",
     "agents_enabled",
     "agents_launching",
     "merge_request",

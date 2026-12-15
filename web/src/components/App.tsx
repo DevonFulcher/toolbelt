@@ -9,6 +9,7 @@ import { LiveIndicator } from "./LiveIndicator";
 import { AgentsPage } from "./AgentsView";
 import { RunChatPage } from "./runChat/RunChatPage";
 import { ProposalsPage } from "./ProposalsView";
+import { SelfPage } from "./SelfView";
 import { SpendPage } from "./SpendView";
 import { TasksPage } from "./TasksView";
 import { TooltipProvider } from "./Tooltip";
@@ -80,6 +81,9 @@ function Content() {
   }
   if (view === "proposals") {
     return <ProposalsPage counts={counts} />;
+  }
+  if (view === "self") {
+    return <SelfPage counts={counts} />;
   }
   if (view === "tasks") {
     // Tasks are `tt work` items, not tracked stacks.
