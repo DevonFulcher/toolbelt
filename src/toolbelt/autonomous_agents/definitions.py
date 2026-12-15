@@ -33,6 +33,16 @@ class StartedBy(StrEnum):
 
 
 @dataclass(frozen=True)
+class AgentCaps:
+    usd: float
+    #: ``None``: not capped.
+    turns: int | None
+    timeout_seconds: int | None
+    #: A cap on all of the agent's calls in 24 hours, when it has one.
+    usd_per_day: float | None = None
+
+
+@dataclass(frozen=True)
 class AgentDefinition:
     #: The trigger name a run of it is recorded under (or a name for an agent
     #: that records no run).
@@ -45,13 +55,13 @@ class AgentDefinition:
     tools_disallowed: tuple[str, ...]
     #: It cannot change files or run commands.
     read_only: bool
-    #: What else bounds it: where it works, whose settings it follows.
-    scope: str
     started_by: StartedBy
     started_text: str
     model: str
-    #: One run's caps, in words.
-    caps: str
+    #: What one run may spend.
+    caps: AgentCaps
+    #: What each later turn of a chat may spend, when it differs from ``caps``.
+    later_turn_caps: AgentCaps | None
     #: The instruction text as a template (``{...}`` fields are filled per
     #: run); ``None`` when it is built per run from other data.
     instructions: str | None
@@ -59,17 +69,15 @@ class AgentDefinition:
     instructions_note: str | None
 
 
-def _pr_caps(limits: AgentLimits) -> str:
-    return (
-        f"${limits.run_usd:.2f}, {limits.run_turns} turns, "
-        f"{limits.run_timeout_seconds // 60} minutes"
-    )
+def _pr_caps(limits: AgentLimits) -> AgentCaps:
+    return AgentCaps(limits.run_usd, limits.run_turns, limits.run_timeout_seconds)
 
 
-def _implement_caps(limits: AgentLimits) -> str:
-    return (
-        f"${limits.implement_run_usd:.2f}, {limits.implement_run_turns} turns, "
-        f"{limits.implement_timeout_seconds // 60} minutes"
+def _implement_caps(limits: AgentLimits) -> AgentCaps:
+    return AgentCaps(
+        limits.implement_run_usd,
+        limits.implement_run_turns,
+        limits.implement_timeout_seconds,
     )
 
 
@@ -81,10 +89,6 @@ def _pr_run(trigger: str, name: str, does: str, limits: AgentLimits) -> AgentDef
         tools_allowed=tuple(ALLOWED_TOOLS),
         tools_disallowed=tuple(DISALLOWED_TOOLS),
         read_only=False,
-        scope=(
-            "Only the task's own worktree; the repo's CLAUDE.md applies. "
-            "Commits and pushes with `toolbelt git save`, never force-pushes."
-        ),
         started_by=StartedBy.AUTOMATIC,
         started_text=(
             "Automatically when the PR needs it and the task is eligible (Start "
@@ -93,6 +97,7 @@ def _pr_run(trigger: str, name: str, does: str, limits: AgentLimits) -> AgentDef
         ),
         model=limits.model,
         caps=_pr_caps(limits),
+        later_turn_caps=None,
         instructions=template_for(trigger),
         instructions_note=None,
     )
@@ -131,11 +136,11 @@ def agent_definitions(limits: AgentLimits) -> list[AgentDefinition]:
             tools_allowed=tuple(VALIDATE_TOOLS),
             tools_disallowed=tuple(DISALLOWED_TOOLS),
             read_only=True,
-            scope="The branch's worktree; it changes nothing and posts nowhere.",
             started_by=StartedBy.ON_DEMAND,
             started_text="By hand, with Validate on a task that has no PR.",
             model=limits.model,
             caps=_pr_caps(limits),
+            later_turn_caps=None,
             instructions=template_for("validate"),
             instructions_note=None,
         ),
@@ -148,15 +153,15 @@ def agent_definitions(limits: AgentLimits) -> list[AgentDefinition]:
             tools_allowed=tuple(ALLOWED_TOOLS),
             tools_disallowed=tuple(DISALLOWED_TOOLS),
             read_only=False,
-            scope="The branch's worktree; it does not commit, push or open a PR.",
             started_by=StartedBy.ON_DEMAND,
             started_text="By your comment on the diff when no agent has worked "
             "on the branch yet.",
             model=limits.model,
-            caps=(
-                f"{_pr_caps(limits)} for the first answer; each later turn "
-                f"${limits.chat_turn_usd:.2f}, {limits.chat_turn_turns} turns, "
-                f"{limits.chat_turn_timeout_seconds // 60} minutes"
+            caps=_pr_caps(limits),
+            later_turn_caps=AgentCaps(
+                limits.chat_turn_usd,
+                limits.chat_turn_turns,
+                limits.chat_turn_timeout_seconds,
             ),
             instructions=template_for("review"),
             instructions_note=None,
@@ -170,13 +175,12 @@ def agent_definitions(limits: AgentLimits) -> list[AgentDefinition]:
             tools_allowed=tuple(IMPLEMENT_TOOLS),
             tools_disallowed=tuple(DISALLOWED_TOOLS),
             read_only=False,
-            scope="The task's worktree; it follows your own CLAUDE.md and "
-            "skills as well as the repo's.",
             started_by=StartedBy.ON_DEMAND,
             started_text="By hand, from a task in the Tasks tab; you steer it "
             "by messages.",
             model=limits.implement_model,
-            caps=f"{_implement_caps(limits)} per turn",
+            caps=_implement_caps(limits),
+            later_turn_caps=None,
             instructions=template_for("work"),
             instructions_note=None,
         ),
@@ -189,12 +193,11 @@ def agent_definitions(limits: AgentLimits) -> list[AgentDefinition]:
             tools_allowed=tuple(IMPLEMENT_TOOLS),
             tools_disallowed=tuple(DISALLOWED_TOOLS),
             read_only=False,
-            scope="The new branch's worktree; it follows your own CLAUDE.md "
-            "and skills as well as the repo's.",
             started_by=StartedBy.ON_DEMAND,
             started_text="When you approve a proposal.",
             model=limits.implement_model,
             caps=_implement_caps(limits),
+            later_turn_caps=None,
             instructions=template_for("implement"),
             instructions_note=None,
         ),
@@ -206,11 +209,11 @@ def agent_definitions(limits: AgentLimits) -> list[AgentDefinition]:
             tools_allowed=None,
             tools_disallowed=tuple(TICKET_DISALLOWED_TOOLS),
             read_only=False,
-            scope="Your user-level MCP servers; no shell and no file edits.",
             started_by=StartedBy.ON_DEMAND,
             started_text="When you approve a proposal that needs a ticket.",
             model=limits.model,
-            caps="$0.25, 12 turns",
+            caps=AgentCaps(0.25, 12, None),
+            later_turn_caps=None,
             instructions=None,
             instructions_note="A short prompt built from the proposal's brief; "
             "no standing instruction text.",
@@ -223,16 +226,16 @@ def agent_definitions(limits: AgentLimits) -> list[AgentDefinition]:
             tools_allowed=None,
             tools_disallowed=tuple(PROPOSER_DISALLOWED),
             read_only=True,
-            scope="Your user-level MCP servers, skills and plugins; it cannot "
-            "run commands or edit files.",
             started_by=StartedBy.AUTOMATIC,
             started_text="Automatically when a slot is free, on a cadence and "
             "after you decide proposals (while agents run).",
             model=limits.propose_model,
-            caps=(
-                f"${limits.propose_run_usd:.2f}, {limits.propose_run_turns} "
-                f"turns, {limits.propose_timeout_seconds // 60} minutes"
+            caps=AgentCaps(
+                limits.propose_run_usd,
+                limits.propose_run_turns,
+                limits.propose_timeout_seconds,
             ),
+            later_turn_caps=None,
             instructions=None,
             instructions_note="Built per run from the tracked repos, the "
             "proposals so far and the curated guidelines.",
@@ -245,12 +248,11 @@ def agent_definitions(limits: AgentLimits) -> list[AgentDefinition]:
             tools_allowed=None,
             tools_disallowed=tuple(PROPOSER_DISALLOWED),
             read_only=True,
-            scope="No settings, skills or MCP servers; it only writes text.",
             started_by=StartedBy.AUTOMATIC,
             started_text="Automatically after you decide proposals.",
             model=limits.propose_model,
-            caps=f"${limits.propose_run_usd:.2f}, 3 turns, "
-            f"{limits.propose_timeout_seconds // 60} minutes",
+            caps=AgentCaps(limits.propose_run_usd, 3, limits.propose_timeout_seconds),
+            later_turn_caps=None,
             instructions=None,
             instructions_note="Built per run from the decided proposals and the "
             "guidelines as they stand.",
@@ -263,14 +265,17 @@ def agent_definitions(limits: AgentLimits) -> list[AgentDefinition]:
             tools_allowed=(),
             tools_disallowed=(),
             read_only=True,
-            scope="No tools, settings or files: one turn over the comments' text.",
             started_by=StartedBy.AUTOMATIC,
             started_text="Automatically for comments not yet judged, when "
             "classifying is on.",
             model=limits.classify_model,
-            caps=f"${limits.classify_call_usd:.2f} per call, 1 turn, "
-            f"{limits.classify_timeout_seconds} seconds; "
-            f"${limits.classify_usd_per_day:.2f} per day in all",
+            caps=AgentCaps(
+                limits.classify_call_usd,
+                1,
+                limits.classify_timeout_seconds,
+                usd_per_day=limits.classify_usd_per_day,
+            ),
+            later_turn_caps=None,
             instructions=CLASSIFY_SYSTEM_PROMPT,
             instructions_note=None,
         ),
@@ -283,14 +288,16 @@ def agent_definitions(limits: AgentLimits) -> list[AgentDefinition]:
             tools_allowed=(),
             tools_disallowed=tuple(REFLECT_DISALLOWED_TOOLS),
             read_only=True,
-            scope="No settings, skills or MCP servers; it only writes text, "
-            "from a digest toolbelt builds of the transcripts.",
             started_by=StartedBy.DAILY,
             started_text="Once every 24 hours while the agents may run, and "
             "from the Run now button on the Self tab.",
-            model=limits.propose_model,
-            caps=f"${limits.propose_run_usd:.2f}, 3 turns, "
-            f"{limits.propose_timeout_seconds // 60} minutes",
+            model=limits.reflect_model,
+            caps=AgentCaps(
+                limits.reflect_run_usd,
+                limits.reflect_run_turns,
+                limits.reflect_timeout_seconds,
+            ),
+            later_turn_caps=None,
             instructions=REFLECT_INSTRUCTIONS,
             instructions_note=None,
         ),

@@ -103,6 +103,53 @@
       "title": "Age",
       "type": "object"
     },
+    "AgentCaps": {
+      "additionalProperties": false,
+      "description": "What a run of an agent may spend.",
+      "properties": {
+        "timeout_seconds": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "turns": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "usd": {
+          "type": "number"
+        },
+        "usd_per_day": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "usd",
+        "turns",
+        "timeout_seconds",
+        "usd_per_day"
+      ],
+      "title": "AgentCaps",
+      "type": "object"
+    },
     "AgentDecision": {
       "additionalProperties": false,
       "description": "What the dispatcher concluded about one task whose next action is\nsomething an agent does. A reason of ``working`` means an agent is on it.",
@@ -175,7 +222,7 @@
       "description": "One kind of autonomous agent: what it does, may use, what starts it,\nwhich model and what it is told (``autonomous_agents.definitions``).",
       "properties": {
         "caps": {
-          "type": "string"
+          "$ref": "#/$defs/AgentCaps"
         },
         "does": {
           "type": "string"
@@ -203,6 +250,16 @@
             }
           ]
         },
+        "later_turn_caps": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AgentCaps"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "model": {
           "type": "string"
         },
@@ -211,9 +268,6 @@
         },
         "read_only": {
           "type": "boolean"
-        },
-        "scope": {
-          "type": "string"
         },
         "started_by": {
           "enum": [
@@ -253,11 +307,11 @@
         "tools_allowed",
         "tools_disallowed",
         "read_only",
-        "scope",
         "started_by",
         "started_text",
         "model",
         "caps",
+        "later_turn_caps",
         "instructions",
         "instructions_note"
       ],
@@ -437,7 +491,14 @@
           "type": "string"
         },
         "repo": {
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "result": {
           "anyOf": [
@@ -6989,7 +7050,14 @@
           ]
         },
         "repo": {
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "resumed_from": {
           "anyOf": [

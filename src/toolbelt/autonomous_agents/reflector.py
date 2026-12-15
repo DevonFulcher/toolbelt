@@ -83,7 +83,7 @@ class ReflectRunner:
                     branch="",
                     trigger=REFLECT,
                     head_sha="",
-                    model=self._limits.propose_model,
+                    model=self._limits.reflect_model,
                     at=now,
                 )
             finally:
@@ -129,15 +129,15 @@ class ReflectRunner:
                 workdir = self._workdir()
                 workdir.mkdir(parents=True, exist_ok=True)
                 options = ClaudeAgentOptions(
-                    model=self._limits.propose_model,
+                    model=self._limits.reflect_model,
                     cwd=str(workdir),
-                    max_turns=3,
-                    max_budget_usd=self._limits.propose_run_usd,
+                    max_turns=self._limits.reflect_run_turns,
+                    max_budget_usd=self._limits.reflect_run_usd,
                     disallowed_tools=REFLECT_DISALLOWED_TOOLS,
                     setting_sources=[],
                     system_prompt=build_reflect_instructions(period),
                 )
-                async with asyncio.timeout(self._limits.propose_timeout_seconds):
+                async with asyncio.timeout(self._limits.reflect_timeout_seconds):
                     async for message in (self._query or sdk_query)(
                         prompt=text, options=options
                     ):
@@ -188,7 +188,7 @@ class ReflectRunner:
                     created_at=at.astimezone(UTC).isoformat(),
                     content=content,
                     run_id=run_id,
-                    model=self._limits.propose_model,
+                    model=self._limits.reflect_model,
                 )
             )
         finally:

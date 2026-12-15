@@ -59,6 +59,13 @@ class AgentLimits(BaseModel):
     propose_run_usd: float = Field(default=1.0, gt=0)
     propose_run_turns: int = Field(default=60, gt=0)
     propose_timeout_seconds: int = Field(default=20 * 60, gt=0)
+    #: A self review (``reflect``) reads one digest and writes one finding: no
+    #: tools, so a few turns; the model, dollars, turns and seconds are its own,
+    #: shown on its definition in the Agents view.
+    reflect_model: str = "claude-sonnet-5-5"
+    reflect_run_usd: float = Field(default=1.0, gt=0)
+    reflect_run_turns: int = Field(default=3, gt=0)
+    reflect_timeout_seconds: int = Field(default=10 * 60, gt=0)
     #: A worker run implements an approved proposal on a new branch.
     implement_model: str = "claude-sonnet-5-5"
     implement_run_usd: float = Field(default=3.0, gt=0)

@@ -33,7 +33,8 @@ def test_models_and_caps_come_from_the_limits():
 
     assert by_id["fix_ci"].model == "m-pr"
     assert by_id["work"].model == "m-impl"
-    assert by_id["fix_ci"].caps.startswith("$0.75, 40 turns")
+    assert by_id["fix_ci"].caps.usd == 0.75
+    assert by_id["fix_ci"].caps.turns == 40
     assert by_id["classify"].model == limits.classify_model
 
 

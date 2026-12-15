@@ -150,7 +150,7 @@ function Header({ chat }: { chat: RunChat }) {
         {chat.running && <StopControl runId={run.run_id} />}
       </div>
       <div className="chat-facts">
-        <Fact label="Repo">{run.repo}</Fact>
+        {run.repo !== null && <Fact label="Repo">{run.repo}</Fact>}
         <Fact label="Model">{run.model}</Fact>
         {seconds !== null && (
           <Fact label="Duration">{formatElapsed(seconds)}</Fact>

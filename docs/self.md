@@ -7,10 +7,10 @@ report on it, with a recommendation.
 ## The agent
 
 `autonomous_agents/reflector.py` (`ReflectRunner`) is modeled on the curator:
-one Claude Agent SDK `query`, no tools, no settings, at most 3 turns. Its run is
+one Claude Agent SDK `query`, no tools, no settings, 3 turns by default. Its run is
 recorded like any agent's, with trigger `reflect` and no task, so it counts
 toward the spend limits and shows on the Agents tab and in the run chat. It uses
-the proposer's model, dollar cap and timeout (`agents.propose_*`).
+its own model, dollar cap, turns and timeout (`agents.reflect_*`).
 
 It is not given raw transcripts. `self_review/digest.py` reads every session
 transcript with rows in the window, interactive ones and the sessions of

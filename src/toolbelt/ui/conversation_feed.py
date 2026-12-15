@@ -107,9 +107,7 @@ class ConversationFeed:
         return api.RunHeader(
             run_id=run.run_id,
             id=row_id(run.repo_id, run.branch),
-            repo="proposals"
-            if run.trigger == "propose"
-            else names.get(run.repo_id, "?"),
+            repo=names.get(run.repo_id),
             branch=run.branch,
             job=run.trigger,  # type: ignore[arg-type]
             resumed_from=run.resumed_from,

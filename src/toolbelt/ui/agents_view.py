@@ -3,7 +3,7 @@ the limits they run under, as the API's wire models."""
 
 from datetime import datetime, timedelta
 
-from toolbelt.autonomous_agents.definitions import agent_definitions
+from toolbelt.autonomous_agents.definitions import AgentCaps, agent_definitions
 from toolbelt.autonomous_agents.dispatcher import Dispatcher
 from toolbelt.autonomous_agents.eligibility import (
     Reason,
@@ -30,9 +30,7 @@ def run_info(run: AgentRun, repo_names: dict[int, str]) -> api.AgentRunInfo:
     return api.AgentRunInfo(
         run_id=run.run_id,
         id=row_id(run.repo_id, run.branch),
-        repo="proposals"
-        if run.trigger == "propose"
-        else repo_names.get(run.repo_id, "?"),
+        repo=repo_names.get(run.repo_id),
         branch=run.branch,
         trigger=run.trigger,  # type: ignore[arg-type]
         issues=list(run.issues),  # type: ignore[arg-type]
@@ -50,6 +48,15 @@ def run_info(run: AgentRun, repo_names: dict[int, str]) -> api.AgentRunInfo:
     )
 
 
+def caps_info(caps: AgentCaps) -> api.AgentCaps:
+    return api.AgentCaps(
+        usd=caps.usd,
+        turns=caps.turns,
+        timeout_seconds=caps.timeout_seconds,
+        usd_per_day=caps.usd_per_day,
+    )
+
+
 def build_agent_definitions(limits: AgentLimits) -> api.AgentDefinitions:
     return api.AgentDefinitions(
         definitions=[
@@ -62,11 +69,13 @@ def build_agent_definitions(limits: AgentLimits) -> api.AgentDefinitions:
                 else None,
                 tools_disallowed=list(d.tools_disallowed),
                 read_only=d.read_only,
-                scope=d.scope,
                 started_by=d.started_by.value,  # type: ignore[arg-type]
                 started_text=d.started_text,
                 model=d.model,
-                caps=d.caps,
+                caps=caps_info(d.caps),
+                later_turn_caps=caps_info(d.later_turn_caps)
+                if d.later_turn_caps
+                else None,
                 instructions=d.instructions,
                 instructions_note=d.instructions_note,
             )

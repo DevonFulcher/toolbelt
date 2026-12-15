@@ -100,4 +100,5 @@ agents:
   propose_model: claude-sonnet-5-5
   propose_run_usd: 1.0
   implement_run_usd: 3.0
+  reflect_run_usd: 1.0  # the Self tab's daily review (reflect_model, reflect_run_turns, reflect_timeout_seconds)
 ```

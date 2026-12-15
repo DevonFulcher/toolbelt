@@ -301,19 +301,28 @@ export interface AgentDefinitions {
  * which model and what it is told (``autonomous_agents.definitions``).
  */
 export interface AgentDefinition {
-  caps: string;
+  caps: AgentCaps;
   does: string;
   id: string;
   instructions: string | null;
   instructions_note: string | null;
+  later_turn_caps: AgentCaps | null;
   model: string;
   name: string;
   read_only: boolean;
-  scope: string;
   started_by: "automatic" | "on_demand" | "daily";
   started_text: string;
   tools_allowed: string[] | null;
   tools_disallowed: string[];
+}
+/**
+ * What a run of an agent may spend.
+ */
+export interface AgentCaps {
+  timeout_seconds: number | null;
+  turns: number | null;
+  usd: number;
+  usd_per_day: number | null;
 }
 /**
  * The body of ``POST /api/agents/start``: start a run by hand.
@@ -380,7 +389,7 @@ export interface AgentRunInfo {
   id: string;
   issues: AgentTrigger[];
   model: string;
-  repo: string;
+  repo: string | null;
   result: ValidateResult | null;
   run_id: string;
   started_at: string;
@@ -838,7 +847,7 @@ export interface RunHeader {
   job: AgentTrigger;
   model: string;
   pr_url: string | null;
-  repo: string;
+  repo: string | null;
   resumed_from: string | null;
   run_id: string;
   session_id: string | null;

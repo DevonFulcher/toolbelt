@@ -3,7 +3,7 @@
 // comes from the server's single registry (`autonomous_agents.definitions`).
 import { useEffect, useState } from "react";
 import { fetchAgentDefinitions } from "../api/client";
-import type { AgentDefinition } from "../api/generated";
+import type { AgentCaps, AgentDefinition } from "../api/generated";
 import { Markdown } from "./runChat/Markdown";
 
 const STARTED_BY: Record<AgentDefinition["started_by"], string> = {
@@ -26,6 +26,25 @@ function tools(definition: AgentDefinition): string {
   return `${allowed}${disallowed}`;
 }
 
+function capsText(caps: AgentCaps): string {
+  const parts = [`$${caps.usd.toFixed(2)}`];
+  if (caps.turns !== null) {
+    parts.push(`${caps.turns} ${caps.turns === 1 ? "turn" : "turns"}`);
+  }
+  if (caps.timeout_seconds !== null) {
+    const seconds = caps.timeout_seconds;
+    parts.push(
+      seconds % 60 !== 0
+        ? `${seconds} seconds`
+        : `${seconds / 60} ${seconds === 60 ? "minute" : "minutes"}`,
+    );
+  }
+  if (caps.usd_per_day !== null) {
+    parts.push(`$${caps.usd_per_day.toFixed(2)} per day in all`);
+  }
+  return parts.join(", ");
+}
+
 function Definition({ definition }: { definition: AgentDefinition }) {
   return (
     <div className="card agent-definition" data-agent={definition.id}>
@@ -45,12 +64,16 @@ function Definition({ definition }: { definition: AgentDefinition }) {
         <dd>{definition.started_text}</dd>
         <dt>May use</dt>
         <dd>{tools(definition)}</dd>
-        <dt>Scope</dt>
-        <dd>{definition.scope}</dd>
         <dt>Model</dt>
         <dd>{definition.model}</dd>
         <dt>One run</dt>
-        <dd>{definition.caps}</dd>
+        <dd>{capsText(definition.caps)}</dd>
+        {definition.later_turn_caps !== null && (
+          <>
+            <dt>Each later turn</dt>
+            <dd>{capsText(definition.later_turn_caps)}</dd>
+          </>
+        )}
       </dl>
       {definition.instructions !== null ? (
         <details className="agent-definition-instructions">

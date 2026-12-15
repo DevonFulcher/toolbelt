@@ -554,7 +554,7 @@ function AgentsBody({ data, reload }: { data: Agents; reload: () => void }) {
             <tbody>
               {data.runs.map((run) => (
                 <tr key={run.run_id}>
-                  <td>{`${run.repo}: ${run.branch}`}</td>
+                  <td>{run.repo === null ? run.branch : `${run.repo}: ${run.branch}`}</td>
                   <td>{jobsLabel(run.trigger, run.issues)}</td>
                   <td>{when(run.started_at)}</td>
                   <td>

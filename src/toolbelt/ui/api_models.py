@@ -1182,7 +1182,8 @@ class AgentRunInfo(Model):
     run_id: str
     #: The branch's row id; the branch may be gone since.
     id: str
-    repo: str
+    #: ``None`` for a run that belongs to no repo (propose, curate, reflect).
+    repo: str | None
     branch: str
     trigger: AgentTrigger
     #: Every issue the run was started for, in the order it works them
@@ -1256,6 +1257,17 @@ class Agents(Model):
     runs: list[AgentRunInfo]
 
 
+class AgentCaps(Model):
+    """What a run of an agent may spend."""
+
+    usd: float
+    #: ``None``: not capped.
+    turns: int | None
+    timeout_seconds: int | None
+    #: A cap on all of the agent's calls in 24 hours, when it has one.
+    usd_per_day: float | None
+
+
 class AgentDefinition(Model):
     """One kind of autonomous agent: what it does, may use, what starts it,
     which model and what it is told (``autonomous_agents.definitions``)."""
@@ -1269,11 +1281,12 @@ class AgentDefinition(Model):
     tools_disallowed: list[str]
     #: It cannot change files or run commands.
     read_only: bool
-    scope: str
     started_by: Literal["automatic", "on_demand", "daily"]
     started_text: str
     model: str
-    caps: str
+    caps: AgentCaps
+    #: What each later turn of a chat may spend, when it differs from ``caps``.
+    later_turn_caps: AgentCaps | None
     #: The instruction text as a template, when it is a fixed one.
     instructions: str | None
     #: What the instructions are built from, when ``instructions`` is ``None``.
@@ -2287,7 +2300,8 @@ class RunHeader(Model):
     run_id: str
     #: The branch's row id; the branch may be gone since.
     id: str
-    repo: str
+    #: ``None`` for a run that belongs to no repo (propose, curate, reflect).
+    repo: str | None
     branch: str
     #: The job (``trigger``): what the run was started for.
     job: AgentTrigger
