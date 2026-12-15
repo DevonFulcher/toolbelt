@@ -60,6 +60,15 @@ describe("the Tasks tab", () => {
     expect(within(card("w-1")).getByText("P1")).toHaveClass("tone-amber");
   });
 
+  test("the priority, status and state pills each say what they are", () => {
+    show(items);
+
+    const ready = card("w-1");
+    expect(within(ready).getByText("Priority")).toBeInTheDocument();
+    expect(within(ready).getByText("Status")).toBeInTheDocument();
+    expect(within(ready).getByText("State")).toBeInTheDocument();
+  });
+
   test("dependency chips go both ways and scroll to the other card", () => {
     show(items);
     const scroll = vi.fn();

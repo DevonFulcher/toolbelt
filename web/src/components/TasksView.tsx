@@ -353,9 +353,20 @@ function WorkCard({
           <div className="work-head">
             <span className="work-id">{item.id}</span>
             <h3 className="work-title">{item.title}</h3>
-            <Pill tone={PRIORITY_TONE[item.priority] ?? "gray"} title="Priority (P0 is the highest)">{`P${item.priority}`}</Pill>
-            <span className="work-status">{item.status}</span>
-            {state && <Pill tone={state.tone}>{state.text}</Pill>}
+            <span className="work-labelled">
+              <span className="work-label">Priority</span>
+              <Pill tone={PRIORITY_TONE[item.priority] ?? "gray"} title="Priority (P0 is the highest)">{`P${item.priority}`}</Pill>
+            </span>
+            <span className="work-labelled">
+              <span className="work-label">Status</span>
+              <span className="work-status">{item.status}</span>
+            </span>
+            {state && (
+              <span className="work-labelled">
+                <span className="work-label">State</span>
+                <Pill tone={state.tone}>{state.text}</Pill>
+              </span>
+            )}
           </div>
           <Description text={item.description} />
         </>

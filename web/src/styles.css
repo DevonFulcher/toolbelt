@@ -436,6 +436,8 @@ main:has(.focus-bar) { --focus-h: 2.6rem; }
 .work-id { font-family: var(--mono, monospace); color: var(--muted); }
 .work-title { margin: 0; font-size: 14px; flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
 .work-status { color: var(--muted); font-size: 12px; }
+.work-labelled { display: inline-flex; align-items: baseline; gap: 4px; }
+.work-label { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
 .work-description p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
 .work-description p.clamped { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .work-more { font: inherit; font-size: 12px; background: none; border: 0; color: var(--accent); cursor: pointer; padding: 0; }
