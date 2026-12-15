@@ -3,7 +3,7 @@ and when it must not. Lookups and the merge itself are faked."""
 
 import asyncio
 import dataclasses
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from pathlib import Path
 
 import pytest
@@ -17,6 +17,7 @@ from toolbelt.ui.merge_queue import (
     MergeQueueRefused,
     StackedOn,
 )
+from toolbelt.ui.merge_queue_pause import DEFAULT_PAUSE_HOURS, PauseHours
 from toolbelt.ui.pr_activity import PrFacts
 
 NOW = datetime(2026, 10, 22, 12, 0, tzinfo=UTC)
@@ -75,6 +76,7 @@ class Rig:
         self.most_running = 0
         self.slept = 0
         self.local_now = WORKING_HOURS
+        self.pause_hours: PauseHours | None = DEFAULT_PAUSE_HOURS
         self.queue = self.make_queue()
 
     def make_queue(self) -> MergeQueue:
@@ -101,6 +103,7 @@ class Rig:
             land=self.land,
             wall_clock=lambda: NOW,
             local_clock=lambda: self.local_now,
+            pause_hours=lambda repo_id: self.pause_hours,
             changed=self.changed.append,
             sleep=self.sleep,
             tick=10,
@@ -809,6 +812,42 @@ def test_the_cards_are_told_when_the_pause_starts_and_ends():
     rig.local_now = datetime(2026, 10, 23, 8, 0, tzinfo=UTC)
     rig.run()
     assert len(rig.changed) > started
+
+
+def test_a_ready_pr_of_an_unbounded_repo_is_merged_in_the_evening():
+    rig = Rig()
+    rig.pause_hours = None
+    rig.queue.queue(1, "a")
+    rig.merge_now("a")
+    rig.local_now = datetime(2026, 10, 22, 22, 0, tzinfo=UTC)
+
+    rig.run()
+
+    assert rig.landed == ["a"]
+    assert rig.info("a").paused_until is None
+
+
+def test_a_repo_with_its_own_hours_is_paused_by_them():
+    rig = Rig()
+    rig.pause_hours = PauseHours(
+        pause_from=time(18, 0), pause_from_on_friday=time(17, 0)
+    )
+    rig.queue.queue(1, "a")
+    rig.merge_now("a")
+    rig.local_now = datetime(2026, 10, 22, 17, 0, tzinfo=UTC)
+    rig.run()
+    assert rig.landed == ["a"]
+
+    rig = Rig()
+    rig.pause_hours = PauseHours(
+        pause_from=time(18, 0), pause_from_on_friday=time(17, 0)
+    )
+    rig.queue.queue(1, "a")
+    rig.merge_now("a")
+    rig.local_now = datetime(2026, 10, 22, 18, 0, tzinfo=UTC)
+    rig.run()
+    assert rig.landed == []
+    assert rig.info("a").paused_until == "2026-10-23T08:00:00+00:00"
 
 
 def test_the_merge_button_is_not_held_by_the_pause():

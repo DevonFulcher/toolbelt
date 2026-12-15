@@ -21,6 +21,8 @@ from toolbelt.ui.review_viewed import (
     ReviewProgressFeed,
     ViewedMarks,
     ViewedStore,
+    diff_base,
+    progress_requests,
     review_finished,
     review_gap,
 )
@@ -495,6 +497,36 @@ class TestProgressFeed:
 
         assert feed.summaries([request])[(1, "feature")].total_lines == 3
 
+    def test_an_origin_trunk_is_the_remote_branch_not_the_stale_local_one(
+        self, repo: Path, commit, tmp_path: Path
+    ) -> None:
+        git("checkout", "-b", "feature", cwd=repo)
+        commit("a.py", "1\n")
+        git("checkout", "main", cwd=repo)
+        commit("on_main.py", "1\n2\n3\n")
+        git("update-ref", "refs/remotes/origin/main", "main", cwd=repo)
+        git("reset", "--hard", "HEAD~1", cwd=repo)
+        git("checkout", "feature", cwd=repo)
+        git("merge", "--no-edit", "origin/main", cwd=repo)
+        feed = self.feed(repo, tmp_path, [])
+
+        stale = feed.progress_now(ProgressRequest(1, "feature", "main"))
+        fresh = feed.progress_now(ProgressRequest(1, "feature", "origin/main"))
+
+        assert stale is not None and fresh is not None
+        assert (stale.files, fresh.files) == (2, 1)
+
+    def test_an_origin_trunk_git_has_no_remote_branch_of_is_the_local_one(
+        self, repo: Path, commit, tmp_path: Path
+    ) -> None:
+        git("checkout", "-b", "feature", cwd=repo)
+        commit("a.py", "1\n")
+        feed = self.feed(repo, tmp_path, [])
+
+        found = feed.progress_now(ProgressRequest(1, "feature", "origin/main"))
+
+        assert found is not None and found.files == 1
+
     def test_a_base_or_branch_git_does_not_have_has_no_summary(
         self, repo: Path, tmp_path: Path
     ) -> None:
@@ -518,6 +550,27 @@ class TestProgressFeed:
         assert (first.files, first.remaining_lines) == (1, 1)
         assert (second.files, second.remaining_lines) == (2, 3)
         assert feed.progress_now(ProgressRequest(1, "nope", DEFAULT_BASE)) is None
+
+
+def test_a_branch_is_diffed_against_its_parent_or_else_origins_trunk() -> None:
+    parents = {"a": "main", "b": "a", "c": "origin/main", "d": "master"}
+
+    assert diff_base(parents, "a") == "origin/main"
+    assert diff_base(parents, "b") == "a"
+    assert diff_base(parents, "c") == "origin/main"
+    assert diff_base(parents, "d") == "origin/master"
+    assert diff_base(parents, "unknown") == DEFAULT_BASE
+
+
+def test_progress_requests_carry_the_trunk_as_origins() -> None:
+    requests = progress_requests(
+        [(1, "a"), (1, "b")], {1: {"a": "main", "b": "a"}}, lambda *_: None
+    )
+
+    assert [(r.branch, r.base) for r in requests] == [
+        ("a", "origin/main"),
+        ("b", "a"),
+    ]
 
 
 def progress(**over) -> api.ReviewProgress:

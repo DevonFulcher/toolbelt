@@ -1298,6 +1298,7 @@ export interface CardExtras {
  */
 export interface BranchExtras {
   agent: CardAgent;
+  behind_base?: BehindBaseInfo | null;
   estimate?: CardEstimate | null;
   id: string;
   lane_states: LaneState[];
@@ -1343,6 +1344,15 @@ export interface CardValidation {
   opening_pr: boolean;
   result: ValidateResult | null;
   validated: boolean;
+}
+/**
+ * How far a branch is behind its base branch, and a sync with it in flight.
+ */
+export interface BehindBaseInfo {
+  base: string;
+  behind: number;
+  notice: string | null;
+  syncing: boolean;
 }
 /**
  * When a task is estimated to be finished (merged): a median and a p80

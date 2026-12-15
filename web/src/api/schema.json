@@ -1081,6 +1081,39 @@
       "title": "BashDetail",
       "type": "object"
     },
+    "BehindBaseInfo": {
+      "additionalProperties": false,
+      "description": "How far a branch is behind its base branch, and a sync with it in flight.",
+      "properties": {
+        "base": {
+          "type": "string"
+        },
+        "behind": {
+          "type": "integer"
+        },
+        "notice": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "syncing": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "base",
+        "behind",
+        "syncing",
+        "notice"
+      ],
+      "title": "BehindBaseInfo",
+      "type": "object"
+    },
     "Blocker": {
       "enum": [
         "me",
@@ -1266,6 +1299,17 @@
       "properties": {
         "agent": {
           "$ref": "#/$defs/CardAgent"
+        },
+        "behind_base": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BehindBaseInfo"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "estimate": {
           "anyOf": [

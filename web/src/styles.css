@@ -419,6 +419,9 @@ main:has(.focus-bar) { --focus-h: 2.6rem; }
                           border: 1px solid var(--line); border-radius: 6px; resize: vertical; }
 /* The branch's action buttons, one under the other. */
 .branch-actions { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 6px; }
+/* The command's reason can be one long unbroken path: wrap inside the card. */
+.branch-actions .behind-base { white-space: normal; text-align: left; max-width: 100%; overflow-wrap: anywhere; }
+.branch-actions .behind-base-error { max-width: 100%; overflow-wrap: anywhere; }
 
 /* Tasks view: cards by parent, reusing the Branches cards' indentation and rails. */
 .tasks-count { color: var(--muted); font-size: 12px; margin: 0 0 6px; }

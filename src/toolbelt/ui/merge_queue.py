@@ -38,7 +38,11 @@ from toolbelt.git.stack.status import PrState
 from toolbelt.git.stack.store import MergeQueueRow
 from toolbelt.ui import api_models as api
 from toolbelt.ui.live_status import Fetched, TrackedBranch
-from toolbelt.ui.merge_queue_pause import paused_until
+from toolbelt.ui.merge_queue_pause import (
+    DEFAULT_PAUSE_HOURS,
+    PauseHours,
+    paused_until,
+)
 
 LOGGER = logging.getLogger(__name__)
 
@@ -110,6 +114,9 @@ class MergeQueue:
         land: Callable[[int, str, str | None], Awaitable[LandResult]],
         wall_clock: Callable[[], datetime],
         local_clock: Callable[[], datetime],
+        pause_hours: Callable[[int], PauseHours | None] = lambda repo_id: (
+            DEFAULT_PAUSE_HOURS
+        ),
         changed: Callable[[set[BranchKey]], None],
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         tick: float = DEFAULT_TICK_SECONDS,
@@ -129,7 +136,8 @@ class MergeQueue:
         ``agent_pushed(row, new_head)`` whether ``new_head`` is what an agent
         run started on the queued head pushed;
         ``local_clock`` is the time in the zone the pause hours mean (see
-        ``merge_queue_pause``); ``land(repo_id, branch, head)`` merges, only if the PR's head is
+        ``merge_queue_pause``) and ``pause_hours(repo_id)`` the repo's pause
+        hours (``None``: never paused); ``land(repo_id, branch, head)`` merges, only if the PR's head is
         ``head`` when given (the Merge button's work); ``changed`` is told
         which branches' queue standing changed."""
         self._entries = entries
@@ -149,7 +157,8 @@ class MergeQueue:
         self._land = land
         self._wall_clock = wall_clock
         self._local_clock = local_clock
-        self._was_paused = False
+        self._pause_hours = pause_hours
+        self._paused_repos: set[int] = set()
         self._changed = changed
         self._sleep = sleep
         self._tick = tick
@@ -181,12 +190,15 @@ class MergeQueue:
             queued=row is not None,
             merging=merging,
             queued_at=row.queued_at.isoformat() if row else None,
-            paused_until=self._paused_until_iso() if row else None,
+            paused_until=self._paused_until_iso(repo_id) if row else None,
             notice=notice,
         )
 
-    def _paused_until_iso(self) -> str | None:
-        resume = paused_until(self._local_clock())
+    def _paused_until(self, repo_id: int) -> datetime | None:
+        return paused_until(self._local_clock(), self._pause_hours(repo_id))
+
+    def _paused_until_iso(self, repo_id: int) -> str | None:
+        resume = self._paused_until(repo_id)
         return resume.isoformat() if resume else None
 
     # ---- queueing --------------------------------------------------------------
@@ -282,11 +294,17 @@ class MergeQueue:
         ones that must not be merged, and starts merging the ones whose CI has
         passed. Starting a merge needs a running event loop."""
         tracked = {(b.repo_id, b.branch) for b in self._branches()}
-        paused = paused_until(self._local_clock()) is not None
-        if paused != self._was_paused:
-            # The cards say when the queue resumes: tell them it started or ended.
-            self._was_paused = paused
-            self._changed(set(self._queued))
+        paused_repos = {
+            repo_id
+            for repo_id in {repo_id for repo_id, _ in self._queued}
+            if self._paused_until(repo_id) is not None
+        }
+        if paused_repos != self._paused_repos:
+            # The cards say when the queue resumes: tell the cards of the repos
+            # whose pause started or ended.
+            moved = paused_repos ^ self._paused_repos
+            self._paused_repos = paused_repos
+            self._changed({key for key in self._queued if key[0] in moved})
         for key, row in list(self._queued.items()):
             if key in self._merging:
                 continue
@@ -330,7 +348,7 @@ class MergeQueue:
                 problem = self._base_problem(row)
                 if problem is not None:
                     self._drop(key, f"Taken off the merge queue: {problem}")
-                elif not paused and self._ready_to_land(row):
+                elif key[0] not in paused_repos and self._ready_to_land(row):
                     self._start_merge(key, queued=True)
             # Any other next action (CI failed, a conflict, requested changes, a
             # claimed branch...) only blocks the merge: the PR stays queued and
@@ -353,7 +371,7 @@ class MergeQueue:
             and looked_up.facts is not None
             and looked_up.facts.head_oid == row.head_oid
             and self._is_mergeable(key, self._next_kind(*key))
-            and paused_until(self._local_clock()) is None
+            and self._paused_until(key[0]) is None
             and self._ready_to_land(row)
         )
 

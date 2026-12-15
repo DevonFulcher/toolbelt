@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, test, vi } from "vitest";
-import type { Branch, BranchClaim, BranchExtras, CardValidation, LoadedStatus, MergeQueueInfo, RemoveInfo, SetParentInfo, SiblingConflict, SiblingConflictsInfo, SlackInfo } from "../api/generated";
+import type { Branch, BranchClaim, BranchExtras, BehindBaseInfo, CardValidation, LoadedStatus, MergeQueueInfo, RemoveInfo, SetParentInfo, SiblingConflict, SiblingConflictsInfo, SlackInfo } from "../api/generated";
 import { branch, branchExtras, cardExtras, catalog, detail, laneState, noPr, pr, repo, snapshot, withLaneStates, DAY, NOW } from "../testing/fixtures";
 import { renderWith } from "../testing/render";
 import { App } from "./App";
@@ -2572,6 +2572,100 @@ describe("parking a branch", () => {
     await waitFor(() => expect(fetch).toHaveBeenCalled());
     expect(vi.mocked(fetch).mock.calls[0][0]).toBe("/api/unpark");
     expect(body()).toEqual({ id: "1:devon/a" });
+    vi.unstubAllGlobals();
+  });
+});
+
+describe("a card's commits-behind-base control", () => {
+  const info = (over: Partial<BehindBaseInfo> = {}): BehindBaseInfo => ({
+    base: "main",
+    behind: 3,
+    syncing: false,
+    notice: null,
+    ...over,
+  });
+  const publish = (store: ReturnType<typeof showCards>["store"], behind_base: BehindBaseInfo) =>
+    act(() =>
+      store.getState().extrasChanged({
+        branches: [branchExtras("1:devon/b", { behind_base })],
+        agents_decided_at: null,
+        spend_read_at: null,
+      }),
+    );
+  const slot = () => within(document.querySelector<HTMLElement>('article[data-id="1:devon/b"] [data-slot="branch"]') as HTMLElement);
+  const label = "commits behind main: 3";
+
+  test("it says how many commits the branch is behind and what clicking does", () => {
+    const { store } = showCards([branch(1, "devon/b", { parent: "main" })]);
+
+    publish(store, info());
+
+    expect(slot().getByRole("button", { name: label })).toHaveAttribute("title", "Merge main into this stack and push");
+  });
+
+  test("it names the repo's base branch", () => {
+    const { store } = showCards([branch(1, "devon/b", { parent: "master" })]);
+
+    publish(store, info({ base: "master", behind: 12 }));
+
+    expect(slot().getByRole("button", { name: "commits behind master: 12" })).toHaveAttribute(
+      "title",
+      "Merge master into this stack and push",
+    );
+  });
+
+  test("nothing shows when the branch is not behind", () => {
+    const { store } = showCards([branch(1, "devon/b", { parent: "main" })]);
+
+    publish(store, info({ behind: 0 }));
+
+    expect(slot().queryByRole("button", { name: /commits behind/ })).toBeNull();
+  });
+
+  test("clicking starts the sync at once, reads in progress, and is freed when it ends", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, status: 202, json: async () => ({ syncing: true }) })));
+    const { store } = showCards([branch(1, "devon/b", { parent: "main" })]);
+    publish(store, info());
+
+    fireEvent.click(slot().getByRole("button", { name: label }));
+
+    expect(slot().getByRole("button", { name: "Syncing…" })).toBeDisabled();
+    await waitFor(() => expect(fetch).toHaveBeenCalled());
+    expect(vi.mocked(fetch).mock.calls[0][0]).toBe("/api/sync-base");
+    expect(JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body))).toEqual({ id: "1:devon/b" });
+    publish(store, info({ syncing: true }));
+    expect(slot().getByRole("button", { name: "Syncing…" })).toBeDisabled();
+    publish(store, info({ behind: 0 }));
+    expect(slot().queryByRole("button", { name: /Syncing|commits behind/ })).toBeNull();
+    vi.unstubAllGlobals();
+  });
+
+  test("a card opened in the middle of a sync reads it in progress", () => {
+    const { store } = showCards([branch(1, "devon/b", { parent: "main" })]);
+
+    publish(store, info({ syncing: true }));
+
+    expect(slot().getByRole("button", { name: "Syncing…" })).toBeDisabled();
+  });
+
+  test("why a sync failed is shown on the card, and it can be tried again", () => {
+    const { store } = showCards([branch(1, "devon/b", { parent: "main" })]);
+
+    publish(store, info({ notice: "Merge conflict while syncing." }));
+
+    expect(slot().getByRole("alert")).toHaveTextContent("Merge conflict while syncing.");
+    expect(slot().getByRole("button", { name: label })).toBeEnabled();
+  });
+
+  test("a request the server refuses shows its reason and frees the button", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 409, json: async () => ({ detail: "It is already syncing." }) })));
+    const { store } = showCards([branch(1, "devon/b", { parent: "main" })]);
+    publish(store, info());
+
+    fireEvent.click(slot().getByRole("button", { name: label }));
+
+    expect(await slot().findByRole("alert")).toHaveTextContent("It is already syncing.");
+    expect(slot().getByRole("button", { name: label })).toBeEnabled();
     vi.unstubAllGlobals();
   });
 });

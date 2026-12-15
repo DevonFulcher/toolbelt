@@ -89,7 +89,7 @@ def test_a_branch_carries_its_review_progress_against_its_parent():
         r.dispatcher, store, NOW, review_progress=review_progress
     ).branches
 
-    assert asked == [[ProgressRequest(repo_id=repo_id, branch="a", base="main")]]
+    assert asked == [[ProgressRequest(repo_id=repo_id, branch="a", base="origin/main")]]
     assert branch.review_progress == progress
 
 

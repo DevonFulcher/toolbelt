@@ -6,6 +6,8 @@ import asyncio
 import logging
 import re
 import time
+from collections.abc import Callable
+from pathlib import Path
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request, Response
@@ -13,7 +15,12 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from toolbelt.diff_review.difftastic import structural_diff
 from toolbelt.diff_review.file_cache import FileCache, FileKey
 from toolbelt.diff_review.lsp import LspError, LspSessions
-from toolbelt.diff_review.revisions import RevisionError, RevisionPair, Side
+from toolbelt.diff_review.revisions import (
+    RevisionError,
+    RevisionPair,
+    Side,
+    has_origin_branch,
+)
 from toolbelt.git.stack.store import StackStore, default_db_path
 from toolbelt.ui import api_models as api
 
@@ -28,10 +35,21 @@ _COMMIT_ID = re.compile(r"[0-9a-f]{40}")
 _CLIENT_CLOSED_REQUEST = 499
 
 
-def revision_pair(repo_id: int, base: str, head: str) -> RevisionPair:
+def revision_pair(
+    repo_id: int,
+    base: str,
+    head: str,
+    *,
+    fetch_base: Callable[[Path, str], None] | None = None,
+) -> RevisionPair:
+    """The pair for the names a client gave. A ``base`` that is not a tracked
+    branch is a trunk: it is read as ``origin/<base>`` (the local ``main`` is
+    often stale), after ``fetch_base(repo, base)`` has refreshed it when that
+    is given."""
     store = StackStore(default_db_path())
     try:
         paths = {repo.id: repo.path for repo in store.repos()}
+        tracked = set(store.all_parents(repo_id)) if repo_id in paths else set()
     finally:
         store.close()
     if repo_id not in paths:
@@ -40,8 +58,17 @@ def revision_pair(repo_id: int, base: str, head: str) -> RevisionPair:
     # they need no lookup.
     if _COMMIT_ID.fullmatch(base) and _COMMIT_ID.fullmatch(head):
         return RevisionPair(paths[repo_id], base, head)
+    trunk = base not in tracked
+    if trunk and fetch_base is not None:
+        name = base.removeprefix("origin/")
+        # Only a branch git already follows on origin: a tag or a commit
+        # abbreviation is not something to fetch.
+        if has_origin_branch(paths[repo_id], name):
+            fetch_base(paths[repo_id], name)
     try:
-        return RevisionPair.resolve(paths[repo_id], base=base, head=head)
+        return RevisionPair.resolve(
+            paths[repo_id], base=base, head=head, base_is_trunk=trunk
+        )
     except RevisionError as err:
         raise HTTPException(status_code=400, detail=str(err)) from err
 
@@ -86,7 +113,13 @@ def _build_file(
     return body
 
 
-def review_router(sessions: LspSessions) -> APIRouter:
+def review_router(
+    sessions: LspSessions,
+    *,
+    fetch_base: Callable[[Path, str], None] | None = None,
+) -> APIRouter:
+    """``fetch_base(repo, base)`` refreshes ``origin/<base>`` before the files
+    list resolves a trunk base (see ``revision_pair``)."""
     router = APIRouter(prefix="/api/review")
     cache = FileCache()
 
@@ -94,7 +127,7 @@ def review_router(sessions: LspSessions) -> APIRouter:
     def files(repo: int, base: str, head: str) -> api.ReviewFiles:
         started = time.perf_counter()
         try:
-            pair = revision_pair(repo, base, head)
+            pair = revision_pair(repo, base, head, fetch_base=fetch_base)
             old_commit, new_commit = pair.commits()
             changed = pair.changed_files()
         except RevisionError as err:

@@ -33,10 +33,20 @@ def _git(repo: Path, *args: str) -> bytes:
     return stdout
 
 
-def _known_revision(repo: Path, ref: str) -> str:
+def has_origin_branch(repo: Path, name: str) -> bool:
+    """Whether git has ``origin/<name>`` (a remote-tracking branch)."""
+    try:
+        _git(repo, "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{name}")
+    except RevisionError:
+        return False
+    return True
+
+
+def _known_revision(repo: Path, ref: str, *, prefer_origin: bool = False) -> str:
     if not ref or ref.startswith("-"):
         raise RevisionError(f"not a revision: {ref!r}")
-    for candidate in (ref, f"origin/{ref}"):
+    candidates = (f"origin/{ref}", ref) if prefer_origin else (ref, f"origin/{ref}")
+    for candidate in candidates:
         try:
             _git(repo, "rev-parse", "--verify", "--quiet", f"{candidate}^{{commit}}")
         except RevisionError:
@@ -78,11 +88,19 @@ class RevisionPair:
                 raise RevisionError(f"not a revision: {ref!r}")
 
     @classmethod
-    def resolve(cls, repo: Path, *, base: str, head: str) -> RevisionPair:
+    def resolve(
+        cls, repo: Path, *, base: str, head: str, base_is_trunk: bool = False
+    ) -> RevisionPair:
         """The pair for two names a user gave: each is a branch, tag or commit
         of the repo, or else the branch of that name on ``origin`` (a tracked
-        branch is often only there)."""
-        return cls(repo, _known_revision(repo, base), _known_revision(repo, head))
+        branch is often only there). A trunk ``base`` (``main``: not a tracked
+        branch, so nothing advances the local one) is ``origin/<base>`` when git
+        has it, so the diff agrees with GitHub's."""
+        return cls(
+            repo,
+            _known_revision(repo, base, prefer_origin=base_is_trunk),
+            _known_revision(repo, head),
+        )
 
     def commit(self, side: Side) -> str:
         match side:

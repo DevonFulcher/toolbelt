@@ -97,5 +97,22 @@ The queue starts no merges from 16:00 (15:00 on Fridays) until 08:00 the next
 morning, and none on Saturday and Sunday (until Monday 08:00), in this machine's
 local time. A queued PR stays queued through it, its card says when the queue
 resumes, and it merges once the pause is over and it is ready. The Merge button
-is not affected by the pause. The hours are in
+is not affected by the pause. The default hours are in
 `src/toolbelt/ui/merge_queue_pause.py`.
+
+The hours are set per repo under `merge_queue_pause` in
+`~/.config/toolbelt/config.yaml` (keyed by `owner/name`, or just the name, any
+case). A repo that is not listed keeps the default hours. `unbounded` means the
+repo's queue is never paused: no pause note on its cards, and a queued PR merges
+at any hour or day once it is ready. Otherwise each key is optional: `from`
+(default `16:00`), `friday_from` (default: an hour before `from`) and `resume`
+(default `08:00`); the weekend still pauses until Monday's `resume`. The file is
+read when `tt ui` starts.
+
+```yaml
+merge_queue_pause:
+  dbt-labs/ai-workflows: unbounded
+  dbt-labs/other:
+    from: "17:00"
+    resume: "09:00"
+```

@@ -332,6 +332,19 @@ class ViewedStore:
         )
 
 
+def diff_base(parents: Mapping[str, str], name: str) -> str:
+    """What the branch ``name`` is diffed against: its parent when that is a
+    tracked branch, else the trunk as ``origin/<trunk>`` (the local trunk is
+    often stale: nothing advances it), ``DEFAULT_BASE`` for a branch with no
+    parent."""
+    parent = parents.get(name)
+    if parent is None:
+        return DEFAULT_BASE
+    if parent in parents or parent.startswith("origin/"):
+        return parent
+    return f"origin/{parent}"
+
+
 @dataclass(frozen=True)
 class ProgressRequest:
     """A branch to summarize, against its parent (or ``DEFAULT_BASE``)."""
@@ -357,7 +370,7 @@ def progress_requests(
         ProgressRequest(
             repo_id=repo_id,
             branch=name,
-            base=parents[repo_id].get(name) or DEFAULT_BASE,
+            base=diff_base(parents[repo_id], name),
         )
         for repo_id, name in branches
         if pr_state(repo_id, name) in (None, "OPEN")
@@ -569,9 +582,11 @@ def _tips(repo: Path, requests: Sequence[ProgressRequest]) -> dict[str, str]:
     tips: dict[str, str] = {}
     for name in names:
         short = name.removeprefix("origin/")
-        local = refs.get(f"refs/heads/{name}")
+        local = refs.get(f"refs/heads/{short}")
         remote = refs.get(f"refs/remotes/origin/{short}")
-        tip = remote if name.startswith("origin/") else local or remote
+        # ``origin/<name>`` is the remote branch; the local one only stands in
+        # for it when git has no remote branch of that name.
+        tip = remote or local if name.startswith("origin/") else local or remote
         if tip is not None:
             tips[name] = tip
     return tips

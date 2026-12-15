@@ -415,6 +415,15 @@ export async function removeBranch(
   await postJson<unknown>("/api/remove-branch", { id, ...options }, fetchImpl);
 }
 
+/** Merge the base branch into the branch's stack and push
+ * (`toolbelt git sync --merge-base-branch`). Runs on the server in the
+ * background: this resolves once it is accepted (the card's `behind_base` says
+ * when it ends and why it failed) and rejects with the server's reason when it
+ * cannot start. */
+export async function syncWithBase(id: string, fetchImpl: typeof fetch = fetch): Promise<void> {
+  await postJson<unknown>("/api/sync-base", { id }, fetchImpl);
+}
+
 export const REVIEW_URL = "/api/review";
 
 /** The revisions a review compares: `base...head` in one tracked repo. */

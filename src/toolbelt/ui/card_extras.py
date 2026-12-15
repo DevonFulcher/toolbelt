@@ -20,6 +20,7 @@ from toolbelt.git.stack.store import (
 from toolbelt.ui import aggregate
 from toolbelt.ui import api_models as api
 from toolbelt.ui.agents_view import reason_info, run_info
+from toolbelt.ui.behind_base import stack_trunk
 from toolbelt.ui.estimate_feed import LiveTask, ModelHub, live_estimates
 from toolbelt.ui.lane_history import build_lanes, with_pr_lanes
 from toolbelt.ui.personal_review import validated_tasks
@@ -194,13 +195,9 @@ def _set_parent_info(
     """The branch's parent, the trunk its stack hangs off, and ``state`` (the
     parent being set, why the last change failed)."""
     parent = parents.get(name)
-    if parent is None:
+    trunk = stack_trunk(parents, name)
+    if parent is None or trunk is None:
         return None
-    trunk = parent
-    for _ in range(len(parents)):
-        if trunk not in parents:
-            break
-        trunk = parents[trunk]
     setting, notice = state
     return api.SetParentInfo(parent=parent, trunk=trunk, setting=setting, notice=notice)
 
@@ -241,6 +238,7 @@ def build_card_extras(
         None,
     ),
     remove: Callable[[int, str], tuple[bool, str | None]] = lambda *_: (False, None),
+    behind_base: Callable[[int, str], api.BehindBaseInfo | None] = lambda *_: None,
     review_progress: Callable[
         [Sequence[ProgressRequest]], dict[tuple[int, str], api.ReviewProgress]
     ] = lambda _: {},
@@ -249,7 +247,9 @@ def build_card_extras(
     being opened, and why it could not be. ``set_parent(repo_id, branch)``: the
     parent being set on the branch now, and why the last change failed.
     ``remove(repo_id, branch)``: whether the branch is being removed, and why
-    the last removal failed. ``review_progress(requests)``: how much of each
+    the last removal failed. ``behind_base(repo_id, branch)``: how far the
+    branch is behind its base and the state of a sync with it.
+    ``review_progress(requests)``: how much of each
     branch's diff against its parent is viewed (a branch whose PR has landed or
     closed is not asked about: it has nothing left to review)."""
     repo_names = {repo.id: repo.name for repo in store.repos()}
@@ -375,6 +375,7 @@ def build_card_extras(
                 remove=_remove_info(
                     all_parents[facts.repo_id], facts.name, remove(*key)
                 ),
+                behind_base=behind_base(*key),
                 spend=api.CardSpend(
                     interactive_usd=usage.cost_usd if usage else 0.0,
                     interactive_unpriced_calls=usage.unpriced_calls if usage else 0.0,

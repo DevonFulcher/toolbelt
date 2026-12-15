@@ -75,6 +75,7 @@ with its status and paths (`RevisionPair.file_diffs`). So:
 | --- | --- |
 | a commit that does not touch the file | kept |
 | a rebase onto a moved parent that leaves the file's diff identical | kept |
+| the trunk base read as `origin/<trunk>` instead of a stale local one (see [the Review view's base](diff-review.md)) | kept for every file whose own diff is the same |
 | any edit that changes the file's diff | dropped (unreviewed) |
 | the file leaves the diff | dropped out |
 | a file enters the diff | starts unreviewed |

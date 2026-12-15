@@ -2,6 +2,22 @@
 
 The **Review** view of `tt ui` shows what changed between two revisions of a
 tracked repo (`base...head`: from where `head` forked off `base`, to `head`).
+A base that is a tracked branch (the parent a stacked branch is diffed against)
+is that local branch. Any other base is a trunk (`main`, `master`): it is read as
+`origin/<base>` when git has that branch, never as the local trunk, which is
+often stale (it is checked out in the primary worktree and nothing advances it),
+so the diff matches GitHub's and the card's "commits behind" count. The files
+list first fetches `origin <base>` (`BehindBaseFeed.fetch_base`, the fetch the
+behind-base count uses, skipped if it ran in the last minute); a failed fetch
+leaves the last fetched `origin/<base>`, and with no `origin/<base>` at all the
+local branch is used. The review links and the progress numbers name the trunk
+as `origin/main`; a link that still says `main` is read the same way.
+
+Acknowledged files survive the move to `origin/<base>`: a file's mark is its old
+and new blob ids, and a file's approval is the hash of its own diff, neither of
+which depends on the base commit, so only a file whose own diff changed (the
+trunk had touched it) is back to unacknowledged.
+
 The page is laid out as a top bar (the branch, `N / M files acknowledged`, a
 Split | Unified toggle), a file tree on
 the left (directories nested, each file's `+added -deleted`, a mark on the one
@@ -50,7 +66,7 @@ clears either kind. The rules are in `ViewedMarks` (`review_viewed.py`) and
 Every tracked branch whose PR has not landed or closed shows a **Review
 progress** slot on its card (Task box, after the personal review slot): the
 same `+added -deleted left`, progress bar and percent as the Review view's top
-bar, for the branch against its parent (a stack root against `origin/main`), as
+bar, for the branch against its parent (a stack root against `origin/<trunk>`), as
 a link that opens the Review view. `BranchExtras.review_progress` carries the
 numbers.
 

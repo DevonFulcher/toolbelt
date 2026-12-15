@@ -30,6 +30,7 @@ request to know whether something is happening.
 | Tick Acknowledge on a file in the Review view | the box is ticked at once (the page's copy is the truth while the save is out) | a notice above the files; the server's marks come back |
 | Merge, and merge when ready | `merging` on the PR's merge-queue info | `notice` on the same |
 | Change a branch's stack parent | `setting` on the branch's parent info (in its card extras) | `notice` on the same |
+| Merge the base branch into a branch's stack (commits behind) | `syncing` on the branch's behind-base info (in its card extras) | `notice` on the same |
 | Remove a branch | `removing` on the branch's remove info (in its card extras) | `notice` on the same |
 
 Quick actions (queueing a merge, taking it off the queue, acknowledging the

@@ -1490,6 +1490,22 @@ class SetParentInfo(Model):
     notice: str | None
 
 
+class BehindBaseInfo(Model):
+    """How far a branch is behind its base branch, and a sync with it in flight."""
+
+    #: The base branch the stack hangs off, as the stack records it (``main``).
+    base: str
+    #: Commits of ``origin/<base>`` the branch does not contain (as of the last
+    #: fetch, which the page repeats every few minutes while it is open).
+    behind: int
+    #: `toolbelt git sync --merge-base-branch` is running for it. It runs in the
+    #: background; the card reads it as in progress until done.
+    syncing: bool
+    #: Why the last sync failed, as the command said it (``None``: it did not,
+    #: or none was tried since the page started).
+    notice: str | None
+
+
 class RemoveInfo(Model):
     """What removing a branch does to its stack, and a removal in flight."""
 
@@ -1542,6 +1558,9 @@ class BranchExtras(Model):
     #: What removing it does and a removal in flight (``None``: the stack DB
     #: has no parent recorded for it).
     remove: RemoveInfo | None = None
+    #: How far it is behind the base branch (``None``: not counted yet, or no
+    #: parent recorded for it).
+    behind_base: BehindBaseInfo | None = None
     #: How much of its diff against its parent is viewed in the Review view
     #: (``None``: no diff to review, or not worked out yet).
     review_progress: ReviewProgress | None = None
@@ -1609,6 +1628,14 @@ class SetParentRequest(Model):
     #: The branch to set as its parent, by full name: another tracked branch of
     #: its repo or the trunk.
     parent: str
+
+
+class SyncBaseRequest(Model):
+    """The body of ``POST /api/sync-base``: merge the base branch into the
+    branch's stack and push (`toolbelt git sync --merge-base-branch`)."""
+
+    #: The branch's row id (see ``Branch.id``).
+    id: str
 
 
 class RemoveBranchRequest(Model):

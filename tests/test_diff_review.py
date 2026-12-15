@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from toolbelt.diff_review.difftastic import structural_diff
@@ -16,9 +17,12 @@ from toolbelt.diff_review.language_servers import (
     LanguageServer,
     language_servers,
 )
+from toolbelt.diff_review.lsp import LspSessions
 from toolbelt.diff_review.revisions import RevisionError, RevisionPair, Side
 from toolbelt.git.stack.store import RepoIdentity, StackStore, default_db_path
 from toolbelt.ui.app import create_app
+from toolbelt.ui.review_routes import review_router
+from toolbelt.ui.review_viewed import ViewedMarks
 
 FAKE_SERVER = Path(__file__).parent / "fake_lsp_server.py"
 
@@ -137,6 +141,61 @@ def test_a_local_branch_wins_over_the_one_on_origin(repo: Path) -> None:
     assert RevisionPair.resolve(repo, base="main", head="feature").base == "main"
 
 
+@pytest.fixture
+def stale_main(repo: Path) -> Path:
+    """``feature`` contains a newer ``origin/main`` (it changed ``other.py`` and
+    added a workflow) than the local ``main``, which nothing advanced."""
+    git(repo, "switch", "-c", "upstream", "main")
+    (repo / ".github").mkdir()
+    commit(
+        repo, "merged elsewhere", **{".github/ci.yml": "on: push\n", "other.py": "1\n"}
+    )
+    git(repo, "update-ref", "refs/remotes/origin/main", "upstream")
+    git(repo, "switch", "feature")
+    git(repo, "merge", "--no-edit", "upstream")
+    git(repo, "branch", "-D", "upstream")
+    return repo
+
+
+def test_a_trunk_base_is_read_from_origin_not_from_the_stale_local_branch(
+    stale_main: Path,
+) -> None:
+    stale = RevisionPair.resolve(stale_main, base="main", head="feature")
+    fresh = RevisionPair.resolve(
+        stale_main, base="main", head="feature", base_is_trunk=True
+    )
+
+    assert {".github/ci.yml", "other.py"} <= {f.path for f in stale.changed_files()}
+    assert fresh.base == "origin/main"
+    assert not {".github/ci.yml", "other.py"} & {f.path for f in fresh.changed_files()}
+
+
+def test_a_trunk_base_with_no_origin_branch_is_the_local_one(repo: Path) -> None:
+    pair = RevisionPair.resolve(repo, base="main", head="feature", base_is_trunk=True)
+
+    assert pair.base == "main"
+
+
+def test_a_file_acknowledged_under_the_stale_base_stays_acknowledged_under_origin(
+    stale_main: Path,
+) -> None:
+    stale = RevisionPair.resolve(stale_main, base="main", head="feature")
+    fresh = RevisionPair.resolve(
+        stale_main, base="main", head="feature", base_is_trunk=True
+    )
+    own = {"keep.py", "gone.py", "added.py", "notes.txt", "new_name.py"}
+    acknowledged = ViewedMarks(
+        {f.path: f.blob for f in stale.changed_files() if f.path in own}
+    )
+
+    assert {f.path: f.diff_hash for f in stale.file_diffs() if f.path in own} == {
+        f.path: f.diff_hash for f in fresh.file_diffs()
+    }
+    assert [
+        f.path for f in fresh.changed_files() if not acknowledged.is_viewed(f)
+    ] == []
+
+
 def test_an_unknown_revision_is_named_in_the_error(repo: Path) -> None:
     with pytest.raises(RevisionError, match=r"'nope' is not a branch.*origin/nope"):
         RevisionPair.resolve(repo, base="main", head="nope")
@@ -219,6 +278,34 @@ def test_the_files_route_says_why_a_revision_is_unknown(client: TestClient) -> N
 
     assert response.status_code == 400
     assert "'nope' is not a branch, tag or commit in repo" in response.json()["detail"]
+
+
+def test_the_files_route_diffs_a_trunk_base_against_a_fetched_origin(
+    repo: Path, stale_main: Path
+) -> None:
+    fetched: list[tuple[Path, str]] = []
+    app = FastAPI()
+    app.include_router(
+        review_router(
+            LspSessions([]), fetch_base=lambda path, base: fetched.append((path, base))
+        )
+    )
+    store = StackStore(default_db_path())
+    store.ensure_repo(
+        RepoIdentity(git_common_dir=repo / ".git", path=repo, remote_url=None)
+    )
+    store.close()
+
+    response = TestClient(app).get(
+        "/api/review/files",
+        params={"repo": repo_id(), "base": "main", "head": "feature"},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["old_commit"] == git(repo, "rev-parse", "origin/main")
+    assert ".github/ci.yml" not in {f["path"] for f in body["files"]}
+    assert fetched == [(repo, "main")]
 
 
 def test_an_unknown_repo_is_a_404(client: TestClient) -> None:

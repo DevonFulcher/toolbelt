@@ -61,6 +61,7 @@ class PushedViews:
             False,
             None,
         ),
+        behind_base: Callable[[int, str], api.BehindBaseInfo | None] = lambda *_: None,
         review_progress: Callable[
             [Sequence[ProgressRequest]], dict[tuple[int, str], api.ReviewProgress]
         ] = lambda _: {},
@@ -78,6 +79,7 @@ class PushedViews:
         self._opening_pr = opening_pr
         self._set_parent = set_parent
         self._remove = remove
+        self._behind_base = behind_base
         self._review_progress = review_progress
         self._working_hours = working_hours
         self._repo_slug = repo_slug
@@ -129,6 +131,7 @@ class PushedViews:
                 self.breakdowns,
                 self._set_parent,
                 self._remove,
+                self._behind_base,
                 self._review_progress,
             )
         finally:

@@ -37,6 +37,7 @@ import { AcknowledgeButton, AcknowledgeComments } from "./AcknowledgeControls";
 import { DecisionsDialog } from "./DecisionsDialog";
 import { RefreshButton } from "./RefreshButton";
 import { ParkControls } from "./ParkControls";
+import { BehindBaseControls } from "./BehindBaseControls";
 import { RemoveBranchControls } from "./RemoveBranchControls";
 import { ReviewProgressBar } from "./ReviewProgressBar";
 import { SetParentControls } from "./SetParentControls";
@@ -316,6 +317,7 @@ export const Card = memo(
             )}{" "}
             <div className="branch-actions">
               <ReviewInToolbeltLink id={id} />
+              {extras?.behind_base && !branch.removed && <BehindBaseControls id={id} info={extras.behind_base} />}
               {extras?.set_parent && <SetParentControls id={id} name={branch.name} info={extras.set_parent} />}
               {extras?.remove && <RemoveBranchControls id={id} name={branch.name} info={extras.remove} />}
             </div>

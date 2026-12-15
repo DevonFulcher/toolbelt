@@ -46,7 +46,7 @@ import contextlib
 import functools
 import json
 import time
-from collections.abc import AsyncIterator, Callable, Hashable, Sequence
+from collections.abc import AsyncIterator, Callable, Hashable, Mapping, Sequence
 from dataclasses import asdict, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -130,6 +130,16 @@ from toolbelt.ui.aggregate_feed import (
     page_runner,
     read_history,
 )
+from toolbelt.ui.behind_base import (
+    REVIEW_FETCH_MAX_AGE_SECONDS,
+    BehindBaseFeed,
+    BehindRequest,
+    SyncBaseOutcome,
+    SyncBaseTracker,
+    behind_base_info,
+    run_toolbelt_sync_base,
+    stack_trunk,
+)
 from toolbelt.ui.claims_feed import (
     CLAIMS_TICK_SECONDS,
     SPAN_MAX_GAP,
@@ -189,6 +199,7 @@ from toolbelt.ui.merge_queue_git import (
     is_sync_merge,
     pr_merge_state,
 )
+from toolbelt.ui.merge_queue_pause import PauseHours, pause_hours_for
 from toolbelt.ui.merge_without_review import allows_merge_without_review
 from toolbelt.ui.next_action import (
     BLOCKED,
@@ -243,11 +254,11 @@ from toolbelt.ui.review_submit import (
     ReviewTarget,
 )
 from toolbelt.ui.review_viewed import (
-    DEFAULT_BASE,
     ProgressRequest,
     ReviewProgressFeed,
     ViewedStore,
     default_review_viewed_path,
+    diff_base,
     review_finished,
     review_gap,
 )
@@ -808,10 +819,13 @@ def create_app(
     publisher: PublishRunner = publish_pr,
     set_parenter: Callable[[Path, str], SetParentOutcome] = run_toolbelt_set_parent,
     remover: Callable[[RemoveRequest], RemoveOutcome] = run_toolbelt_remove,
+    base_syncer: Callable[[Path], SyncBaseOutcome] = run_toolbelt_sync_base,
+    behind_feed: BehindBaseFeed | None = None,
     worktree_of: Callable[[Path, str], Path | None] = checked_out_worktree,
     github: GithubRequests | None = None,
     slack_settings: SlackConfig | None = None,
     merge_without_review: Sequence[str] = (),
+    merge_queue_pause: Mapping[str, PauseHours | None] | None = None,
     review_progress_feed: ReviewProgressFeed | None = None,
     slack_proxy: SlackProxy | None = None,
     merge_queue_tick: float = DEFAULT_MERGE_QUEUE_TICK_SECONDS,
@@ -846,7 +860,9 @@ def create_app(
     Slack is off and a task's next action ignores it; see ``slack_config.py``);
     ``merge_without_review`` lists the repos with a no-review policy, whose open
     PRs the Merge button may merge whatever their next action is (see
-    ``merge_without_review.py``); ``slack_proxy`` posts the messages (default: a Haiku session, see
+    ``merge_without_review.py``); ``merge_queue_pause`` the per-repo hours the merge
+    queue is paused (a repo that is not listed keeps the default; see
+    ``merge_queue_pause.py``); ``slack_proxy`` posts the messages (default: a Haiku session, see
     ``slack_proxy.py``); ``merge_queue_tick`` is how often queued merges are
     checked (see ``merge_queue.py``).
     ``github`` is the client every GitHub request goes through (default: one
@@ -1294,6 +1310,42 @@ def create_app(
 
     removals = RemoveTracker(runner=remover, changed=remove_changed)
 
+    def behind_requests() -> list[BehindRequest]:
+        """Every tracked branch with the base its stack hangs off."""
+        store = StackStore(default_db_path())
+        try:
+            found = []
+            for repo in store.repos():
+                parents = store.all_parents(repo.id)
+                for name in parents:
+                    trunk = stack_trunk(parents, name)
+                    if trunk is not None:
+                        found.append(
+                            BehindRequest(
+                                repo_id=repo.id,
+                                repo_path=repo.path,
+                                branch=name,
+                                base=trunk.removeprefix("origin/"),
+                            )
+                        )
+            return found
+        finally:
+            store.close()
+
+    behind = behind_feed or BehindBaseFeed(
+        requests=behind_requests, changed=lambda: views.notify("extras")
+    )
+
+    def base_sync_changed() -> None:
+        """A sync with the base started or ended: tell the card, and publish
+        the stack's branches when the command has moved them."""
+        views.notify("extras")
+        watcher.check()
+
+    base_syncs = SyncBaseTracker(
+        runner=base_syncer, settled=behind.refresh, changed=base_sync_changed
+    )
+
     def _repo_paths() -> dict[int, Path]:
         store = StackStore(default_db_path())
         try:
@@ -1327,7 +1379,7 @@ def create_app(
         """Why the branch's review is not finished (``None``: it is), read at
         its current tips: the gate before a PR is opened or published. Runs
         git, so not on the event loop."""
-        base = _all_parents(repo_id).get(branch) or DEFAULT_BASE
+        base = diff_base(_all_parents(repo_id), branch)
         return review_gap(
             review_progress.progress_now(ProgressRequest(repo_id, branch, base))
         )
@@ -1350,6 +1402,7 @@ def create_app(
         ),
         set_parent=set_parents.state,
         remove=removals.state,
+        behind_base=behind_base_info(behind, base_syncs),
         review_progress=tracked_review_progress,
         working_hours=working_hours,
         estimate_hub=estimate_hub,
@@ -1866,6 +1919,9 @@ def create_app(
         land=land_queued,
         wall_clock=wall_clock,
         local_clock=local_clock,
+        pause_hours=lambda repo_id: pause_hours_for(
+            merge_queue_pause or {}, slug_of_repo(repo_id)
+        ),
         changed=publish_slack,
         tick=merge_queue_tick,
     )
@@ -1964,7 +2020,17 @@ def create_app(
             ) from error
 
     def reviewed_diffs(repo: Path, base: str, branch: str) -> list[FileDiff]:
-        return RevisionPair.resolve(repo, base=base, head=branch).file_diffs()
+        tracked = next(
+            (
+                set(_all_parents(r))
+                for r, path, _ in _registered_repos()
+                if path == repo
+            ),
+            set(),
+        )
+        return RevisionPair.resolve(
+            repo, base=base, head=branch, base_is_trunk=base not in tracked
+        ).file_diffs()
 
     def review_changed(key: BranchKey) -> None:
         """A branch's personal review changed (a verdict, its PR opening)."""
@@ -2077,6 +2143,7 @@ def create_app(
             tasks.append(asyncio.create_task(bump_watcher.run()))
         tasks.append(asyncio.create_task(merge_queue.run()))
         tasks.append(asyncio.create_task(sibling_conflicts.run()))
+        tasks.append(asyncio.create_task(behind.run(hub)))
         tasks.append(asyncio.create_task(task_status_sync.run()))
         try:
             yield
@@ -2121,7 +2188,14 @@ def create_app(
     app.state.github = requests
     app.state.views = views
     app.state.review_progress = review_progress
-    app.include_router(review_router(review_sessions))
+    app.include_router(
+        review_router(
+            review_sessions,
+            fetch_base=lambda repo, base: behind.fetch_base(
+                repo, base, max_age=REVIEW_FETCH_MAX_AGE_SECONDS
+            ),
+        )
+    )
 
     def review_viewed_changed(repo_id: int, head: str) -> None:
         hub.publish("review_viewed", {"repo_id": repo_id, "head": head})
@@ -2511,6 +2585,35 @@ def create_app(
                 status_code=409, detail="Its parent is already being set."
             )
         return {"setting": True}
+
+    @app.post("/api/sync-base", status_code=202)
+    async def sync_with_base(body: api.SyncBaseRequest) -> dict[str, bool]:
+        """Merge the base branch into the branch's stack and push, with
+        `toolbelt git sync --merge-base-branch` run in the branch's worktree
+        in the background: the card reads ``syncing`` until done, and the
+        command's reason for stopping (a conflict, a stack branch with no
+        worktree) is its ``notice``."""
+        repo_id, name = branch_ref(body.id)
+        parents = await asyncio.to_thread(_all_parents, repo_id)
+        if name not in parents:
+            raise HTTPException(status_code=404, detail="no such branch")
+        repo_path = await asyncio.to_thread(_repo_path, repo_id)
+        if repo_path is None:
+            raise HTTPException(status_code=404, detail="no such repo")
+        worktree = await asyncio.to_thread(worktree_of, repo_path, name)
+        if worktree is None:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"'{name}' is not checked out in any worktree: "
+                    "`toolbelt git sync` runs in the branch's worktree."
+                ),
+            )
+        if removals.state(repo_id, name)[0]:
+            raise HTTPException(status_code=409, detail="It is being removed.")
+        if not base_syncs.start(repo_id, name, worktree=worktree):
+            raise HTTPException(status_code=409, detail="It is already syncing.")
+        return {"syncing": True}
 
     @app.post("/api/remove-branch", status_code=202)
     async def remove_branch(body: api.RemoveBranchRequest) -> dict[str, bool]:
