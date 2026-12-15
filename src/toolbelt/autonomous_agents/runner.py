@@ -39,7 +39,13 @@ from toolbelt.autonomous_agents.instructions import (
     report_summary,
     report_verdict,
 )
-from toolbelt.autonomous_agents.limits import IMPLEMENT, VALIDATE, WORK, AgentLimits
+from toolbelt.autonomous_agents.limits import (
+    ACT,
+    IMPLEMENT,
+    VALIDATE,
+    WORK,
+    AgentLimits,
+)
 from toolbelt.decisions.book import DecisionBook
 from toolbelt.decisions.model import (
     Decision as AskedDecision,
@@ -76,6 +82,10 @@ VALIDATE_TOOLS = [tool for tool in ALLOWED_TOOLS if tool not in ("Edit", "Write"
 DISALLOWED_TOOLS = ["Task", "WebFetch", "WebSearch", "NotebookEdit"]
 #: An implement run also uses the user's skills (see ``_options``).
 IMPLEMENT_TOOLS = [*ALLOWED_TOOLS, "Skill"]
+#: An act run asks its questions in the chat (its message), not with
+#: ``propose_decisions``: a question left that way would never be resumed, as it
+#: belongs to no branch.
+ACT_TOOLS = [tool for tool in IMPLEMENT_TOOLS if not tool.startswith("mcp__")]
 #: Longest summary kept on a run.
 SUMMARY_LIMIT = 4000
 #: A working run's progress (turns, cost, what it is doing) is saved this often
@@ -198,15 +208,23 @@ class AgentRunner:
         return StackStore(self._db_path())
 
     def _model_for(self, trigger: str) -> str:
-        return (
-            self._limits.implement_model
-            if trigger in (IMPLEMENT, WORK)
-            else self._limits.model
-        )
+        match trigger:
+            case "act":
+                return self._limits.act_model
+            case "implement" | "work":
+                return self._limits.implement_model
+            case _:
+                return self._limits.model
 
     def _caps(self, trigger: str, *, chat: bool = False) -> RunCaps:
         """The caps of a run for ``trigger``; a chat turn has its own."""
         limits = self._limits
+        # An act run is a chat from its first message: each of its turns has
+        # the act caps.
+        if trigger == ACT:
+            return RunCaps(
+                limits.act_run_usd, limits.act_run_turns, limits.act_timeout_seconds
+            )
         if chat and trigger != WORK:
             return RunCaps(
                 limits.chat_turn_usd,
@@ -303,7 +321,8 @@ class AgentRunner:
         resuming: bool = False,
         chat: bool = False,
     ) -> Any:
-        implementing = decision.trigger in (IMPLEMENT, WORK)
+        acting = decision.trigger == ACT
+        implementing = decision.trigger in (IMPLEMENT, WORK, ACT)
         caps = self._caps(decision.trigger, chat=chat)
         return ClaudeAgentOptions(
             model=self._model_for(decision.trigger),
@@ -312,6 +331,8 @@ class AgentRunner:
             max_budget_usd=caps.usd,
             allowed_tools=VALIDATE_TOOLS
             if decision.trigger == VALIDATE
+            else ACT_TOOLS
+            if acting
             else IMPLEMENT_TOOLS
             if implementing
             else ALLOWED_TOOLS,
@@ -327,9 +348,13 @@ class AgentRunner:
                 "preset": "claude_code",
                 "append": build_instructions(decision, self._limits),
             },
-            mcp_servers={
+            mcp_servers={}
+            if acting
+            else {
                 DECISIONS_SERVER: self._decisions_server(decision, run_id, session_id)
             },
+            # The recommendation may concern the user's own configuration.
+            add_dirs=[str(Path.home() / ".claude")] if acting else [],
             # A resumed run continues the earlier run's session.
             resume=session_id if resuming else None,
             session_id=None if resuming else session_id,

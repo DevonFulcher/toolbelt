@@ -1,6 +1,6 @@
 // The Self view: a daily agent reads the last 24 hours of your interactive and
-// autonomous agent sessions and adds a finding to the table: themes,
-// frustrations, unproductivity and a recommendation. The server pushes the data
+// autonomous agent sessions and adds a finding to the table: what worked well,
+// what did not work well in the system's behavior, and a recommendation. The server pushes the data
 // whenever it changes (a review starting, ending or adding a finding); the page
 // fetches it on opening, in case an event was missed meanwhile.
 import { useCallback, useEffect, useState } from "react";
@@ -9,6 +9,7 @@ import type { SelfFinding, SelfReview } from "../api/generated";
 import { formatAbsolute } from "../logic/format";
 import type { Counts } from "../store/selectors";
 import { useApp, useAppStore } from "../store/StoreContext";
+import { ActOnFinding } from "./ActOnFinding";
 import { ChatLink } from "./AgentsView";
 import { FilterBar } from "./FilterBar";
 import { Markdown } from "./runChat/Markdown";
@@ -115,9 +116,8 @@ function FindingsTable({ findings }: { findings: SelfFinding[] }) {
       <thead>
         <tr>
           <th>Date</th>
-          <th>Themes</th>
-          <th>Frustrations</th>
-          <th>Unproductivity</th>
+          <th>Worked well</th>
+          <th>Did not work well</th>
           <th>Recommendation</th>
         </tr>
       </thead>
@@ -130,16 +130,14 @@ function FindingsTable({ findings }: { findings: SelfFinding[] }) {
               {finding.run_id && <ChatLink runId={finding.run_id} />}
             </td>
             <td>
-              <Items items={finding.themes} />
+              <Items items={finding.worked_well} />
             </td>
             <td>
-              <Items items={finding.frustrations} />
-            </td>
-            <td>
-              <Items items={finding.unproductivity} />
+              <Items items={finding.did_not_work} />
             </td>
             <td className="self-recommendation">
               <Markdown text={finding.recommendation} />
+              <ActOnFinding finding={finding} />
             </td>
           </tr>
         ))}

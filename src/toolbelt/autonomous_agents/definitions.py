@@ -14,6 +14,7 @@ from toolbelt.autonomous_agents.limits import AgentLimits
 from toolbelt.autonomous_agents.proposer import DISALLOWED_TOOLS as PROPOSER_DISALLOWED
 from toolbelt.autonomous_agents.reflector import REFLECT_DISALLOWED_TOOLS
 from toolbelt.autonomous_agents.runner import (
+    ACT_TOOLS,
     ALLOWED_TOOLS,
     DISALLOWED_TOOLS,
     IMPLEMENT_TOOLS,
@@ -48,7 +49,7 @@ class AgentDefinition:
     #: that records no run).
     id: str
     name: str
-    does: str
+    description: str
     #: ``None``: every tool not in ``tools_disallowed`` (the user's MCP servers
     #: are whatever is installed).
     tools_allowed: tuple[str, ...] | None
@@ -81,11 +82,13 @@ def _implement_caps(limits: AgentLimits) -> AgentCaps:
     )
 
 
-def _pr_run(trigger: str, name: str, does: str, limits: AgentLimits) -> AgentDefinition:
+def _pr_run(
+    trigger: str, name: str, description: str, limits: AgentLimits
+) -> AgentDefinition:
     return AgentDefinition(
         id=trigger,
         name=name,
-        does=does,
+        description=description,
         tools_allowed=tuple(ALLOWED_TOOLS),
         tools_disallowed=tuple(DISALLOWED_TOOLS),
         read_only=False,
@@ -131,7 +134,7 @@ def agent_definitions(limits: AgentLimits) -> list[AgentDefinition]:
         AgentDefinition(
             id="validate",
             name="Validate",
-            does="Reviews a branch that has no PR yet for correctness, design "
+            description="Reviews a branch that has no PR yet for correctness, design "
             "and fit with the repo, and gives a verdict (approve or changes).",
             tools_allowed=tuple(VALIDATE_TOOLS),
             tools_disallowed=tuple(DISALLOWED_TOOLS),
@@ -147,7 +150,7 @@ def agent_definitions(limits: AgentLimits) -> list[AgentDefinition]:
         AgentDefinition(
             id="review",
             name="Review comment",
-            does="Answers a comment you leave on a branch's diff in the Review "
+            description="Answers a comment you leave on a branch's diff in the Review "
             "view from the code, and makes the change when the comment asks "
             "for one. Later comments continue the same session.",
             tools_allowed=tuple(ALLOWED_TOOLS),
@@ -169,7 +172,7 @@ def agent_definitions(limits: AgentLimits) -> list[AgentDefinition]:
         AgentDefinition(
             id="work",
             name="Chat on a task",
-            does="Works with you in a chat on one task (a work item) in a "
+            description="Works with you in a chat on one task (a work item) in a "
             "worktree made for it, reports to the item with `tt work`, and "
             "files follow-up work it finds.",
             tools_allowed=tuple(IMPLEMENT_TOOLS),
@@ -187,7 +190,7 @@ def agent_definitions(limits: AgentLimits) -> list[AgentDefinition]:
         AgentDefinition(
             id="implement",
             name="Implement",
-            does="Implements an approved proposal on a new stacked branch, runs "
+            description="Implements an approved proposal on a new stacked branch, runs "
             "the repo's checks and commits. It opens no PR: you review the "
             "branch first.",
             tools_allowed=tuple(IMPLEMENT_TOOLS),
@@ -204,7 +207,7 @@ def agent_definitions(limits: AgentLimits) -> list[AgentDefinition]:
         AgentDefinition(
             id="ticket",
             name="Create ticket",
-            does="Creates the one Jira ticket for an approved proposal with "
+            description="Creates the one Jira ticket for an approved proposal with "
             "your Jira MCP server and answers its key.",
             tools_allowed=None,
             tools_disallowed=tuple(TICKET_DISALLOWED_TOOLS),
@@ -221,7 +224,7 @@ def agent_definitions(limits: AgentLimits) -> list[AgentDefinition]:
         AgentDefinition(
             id="propose",
             name="Propose",
-            does="Reads your systems (Jira, GitHub, Slack and the like) and "
+            description="Reads your systems (Jira, GitHub, Slack and the like) and "
             "proposes software work worth doing, as structured proposals.",
             tools_allowed=None,
             tools_disallowed=tuple(PROPOSER_DISALLOWED),
@@ -243,7 +246,7 @@ def agent_definitions(limits: AgentLimits) -> list[AgentDefinition]:
         AgentDefinition(
             id="curate",
             name="Curate guidelines",
-            does="Rewrites the guidelines the proposer follows from every "
+            description="Rewrites the guidelines the proposer follows from every "
             "proposal you approved or declined.",
             tools_allowed=None,
             tools_disallowed=tuple(PROPOSER_DISALLOWED),
@@ -260,7 +263,7 @@ def agent_definitions(limits: AgentLimits) -> list[AgentDefinition]:
         AgentDefinition(
             id="classify",
             name="Classify comment authors",
-            does="Judges whether review comments on a PR were written by a "
+            description="Judges whether review comments on a PR were written by a "
             "person or an AI, so the card counts bots' comments right.",
             tools_allowed=(),
             tools_disallowed=(),
@@ -282,9 +285,10 @@ def agent_definitions(limits: AgentLimits) -> list[AgentDefinition]:
         AgentDefinition(
             id="reflect",
             name="Self review",
-            does="Reads a digest of the last 24 hours of interactive and "
-            "autonomous sessions and adds a finding (themes, frustrations, "
-            "unproductivity, recommendation) to the Self tab.",
+            description="Reads a digest of the last 24 hours of interactive and "
+            "autonomous sessions and adds a finding (what worked well and "
+            "what did not in the system's behavior, with evidence, and one "
+            "recommended change) to the Self tab.",
             tools_allowed=(),
             tools_disallowed=tuple(REFLECT_DISALLOWED_TOOLS),
             read_only=True,
@@ -299,6 +303,29 @@ def agent_definitions(limits: AgentLimits) -> list[AgentDefinition]:
             ),
             later_turn_caps=None,
             instructions=REFLECT_INSTRUCTIONS,
+            instructions_note=None,
+        ),
+        AgentDefinition(
+            id="act",
+            name="Act on a finding",
+            description="Carries out the recommendation of a Self finding: it may "
+            "read and change files and run commands (in the toolbelt checkout "
+            "to start with, and in your own configuration when the "
+            "recommendation needs it), follows each repo's rules, does nothing "
+            "outside the recommendation and stops with a short report. A chat "
+            "you can steer by message.",
+            tools_allowed=tuple(ACT_TOOLS),
+            tools_disallowed=tuple(DISALLOWED_TOOLS),
+            read_only=False,
+            started_by=StartedBy.ON_DEMAND,
+            started_text="By hand, with Act on this on a finding of the Self tab "
+            "(never automatically).",
+            model=limits.act_model,
+            caps=AgentCaps(
+                limits.act_run_usd, limits.act_run_turns, limits.act_timeout_seconds
+            ),
+            later_turn_caps=None,
+            instructions=template_for("act"),
             instructions_note=None,
         ),
     ]

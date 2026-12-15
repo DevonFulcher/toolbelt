@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from toolbelt.autonomous_agents.actor import RETRYABLE_STATES
 from toolbelt.autonomous_agents.eligibility import MANUAL_IGNORES, Reason
 from toolbelt.autonomous_agents.reflector import REFLECT, WINDOW, ReflectRunner
 from toolbelt.git.stack.store import AgentRun, StackStore
@@ -110,6 +111,18 @@ class SelfFeed:
             await self._sleep(self._tick)
 
 
+def _act(run: AgentRun) -> api.SelfAct:
+    return api.SelfAct(
+        run_id=run.run_id,
+        state=run.state,  # type: ignore[arg-type]
+        summary=run.summary,
+        error=run.error,
+        started_at=run.started_at.isoformat(),
+        ended_at=run.ended_at.isoformat() if run.ended_at else None,
+        can_retry=run.state in RETRYABLE_STATES,
+    )
+
+
 def build_self_review(
     *,
     db_path: Callable[[], Path],
@@ -121,6 +134,7 @@ def build_self_review(
     store = StackStore(db_path())
     try:
         findings = store.findings()
+        acts = store.finding_act_runs()
         last = next((r for r in store.agent_runs() if r.trigger == REFLECT), None)
     finally:
         store.close()
@@ -142,12 +156,12 @@ def build_self_review(
                 id=f.id,
                 created_at=f.created_at,
                 period=f.content.period,
-                themes=list(f.content.themes),
-                frustrations=list(f.content.frustrations),
-                unproductivity=list(f.content.unproductivity),
+                worked_well=list(f.content.worked_well),
+                did_not_work=list(f.content.did_not_work),
                 recommendation=f.content.recommendation,
                 run_id=f.run_id,
                 model=f.model,
+                act=_act(acts[f.id]) if f.id in acts else None,
             )
             for f in findings
         ],

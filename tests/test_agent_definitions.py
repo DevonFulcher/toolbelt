@@ -23,6 +23,7 @@ def test_every_trigger_a_run_is_recorded_under_has_a_definition():
         "propose",
         "curate",
         "reflect",
+        "act",
     } <= set(ids)
 
 
@@ -35,6 +36,10 @@ def test_models_and_caps_come_from_the_limits():
     assert by_id["work"].model == "m-impl"
     assert by_id["fix_ci"].caps.usd == 0.75
     assert by_id["fix_ci"].caps.turns == 40
+    assert by_id["act"].model == limits.act_model
+    assert by_id["act"].caps.usd == limits.act_run_usd
+    assert by_id["act"].started_by is StartedBy.ON_DEMAND
+    assert not by_id["act"].read_only
     assert by_id["classify"].model == limits.classify_model
 
 

@@ -35,7 +35,8 @@ export type AgentTrigger =
   | "curate"
   | "reflect"
   | "work"
-  | "review";
+  | "review"
+  | "act";
 export type ValidateResult = "pass" | "fail";
 export type AgentRunState =
   "running" | "succeeded" | "failed" | "timed_out" | "cap_reached" | "stopped" | "abandoned" | "deciding";
@@ -302,7 +303,7 @@ export interface AgentDefinitions {
  */
 export interface AgentDefinition {
   caps: AgentCaps;
-  does: string;
+  description: string;
   id: string;
   instructions: string | null;
   instructions_note: string | null;
@@ -1606,19 +1607,32 @@ export interface SelfReview {
   status: string;
 }
 /**
- * One daily self-review: a report on the user's work with agents over a
- * period, with a recommendation (markdown).
+ * One daily self-review: a report on how the system behaved over a
+ * period (what worked well, what did not), with a recommendation (markdown).
  */
 export interface SelfFinding {
+  act: SelfAct | null;
   created_at: string;
-  frustrations: string[];
+  did_not_work: string[];
   id: string;
   model: string;
   period: string;
   recommendation: string;
   run_id: string | null;
-  themes: string[];
-  unproductivity: string[];
+  worked_well: string[];
+}
+/**
+ * The act run that carries out a finding's recommendation (the latest run
+ * of its chat).
+ */
+export interface SelfAct {
+  can_retry: boolean;
+  ended_at: string | null;
+  error: string | null;
+  run_id: string;
+  started_at: string;
+  state: AgentRunState;
+  summary: string | null;
 }
 /**
  * The spend ledger was read again: the Spend view's data for each of its

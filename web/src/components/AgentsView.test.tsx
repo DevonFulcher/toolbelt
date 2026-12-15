@@ -15,7 +15,7 @@ const DEFINITIONS: AgentDefinitions = {
     {
       id: "fix_ci",
       name: "Fix / re-run CI",
-      does: "Fixes failing checks.",
+      description: "Fixes failing checks.",
       tools_allowed: ["Bash", "Read"],
       tools_disallowed: ["Task"],
       read_only: false,
@@ -30,7 +30,7 @@ const DEFINITIONS: AgentDefinitions = {
     {
       id: "propose",
       name: "Propose",
-      does: "Proposes work.",
+      description: "Proposes work.",
       tools_allowed: null,
       tools_disallowed: ["Bash"],
       read_only: true,

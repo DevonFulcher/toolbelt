@@ -3,6 +3,7 @@ agent (with a fake model), when the feed starts one and ``/api/self``."""
 
 import asyncio
 import json
+import sqlite3
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -13,6 +14,7 @@ from fastapi.testclient import TestClient
 
 from toolbelt.autonomous_agents.limits import AgentLimits
 from toolbelt.autonomous_agents.reflector import ReflectRunner
+from toolbelt.git.stack import store as store_module
 from toolbelt.git.stack.store import AgentRun, StackStore, TokenCounts
 from toolbelt.self_review.digest import TranscriptDigester
 from toolbelt.self_review.model import FindingContent, InvalidFinding
@@ -25,9 +27,8 @@ NOW = datetime(2026, 12, 15, 12, 0, tzinfo=UTC)
 REPORT = {
     "summary": "Quiet day with one retry loop.",
     "period": "2026-12-14 12:00 to 2026-12-15 12:00 UTC",
-    "themes": ["UI work on toolbelt"],
-    "frustrations": ["Had to repeat the restart rule"],
-    "unproductivity": ["pnpm test ran six times"],
+    "worked_well": ["The validate run on devon/a passed in 4 turns for $0.30"],
+    "did_not_work": ["Had to repeat the restart rule", "pnpm test ran six times"],
     "recommendation": "Add the restart rule to **AGENTS.md**.",
 }
 
@@ -110,13 +111,19 @@ def busy_session(at: datetime) -> list[str]:
 def test_a_finding_is_read_from_the_json_line_that_ends_the_message():
     content = FindingContent.from_report(final_message(REPORT))
 
-    assert content.themes == ("UI work on toolbelt",)
+    assert content.worked_well == (
+        "The validate run on devon/a passed in 4 turns for $0.30",
+    )
     assert content.recommendation.startswith("Add the restart rule")
 
 
 @pytest.mark.parametrize(
     "message",
-    ["no json here", final_message({**REPORT, "themes": []}), final_message({"x": 1})],
+    [
+        "no json here",
+        final_message({**REPORT, "worked_well": [], "did_not_work": []}),
+        final_message({"x": 1}),
+    ],
 )
 def test_a_report_that_does_not_fit_is_refused(message):
     with pytest.raises(InvalidFinding):
@@ -270,7 +277,10 @@ def test_a_run_stores_the_finding_and_records_itself(tmp_path):
     assert (run.trigger, run.state, run.task_id) == ("reflect", "succeeded", "self")
     assert run.summary == "Quiet day with one retry loop."
     assert finding.run_id == run.run_id
-    assert finding.content.frustrations == ("Had to repeat the restart rule",)
+    assert finding.content.did_not_work == (
+        "Had to repeat the restart rule",
+        "pnpm test ran six times",
+    )
     options = rig.calls[0]["options"]
     assert options.setting_sources == [] and "Bash" in options.disallowed_tools
     assert "Fix the tab" in rig.calls[0]["prompt"]
@@ -402,3 +412,36 @@ def test_the_api_lists_findings_newest_first_and_run_now_adds_one(tmp_path):
     assert finding["run_id"] == response.json()["run_id"]
     assert body["last_run_state"] == "succeeded"
     assert body["running"] is False
+
+
+def test_findings_stored_with_themes_are_read_with_their_problems_as_did_not_work(
+    tmp_path,
+):
+    created = next(
+        i
+        for i, migration in enumerate(store_module._MIGRATIONS)
+        if any("CREATE TABLE self_findings" in s for s in migration)
+    )
+    before = store_module._MIGRATIONS[: created + 1]
+    db = tmp_path / "stacks.db"
+    with sqlite3.connect(db) as conn:
+        for migration in before:
+            for statement in migration:
+                conn.execute(statement)
+        conn.execute(f"PRAGMA user_version = {len(before)}")
+        conn.execute(
+            "INSERT INTO self_findings (id, created_at, period, themes, "
+            "frustrations, unproductivity, recommendation, run_id, model) "
+            "VALUES ('old', '2026-12-14T12:00:00+00:00', 'p', '[\"t\"]', "
+            "'[\"pushed back\"]', '[\"six retries\"]', 'rec', NULL, 'm')"
+        )
+
+    s = StackStore(db)
+    try:
+        (finding,) = s.findings()
+    finally:
+        s.close()
+
+    assert finding.content.worked_well == ()
+    assert finding.content.did_not_work == ("pushed back", "six retries")
+    assert finding.content.recommendation == "rec"

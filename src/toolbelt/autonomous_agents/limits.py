@@ -45,6 +45,11 @@ WORK = "work"
 #: one of ``TRIGGERS``: only a person starts it.
 REVIEW_CHAT = "review"
 
+#: The trigger recorded for a run that carries out a Self finding's
+#: recommendation (``autonomous_agents.actor``). Not one of ``TRIGGERS``: only
+#: the Act on this button on the Self tab starts it, never a feed.
+ACT = "act"
+
 
 class AgentLimits(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -66,6 +71,13 @@ class AgentLimits(BaseModel):
     reflect_run_usd: float = Field(default=1.0, gt=0)
     reflect_run_turns: int = Field(default=3, gt=0)
     reflect_timeout_seconds: int = Field(default=10 * 60, gt=0)
+    #: An act run carries out a Self finding's recommendation (it may change
+    #: files and run commands, like an implement run) and is a chat the user can
+    #: steer, so each turn gets these caps.
+    act_model: str = "claude-sonnet-5-5"
+    act_run_usd: float = Field(default=3.0, gt=0)
+    act_run_turns: int = Field(default=120, gt=0)
+    act_timeout_seconds: int = Field(default=45 * 60, gt=0)
     #: A worker run implements an approved proposal on a new branch.
     implement_model: str = "claude-sonnet-5-5"
     implement_run_usd: float = Field(default=3.0, gt=0)

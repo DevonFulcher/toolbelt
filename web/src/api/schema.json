@@ -224,7 +224,7 @@
         "caps": {
           "$ref": "#/$defs/AgentCaps"
         },
-        "does": {
+        "description": {
           "type": "string"
         },
         "id": {
@@ -303,7 +303,7 @@
       "required": [
         "id",
         "name",
-        "does",
+        "description",
         "tools_allowed",
         "tools_disallowed",
         "read_only",
@@ -641,7 +641,8 @@
         "curate",
         "reflect",
         "work",
-        "review"
+        "review",
+        "act"
       ],
       "type": "string"
     },
@@ -7249,14 +7250,83 @@
       "title": "RunUsage",
       "type": "object"
     },
+    "SelfAct": {
+      "additionalProperties": false,
+      "description": "The act run that carries out a finding's recommendation (the latest run\nof its chat).",
+      "properties": {
+        "can_retry": {
+          "type": "boolean"
+        },
+        "ended_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "error": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "started_at": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/AgentRunState"
+        },
+        "summary": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "run_id",
+        "state",
+        "summary",
+        "error",
+        "started_at",
+        "ended_at",
+        "can_retry"
+      ],
+      "title": "SelfAct",
+      "type": "object"
+    },
     "SelfFinding": {
       "additionalProperties": false,
-      "description": "One daily self-review: a report on the user's work with agents over a\nperiod, with a recommendation (markdown).",
+      "description": "One daily self-review: a report on how the system behaved over a\nperiod (what worked well, what did not), with a recommendation (markdown).",
       "properties": {
+        "act": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SelfAct"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "created_at": {
           "type": "string"
         },
-        "frustrations": {
+        "did_not_work": {
           "items": {
             "type": "string"
           },
@@ -7284,13 +7354,7 @@
             }
           ]
         },
-        "themes": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "unproductivity": {
+        "worked_well": {
           "items": {
             "type": "string"
           },
@@ -7301,12 +7365,12 @@
         "id",
         "created_at",
         "period",
-        "themes",
-        "frustrations",
-        "unproductivity",
+        "worked_well",
+        "did_not_work",
         "recommendation",
         "run_id",
-        "model"
+        "model",
+        "act"
       ],
       "title": "SelfFinding",
       "type": "object"

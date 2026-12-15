@@ -929,7 +929,7 @@ _MIGRATIONS: list[tuple[str, ...]] = [
         # agents (see ``toolbelt.self_review``). A row is never edited or
         # deleted. ``created_at`` is the end of the period the finding covers;
         # ``themes``, ``frustrations`` and ``unproductivity`` are JSON lists of
-        # text; ``run_id`` is the run that wrote it.
+        # text (later replaced, see below); ``run_id`` is the run that wrote it.
         """
         CREATE TABLE self_findings (
             id TEXT PRIMARY KEY,
@@ -944,6 +944,31 @@ _MIGRATIONS: list[tuple[str, ...]] = [
         )
         """,
         "CREATE INDEX self_findings_by_created ON self_findings (created_at)",
+    ),
+    (
+        # A finding reports what worked well and what did not (JSON lists of
+        # text) instead of themes, frustrations and unproductivity. Existing
+        # rows keep their frustrations and unproductivity as ``did_not_work``.
+        "ALTER TABLE self_findings ADD COLUMN worked_well TEXT NOT NULL DEFAULT '[]'",
+        "ALTER TABLE self_findings ADD COLUMN did_not_work TEXT NOT NULL DEFAULT '[]'",
+        """
+        UPDATE self_findings SET did_not_work = (
+            SELECT json_group_array(value) FROM (
+                SELECT value FROM json_each(self_findings.frustrations)
+                UNION ALL
+                SELECT value FROM json_each(self_findings.unproductivity)
+            )
+        )
+        """,
+        "ALTER TABLE self_findings DROP COLUMN themes",
+        "ALTER TABLE self_findings DROP COLUMN frustrations",
+        "ALTER TABLE self_findings DROP COLUMN unproductivity",
+    ),
+    (
+        # The act run (``agent_runs.run_id``) that carried out the finding's
+        # recommendation, when the user pressed Act on this (``NULL``: none yet;
+        # a later run replaces an earlier one that failed).
+        "ALTER TABLE self_findings ADD COLUMN act_run_id TEXT",
     ),
 ]
 
@@ -1504,9 +1529,8 @@ def _finding(r: sqlite3.Row) -> Finding:
         created_at=r["created_at"],
         content=FindingContent(
             period=r["period"],
-            themes=tuple(json.loads(r["themes"])),
-            frustrations=tuple(json.loads(r["frustrations"])),
-            unproductivity=tuple(json.loads(r["unproductivity"])),
+            worked_well=tuple(json.loads(r["worked_well"])),
+            did_not_work=tuple(json.loads(r["did_not_work"])),
             recommendation=r["recommendation"],
         ),
         run_id=r["run_id"],
@@ -2903,16 +2927,15 @@ class StackStore:
         content = finding.content
         with self._write() as conn:
             conn.execute(
-                "INSERT INTO self_findings (id, created_at, period, themes, "
-                "frustrations, unproductivity, recommendation, run_id, model) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO self_findings (id, created_at, period, worked_well, "
+                "did_not_work, recommendation, run_id, model) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     finding.id,
                     finding.created_at,
                     content.period,
-                    json.dumps(list(content.themes)),
-                    json.dumps(list(content.frustrations)),
-                    json.dumps(list(content.unproductivity)),
+                    json.dumps(list(content.worked_well)),
+                    json.dumps(list(content.did_not_work)),
                     content.recommendation,
                     finding.run_id,
                     finding.model,
@@ -2925,6 +2948,35 @@ class StackStore:
             "SELECT * FROM self_findings ORDER BY created_at DESC, rowid DESC"
         ).fetchall()
         return [_finding(r) for r in rows]
+
+    def get_finding(self, finding_id: str) -> Finding | None:
+        row = self._conn.execute(
+            "SELECT * FROM self_findings WHERE id = ?", (finding_id,)
+        ).fetchone()
+        return _finding(row) if row else None
+
+    def set_finding_act_run(self, finding_id: str, run_id: str) -> None:
+        """Record the act run that carries out the finding's recommendation."""
+        with self._write() as conn:
+            conn.execute(
+                "UPDATE self_findings SET act_run_id = ? WHERE id = ?",
+                (run_id, finding_id),
+            )
+
+    def finding_act_runs(self) -> dict[str, AgentRun]:
+        """The latest run of the act chat of every finding that has one, by
+        finding id (a message sent to the chat is a later run of its session)."""
+        rows = self._conn.execute(
+            "SELECT f.id AS finding_id, r.* FROM self_findings f "
+            "JOIN agent_runs a ON a.run_id = f.act_run_id "
+            "JOIN agent_runs r ON r.run_id = ("
+            "SELECT run_id FROM agent_runs WHERE session_id IS a.session_id "
+            "ORDER BY started_at DESC, run_id LIMIT 1)"
+        ).fetchall()
+        return {row["finding_id"]: _agent_run(row) for row in rows}
+
+    def finding_act_run(self, finding_id: str) -> AgentRun | None:
+        return self.finding_act_runs().get(finding_id)
 
     def add_file_approval(
         self,

@@ -5,6 +5,7 @@ import json
 
 from toolbelt.autonomous_agents.dispatcher import Decision
 from toolbelt.autonomous_agents.limits import (
+    ACT,
     IMPLEMENT,
     REVIEW_CHAT,
     VALIDATE,
@@ -391,6 +392,42 @@ Do not use more than {turns} turns or about {minutes} minutes in one turn.
 """
 
 
+_ACT = """\
+You are an agent carrying out ONE recommendation for Devon Fulcher, in a chat: \
+he reads what you do and can steer you by message. The recommendation comes \
+from the daily self-review, a report on how the system around him (agents, \
+toolbelt, hooks, claims, instructions, tooling) behaved. It is in the first \
+message, with the finding it follows from. You start in {worktree}, the \
+checkout of the repo `{repo}`.
+
+The recommendation may concern this repo (its code, instructions or limits) or \
+Devon's own configuration (`~/.claude`: CLAUDE.md, skills, hooks, settings; \
+his dotfiles repo). You may read and change files and run commands wherever \
+the recommendation needs it. Follow the repository's and the user's own \
+guidance (the CLAUDE.md files and skills you have) exactly as an interactive \
+session would. In the toolbelt and dotfiles repos that means working directly \
+on `main` and committing with `toolbelt git save -m "<message>"`, never plain \
+git for it. Run the repo's checks for what you touched.
+
+Do only what the recommendation says. Do not act on anything else in the \
+finding or that you notice on the way: mention it in your report instead. If \
+the recommendation is unclear, already done, wrong given what you find, or \
+needs a choice only Devon can make, change nothing, say why and stop: he \
+answers in the chat. Where the guidance says to ask the user, or `toolbelt` \
+cannot do what you need and plain `git` would be the fallback, say so in your \
+message (name the exact command) and stop.
+
+Do not use more than {turns} turns or about {minutes} minutes in one turn.
+"""
+
+_ACT_REPORT = """\
+## When you finish
+
+Your last message must end with one line of JSON and nothing after it:
+
+{"summary": "<what you changed (files, commits) or why you did not act, and anything Devon should look at: plain text, at most 300 characters>", "acted": true or false, "needs_human": "<what a person must do, or an empty string>"}
+"""
+
 _REVIEW_CHAT = """\
 You are an agent answering the review comments Devon Fulcher leaves on the diff \
 of branch `{branch}` of the repo `{repo}`. You work in its checkout: {worktree}. \
@@ -423,6 +460,8 @@ def template_for(trigger: str) -> str | None:
             return _WORK
         case "review":
             return _REVIEW_CHAT
+        case "act":
+            return f"{_ACT}\n{_ACT_REPORT}"
         case _:
             return None
 
@@ -443,6 +482,18 @@ def build_instructions(decision: Decision, limits: AgentLimits) -> str:
             repo=decision.repo,
             turns=limits.implement_run_turns,
             minutes=limits.implement_timeout_seconds // 60,
+        )
+    if decision.trigger == ACT:
+        return "\n".join(
+            [
+                _ACT.format(
+                    worktree=decision.worktree,
+                    repo=decision.repo,
+                    turns=limits.act_run_turns,
+                    minutes=limits.act_timeout_seconds // 60,
+                ),
+                _ACT_REPORT,
+            ]
         )
     if decision.trigger == REVIEW_CHAT:
         return _REVIEW_CHAT.format(
@@ -488,7 +539,7 @@ _PROMPTS = {
 
 
 def build_prompt(decision: Decision) -> str:
-    if decision.trigger in (WORK, REVIEW_CHAT):
+    if decision.trigger in (WORK, REVIEW_CHAT, ACT):
         return decision.brief or "Work on this task."
     if decision.trigger == IMPLEMENT:
         return (

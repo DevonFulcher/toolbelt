@@ -46,7 +46,7 @@ const VIEW_LABELS: Record<View, { label: string; title: string }> = {
   },
   self: {
     label: "Self",
-    title: "A daily report from an agent on how you worked with agents over the last 24 hours: themes, frustrations, unproductivity and a recommendation",
+    title: "A daily report from an agent on how the system behaved over the last 24 hours: what worked well, what did not and a recommendation",
   },
   review: {
     label: "Review",

@@ -16,3 +16,6 @@
 .self-findings .self-date span { font-size: 12px; color: var(--muted); }
 .self-findings .self-recommendation { width: 30%; }
 .self-none { color: var(--muted); }
+.self-act { display: grid; gap: 6px; margin-top: 8px; justify-items: start; }
+.self-act .self-act-run p { margin: 2px 0 0; }
+.self-act .self-problem { color: var(--red); font-size: 13px; margin: 0; }

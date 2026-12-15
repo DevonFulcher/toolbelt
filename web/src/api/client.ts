@@ -271,6 +271,18 @@ export async function runSelfReview(
   await postJson<unknown>(`${SELF_URL}/run`, {}, fetchImpl);
 }
 
+/** Start the act agent on a finding's recommendation. Answers once the run is recorded; rejects with the server's reason. */
+export async function actOnFinding(
+  findingId: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<void> {
+  await postJson<unknown>(
+    `${SELF_URL}/findings/${encodeURIComponent(findingId)}/act`,
+    {},
+    fetchImpl,
+  );
+}
+
 export const AGENTS_URL = "/api/agents";
 
 /** Entries fetched per page of a run's chat. */

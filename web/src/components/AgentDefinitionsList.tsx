@@ -58,7 +58,7 @@ function Definition({ definition }: { definition: AgentDefinition }) {
           {definition.read_only ? "Read-only" : "Can change files"}
         </span>
       </div>
-      <p className="agents-description">{definition.does}</p>
+      <p className="agents-description">{definition.description}</p>
       <dl className="agent-definition-facts">
         <dt>Started</dt>
         <dd>{definition.started_text}</dd>

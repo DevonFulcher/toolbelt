@@ -42,6 +42,7 @@ _REPEAT_THRESHOLD = 3
 #: A file edited this many times in a session is churn.
 _CHURN_THRESHOLD = 4
 _MAX_FAILED_RUNS = 5
+_MAX_COSTLY_RUNS = 8
 
 #: Phrases with which a person corrects or pushes back on an agent.
 _CORRECTION = re.compile(
@@ -210,6 +211,11 @@ class Digest:
                 f"${sum(run.cost_usd for run in self.runs):.2f}."
             )
         ]
+        for run in sorted(self.runs, key=lambda r: -r.cost_usd)[:_MAX_COSTLY_RUNS]:
+            lines.append(
+                f"- {run.trigger} on {run.branch or run.task_id}: {run.state}, "
+                f"{run.turns} turns, ${run.cost_usd:.2f}"
+            )
         failed = [r for r in self.runs if r.state not in ("succeeded", "running")]
         for run in failed[:_MAX_FAILED_RUNS]:
             lines.append(

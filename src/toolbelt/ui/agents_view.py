@@ -63,7 +63,7 @@ def build_agent_definitions(limits: AgentLimits) -> api.AgentDefinitions:
             api.AgentDefinition(
                 id=d.id,
                 name=d.name,
-                does=d.does,
+                description=d.description,
                 tools_allowed=list(d.tools_allowed)
                 if d.tools_allowed is not None
                 else None,

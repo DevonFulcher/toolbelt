@@ -60,6 +60,7 @@ from toolbelt.agent_activity.chunks import ACTIVITY_DIRNAME
 from toolbelt.agent_activity.ingest import ActivityIngest
 from toolbelt.agent_activity.run_transcripts import RunTranscripts
 from toolbelt.autonomous_agents import implement_setup
+from toolbelt.autonomous_agents.actor import ACT_WORKDIR, ActRunner
 from toolbelt.autonomous_agents.auth import claude_signed_in
 from toolbelt.autonomous_agents.branch_state import RepoFactsCache, inspect_branch
 from toolbelt.autonomous_agents.ci_history import ci_explainer
@@ -71,6 +72,7 @@ from toolbelt.autonomous_agents.dispatcher import (
 )
 from toolbelt.autonomous_agents.eligibility import MANUAL_IGNORES
 from toolbelt.autonomous_agents.limits import (
+    ACT,
     AGENTS_ENABLED_SETTING,
     AGENTS_LAUNCH_SETTING,
     TRIGGERS,
@@ -848,6 +850,8 @@ def create_app(
     decisions: DecisionBook | None = None,
     proposals: ProposalBook | None = None,
     self_query: AgentQuery | None = None,
+    agent_query: AgentQuery | None = None,
+    act_workdir: Path = ACT_WORKDIR,
     review_servers: Sequence[LanguageServer] = (PYTHON_SERVER,),
     open_pr: OpenPr = personal_review_module.open_pr,
 ) -> FastAPI:
@@ -1242,6 +1246,7 @@ def create_app(
         claims_dir=claims_dir,
         limits=limits,
         wall_clock=wall_clock,
+        query=agent_query,
     )
 
     async def shared_lookup(branch: str, root: Path) -> PrSnapshot:
@@ -1484,6 +1489,13 @@ def create_app(
         query=self_query,
     )
     reflector.on_change = lambda: views.notify("agents", "self_review")
+    actor = ActRunner(
+        runner=runner,
+        db_path=default_db_path,
+        workdir=lambda: act_workdir,
+        blockers=lambda: dispatcher.blockers,
+        wall_clock=wall_clock,
+    )
     self_feed = SelfFeed(
         runner=reflector,
         db_path=default_db_path,
@@ -1556,7 +1568,10 @@ def create_app(
     dispatcher.on_message_failed = lambda run_id, reason: hub.publish(
         "run_message_failed", {"run_id": run_id, "reason": reason}
     )
-    runner.on_change = lambda: views.notify("agents", "extras", "proposals")
+    actor.on_message_failed = dispatcher.on_message_failed
+    runner.on_change = lambda: views.notify(
+        "agents", "extras", "proposals", "self_review"
+    )
     spend.on_ingest = lambda: views.notify("spend", "extras")
 
     async def forwarded_slugs() -> set[str]:
@@ -2825,6 +2840,24 @@ def create_app(
             raise HTTPException(status_code=409, detail=reason)
         return api.SelfRunAccepted(run_id=await self_feed.run_now())
 
+    @app.post(
+        "/api/self/findings/{finding_id}/act",
+        status_code=202,
+        response_model=api.SelfRunAccepted,
+    )
+    async def act_on_finding(finding_id: str) -> api.SelfRunAccepted:
+        """Start the act agent on the finding's recommendation. What is cheap
+        to check is checked here (the finding exists, no act run is working,
+        the last one did not finish or there is none, the agents may run); the
+        run itself goes on in the background and its state reaches the finding
+        as a ``self_review`` event."""
+        reason = await asyncio.to_thread(actor.refusal, finding_id)
+        if reason is not None:
+            raise HTTPException(status_code=409, detail=reason)
+        run_id = await actor.start(finding_id)
+        views.notify("self_review")
+        return api.SelfRunAccepted(run_id=run_id)
+
     @app.post("/api/proposals/approve", response_model=api.ProposalInfo)
     async def approve_proposal(body: api.ProposalApproveRequest) -> api.ProposalInfo:
         try:
@@ -3249,9 +3282,15 @@ def create_app(
         if found is None:
             raise HTTPException(status_code=404, detail="no such run")
         latest, reason = found
+        if reason is None and latest.trigger == ACT:
+            # An act run belongs to no branch: the dispatcher cannot continue it.
+            reason = actor.blocker()
         if reason is not None:
             raise HTTPException(status_code=409, detail=reason)
-        dispatcher.request_chat(latest, text)
+        if latest.trigger == ACT:
+            actor.request_chat(latest, text)
+        else:
+            dispatcher.request_chat(latest, text)
         return api.RunMessageAccepted(run_id=run_id, sending=True)
 
     @app.post("/api/agents/start", status_code=202)

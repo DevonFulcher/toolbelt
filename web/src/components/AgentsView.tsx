@@ -41,6 +41,7 @@ export const TRIGGER_LABEL: Record<AgentTrigger, string> = {
   work: "Chat on a task",
   review: "Review comment",
   reflect: "Self review",
+  act: "Act on a finding",
 };
 
 /** The job a run or decision covers: every issue it takes on (the trigger alone when there are none). */

@@ -112,7 +112,7 @@ A **Validate** run is a fourth job, started only by hand on a task with no PR
 
 The **Agents** view ends with "All agents": one card per kind of agent toolbelt
 can run (the three PR jobs, validate, review comment, chat on a task, implement,
-create ticket, propose, curate guidelines, classify comment authors). Each shows
+create ticket, propose, curate guidelines, classify comment authors, self review, act on a self finding). Each shows
 what it does, what starts it (automatic, on demand or daily), the tools it may
 use and whether it is read-only, its model and per-run caps, and its
 instruction text, collapsed, where that is a fixed template (the `{...}` fields
@@ -130,6 +130,7 @@ Defaults are conservative; override any of them in `agents:` of
 | --- | --- |
 | model | `claude-sonnet-5-5` (no escalation, no subagents); the comment-author classifier uses `classify_model`, `claude-haiku-5-5` |
 | one run | $1.50, 40 turns, 15 minutes |
+| one act run (`act_model`, `act_run_usd`, `act_run_turns`, `act_timeout_seconds`; each chat turn too) | $3, 120 turns, 45 minutes |
 | one task | 2 runs of the same job per commit, 3 per 24 hours, $3 per 24 hours |
 | all agents | $3 per 24 hours, $30 per month (separate from the account's own limit) |
 | back-off | 10 minutes after a task's run |

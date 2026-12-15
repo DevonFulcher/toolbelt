@@ -1130,6 +1130,7 @@ type AgentTrigger = Literal[
     "reflect",
     "work",
     "review",
+    "act",
 ]
 type ValidateResult = Literal["pass", "fail"]
 
@@ -1275,7 +1276,7 @@ class AgentDefinition(Model):
     #: The trigger name a run of it is recorded under.
     id: str
     name: str
-    does: str
+    description: str
     #: ``None``: every tool not in ``tools_disallowed``.
     tools_allowed: list[str] | None
     tools_disallowed: list[str]
@@ -1890,21 +1891,37 @@ class ProposalList(Model):
     guidelines: ProposalGuidelines | None
 
 
+class SelfAct(Model):
+    """The act run that carries out a finding's recommendation (the latest run
+    of its chat)."""
+
+    run_id: str
+    state: AgentRunState
+    #: The agent's report of what it changed or why it did not act.
+    summary: str | None
+    error: str | None
+    started_at: str
+    ended_at: str | None
+    #: Acting on the finding again is allowed (the last run failed or stopped).
+    can_retry: bool
+
+
 class SelfFinding(Model):
-    """One daily self-review: a report on the user's work with agents over a
-    period, with a recommendation (markdown)."""
+    """One daily self-review: a report on how the system behaved over a
+    period (what worked well, what did not), with a recommendation (markdown)."""
 
     id: str
     #: When it was written: the end of the period.
     created_at: str
     period: str
-    themes: list[str]
-    frustrations: list[str]
-    unproductivity: list[str]
+    worked_well: list[str]
+    did_not_work: list[str]
     recommendation: str
     #: The run that wrote it: its conversation.
     run_id: str | None
     model: str
+    #: The act run on its recommendation (``None``: not acted on).
+    act: SelfAct | None
 
 
 class SelfReview(Model):

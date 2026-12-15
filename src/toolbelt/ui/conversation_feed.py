@@ -16,6 +16,7 @@ from pathlib import Path
 
 from toolbelt.autonomous_agents.conversation import TranscriptReader, find_transcript
 from toolbelt.autonomous_agents.limits import (
+    ACT,
     IMPLEMENT,
     REVIEW_CHAT,
     TRIGGERS,
@@ -37,7 +38,7 @@ MAX_LIMIT = 1000
 KEPT_SESSIONS = 12
 
 #: The jobs whose session a message can continue.
-CONTINUABLE = (*TRIGGERS, VALIDATE, IMPLEMENT, WORK, REVIEW_CHAT)
+CONTINUABLE = (*TRIGGERS, VALIDATE, IMPLEMENT, WORK, REVIEW_CHAT, ACT)
 
 
 def stop_reason(run: AgentRun) -> str | None:

@@ -1,6 +1,7 @@
-"""What the daily self-review agent reports: one finding about how the user
-worked with agents over a period (the common themes, the frustrations and what
-was unproductive) and a recommendation.
+"""What the daily self-review agent reports: one finding about how the system
+(agents, toolbelt, hooks, claims, instructions, tooling and the way the user
+and agents work together) behaved over a period: what worked well, what did
+not, each backed by evidence, and one recommended change.
 
 The agent ends its final message with one JSON line, like every agent's report
 (see ``instructions.report_summary``): ``summary`` is the sentence the run
@@ -23,10 +24,12 @@ class InvalidFinding(ValueError):
 class FindingContent:
     #: The span the finding covers, as the agent wrote it.
     period: str
-    themes: tuple[str, ...]
-    frustrations: tuple[str, ...]
-    unproductivity: tuple[str, ...]
-    #: Markdown: what to change, and why it follows from the rest.
+    #: Short observations about system behavior, each with its evidence. At
+    #: least one of ``worked_well`` and ``did_not_work`` is not empty.
+    worked_well: tuple[str, ...]
+    did_not_work: tuple[str, ...]
+    #: One specific change to the system, written so that another agent can
+    #: carry it out without more context.
     recommendation: str
 
     @staticmethod
@@ -39,14 +42,14 @@ class FindingContent:
             raise InvalidFinding("the message does not end in a JSON line") from error
         if not isinstance(report, dict):
             raise InvalidFinding("the message does not end in a JSON object")
-        themes = _texts(report, "themes")
-        if not themes:
-            raise InvalidFinding("themes must not be empty")
+        worked_well = _texts(report, "worked_well")
+        did_not_work = _texts(report, "did_not_work")
+        if not worked_well and not did_not_work:
+            raise InvalidFinding("worked_well and did_not_work must not both be empty")
         return FindingContent(
             period=_text(report, "period"),
-            themes=themes,
-            frustrations=_texts(report, "frustrations"),
-            unproductivity=_texts(report, "unproductivity"),
+            worked_well=worked_well,
+            did_not_work=did_not_work,
             recommendation=_text(report, "recommendation"),
         )
 
