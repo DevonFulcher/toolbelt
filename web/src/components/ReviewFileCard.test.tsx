@@ -108,6 +108,7 @@ const HEAD = "abcdef0".padEnd(40, "0");
 const changedSince = (over: Partial<ReviewSinceViewed> = {}): ReviewSinceViewed => ({
   path: "src/a.py",
   viewed_commit: VIEWED_AT,
+  acknowledged_commit: VIEWED_AT,
   state: "changed",
   commits: 3,
   file: changed("src/a.py", { added: 2, deleted: 5, blob: "c:d" }),
@@ -219,7 +220,7 @@ describe("ReviewFileTree", () => {
       body: "Split this file",
     });
     first.rerender({
-      comments: [{ id: 1, path: "src/a.py", old_path: null, side: "file", start_line: 0, end_line: 0, body: "Split this file", state: "sending", reply: null, error: null, outdated: false }],
+      comments: [{ id: 1, path: "src/a.py", old_path: null, side: "file", start_line: 0, end_line: 0, body: "Split this file", state: "sending", reply: null, error: null, run_id: null, outdated: false }],
     });
     expect(await screen.findByText("Split this file")).toBeInTheDocument();
   });

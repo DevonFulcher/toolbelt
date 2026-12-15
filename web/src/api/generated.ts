@@ -1497,12 +1497,14 @@ export interface ProposalInfo {
   decision_reason: string;
   decision_tags: ProposalTag[];
   id: string;
+  run_id: string | null;
   source: string;
   source_ref: string;
   source_url: string;
   status: ProposalStatus;
   task_key: string | null;
   work: string | null;
+  worker_run_id: string | null;
 }
 /**
  * What the proposer wrote: enough to decide on without opening the source.
@@ -1862,6 +1864,7 @@ export interface ReviewComment {
   outdated: boolean;
   path: string;
   reply: string | null;
+  run_id: string | null;
   side: "old" | "new" | "file";
   start_line: number;
   state: "sending" | "starting" | "working" | "answered" | "failed";
@@ -1958,6 +1961,7 @@ export interface ReviewSinceViewedList {
  * the review's head.
  */
 export interface ReviewSinceViewed {
+  acknowledged_commit: string;
   commits: number;
   file: ReviewChangedFile | null;
   path: string;
@@ -1968,6 +1972,7 @@ export interface ReviewSinceViewed {
  * The body of ``POST /api/review/since-viewed``.
  */
 export interface ReviewSinceViewedRequest {
+  base: string;
   head: string;
   repo: number;
   viewed: ViewedFile[];

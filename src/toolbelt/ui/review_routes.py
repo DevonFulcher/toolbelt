@@ -20,6 +20,7 @@ from toolbelt.diff_review.revisions import (
     RevisionPair,
     Side,
     has_origin_branch,
+    has_since_ref,
 )
 from toolbelt.git.stack.store import StackStore, default_db_path
 from toolbelt.ui import api_models as api
@@ -57,7 +58,12 @@ def revision_pair(
     # Commit ids name their commits exactly (the files list hands them out), so
     # they need no lookup.
     if _COMMIT_ID.fullmatch(base) and _COMMIT_ID.fullmatch(head):
-        return RevisionPair(paths[repo_id], base, head)
+        return RevisionPair(
+            paths[repo_id],
+            base,
+            head,
+            exact_base=has_since_ref(paths[repo_id], base),
+        )
     trunk = base not in tracked
     if trunk and fetch_base is not None:
         name = base.removeprefix("origin/")
@@ -156,7 +162,8 @@ def review_router(
         try:
             for commit, paths in paths_by_commit.items():
                 pair = revision_pair(body.repo, commit, body.head)
-                found.extend(pair.since_viewed(paths))
+                trunk = revision_pair(body.repo, body.base, body.head).base
+                found.extend(pair.since_viewed(paths, trunk))
         except RevisionError as err:
             raise HTTPException(status_code=400, detail=str(err)) from err
         return api.ReviewSinceViewedList(files=found)

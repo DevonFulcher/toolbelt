@@ -4,14 +4,22 @@
 // session that asked has closed; the agent gets it from there.
 import { useCallback, useEffect, useState } from "react";
 import { answerDecision, deleteDecision, fetchDecisions } from "../api/client";
-import type { DecisionAnswerInfo, DecisionInfo, DecisionOptionInfo, DecisionPointInfo } from "../api/generated";
+import type {
+  DecisionAnswerInfo,
+  DecisionInfo,
+  DecisionOptionInfo,
+  DecisionPointInfo,
+} from "../api/generated";
 import { ChatLink } from "./AgentsView";
 import { Dialog } from "./Dialog";
-import { Linkified } from "./Linkified";
+import { Markdown } from "./runChat/Markdown";
 
 type Draft = Record<string, { option_id: string | null; text: string }>;
 
-const PROPOSER_TEXT = { interactive: "an interactive session", autonomous: "an autonomous agent" } as const;
+const PROPOSER_TEXT = {
+  interactive: "an interactive session",
+  autonomous: "an autonomous agent",
+} as const;
 
 export function DecisionsDialog({
   id,
@@ -29,7 +37,9 @@ export function DecisionsDialog({
   const load = useCallback((): void => {
     fetchDecisions(id)
       .then((list) => setDecisions(list.decisions))
-      .catch((error: unknown) => setProblem(error instanceof Error ? error.message : String(error)));
+      .catch((error: unknown) =>
+        setProblem(error instanceof Error ? error.message : String(error)),
+      );
   }, [id]);
   useEffect(load, [load]);
 
@@ -43,16 +53,29 @@ export function DecisionsDialog({
           {problem}
         </p>
       )}
-      {decisions === null && !problem && <p className="muted">Loading the questions…</p>}
-      {decisions !== null && decisions.length === 0 && <p className="muted">No question is open for this task.</p>}
+      {decisions === null && !problem && (
+        <p className="muted">Loading the questions…</p>
+      )}
+      {decisions !== null && decisions.length === 0 && (
+        <p className="muted">No question is open for this task.</p>
+      )}
       {pending.map((decision) => (
-        <PendingDecision key={decision.id} decision={decision} session={session} onChanged={load} />
+        <PendingDecision
+          key={decision.id}
+          decision={decision}
+          session={session}
+          onChanged={load}
+        />
       ))}
       {answered.length > 0 && (
         <details className="decision-answered">
           <summary>{`Answered (${answered.length})`}</summary>
           {answered.map((decision) => (
-            <AnsweredDecision key={decision.id} decision={decision} onChanged={load} />
+            <AnsweredDecision
+              key={decision.id}
+              decision={decision}
+              onChanged={load}
+            />
           ))}
         </details>
       )}
@@ -70,12 +93,17 @@ function PendingDecision({
   onChanged: () => void;
 }) {
   const [draft, setDraft] = useState<Draft>(() =>
-    Object.fromEntries(decision.points.map((point) => [point.id, { option_id: null, text: "" }])),
+    Object.fromEntries(
+      decision.points.map((point) => [point.id, { option_id: null, text: "" }]),
+    ),
   );
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
-  const complete = decision.points.every((point) => draft[point.id].option_id !== null || draft[point.id].text.trim() !== "");
+  const complete = decision.points.every(
+    (point) =>
+      draft[point.id].option_id !== null || draft[point.id].text.trim() !== "",
+  );
 
   const send = (): void => {
     const answers: DecisionAnswerInfo[] = decision.points.map((point) => ({
@@ -101,7 +129,11 @@ function PendingDecision({
         {decision.proposer === "interactive" && session && (
           <>
             {" ("}
-            {session.href ? <a href={session.href}>{session.label}</a> : session.label}
+            {session.href ? (
+              <a href={session.href}>{session.label}</a>
+            ) : (
+              session.label
+            )}
             {")"}
           </>
         )}
@@ -123,7 +155,9 @@ function PendingDecision({
           point={point}
           value={draft[point.id]}
           disabled={sending}
-          onChange={(value) => setDraft((before) => ({ ...before, [point.id]: value }))}
+          onChange={(value) =>
+            setDraft((before) => ({ ...before, [point.id]: value }))
+          }
         />
       ))}
       {problem && (
@@ -132,10 +166,19 @@ function PendingDecision({
         </p>
       )}
       <p>
-        <button type="button" className="merge-button" disabled={sending || !complete} onClick={send}>
+        <button
+          type="button"
+          className="merge-button"
+          disabled={sending || !complete}
+          onClick={send}
+        >
           {sending ? "Sending…" : "Send answers"}
         </button>{" "}
-        <DeleteButton decisionId={decision.id} disabled={sending} onDeleted={onChanged} />
+        <DeleteButton
+          decisionId={decision.id}
+          disabled={sending}
+          onDeleted={onChanged}
+        />
       </p>
     </section>
   );
@@ -157,9 +200,9 @@ function PointForm({
     <fieldset className="decision-point" disabled={disabled}>
       <legend>{`${point.id}: ${point.title}`}</legend>
       {point.context && (
-        <p className="decision-context">
-          <Linkified text={point.context} />
-        </p>
+        <div className="decision-context">
+          <Markdown text={point.context} />
+        </div>
       )}
       {point.options.map((option) => (
         <OptionChoice
@@ -174,13 +217,15 @@ function PointForm({
       {recommended && (
         <details className="decision-recommendation">
           <summary>{`Recommendation${recommended.option_id ? `: ${recommended.option_id}` : ""}`}</summary>
-          <p>
-            <Linkified text={recommended.reasoning} />
-          </p>
+          <div>
+            <Markdown text={recommended.reasoning} />
+          </div>
         </details>
       )}
       <label className="decision-text">
-        <span className="slack-label">{point.options.length > 0 ? "Or in your own words" : "Your answer"}</span>
+        <span className="slack-label">
+          {point.options.length > 0 ? "Or in your own words" : "Your answer"}
+        </span>
         <textarea
           rows={2}
           aria-label={`Your words for ${point.id}`}
@@ -189,7 +234,11 @@ function PointForm({
         />
       </label>
       {value.option_id !== null && (
-        <button type="button" className="link-button" onClick={() => onChange({ ...value, option_id: null })}>
+        <button
+          type="button"
+          className="link-button"
+          onClick={() => onChange({ ...value, option_id: null })}
+        >
           Clear the chosen option
         </button>
       )}
@@ -219,14 +268,21 @@ function OptionChoice({
   return (
     <div className="decision-option">
       <label>
-        <input type="radio" name={`${pointId}`} checked={checked} onChange={onChoose} aria-label={`${option.id}: ${option.title}`} />{" "}
+        <input
+          type="radio"
+          name={`${pointId}`}
+          checked={checked}
+          onChange={onChoose}
+          aria-label={`${option.id}: ${option.title}`}
+        />{" "}
         <strong>{`${option.id}: ${option.title}`}</strong>
-        {recommended && <span className="decision-recommended">{" (recommended)"}</span>}
+        {recommended && (
+          <span className="decision-recommended">{" (recommended)"}</span>
+        )}
         {option.summary && (
-          <span className="muted">
-            {" — "}
-            <Linkified text={option.summary} />
-          </span>
+          <div className="muted">
+            <Markdown text={option.summary} />
+          </div>
         )}
       </label>
       {more.length > 0 && (
@@ -237,7 +293,7 @@ function OptionChoice({
               <div key={label}>
                 <dt>{label}</dt>
                 <dd>
-                  <Linkified text={text} />
+                  <Markdown text={text} />
                 </dd>
               </div>
             ))}
@@ -248,7 +304,13 @@ function OptionChoice({
   );
 }
 
-function AnsweredDecision({ decision, onChanged }: { decision: DecisionInfo; onChanged: () => void }) {
+function AnsweredDecision({
+  decision,
+  onChanged,
+}: {
+  decision: DecisionInfo;
+  onChanged: () => void;
+}) {
   return (
     <section className="decision" aria-label={decision.title}>
       <h3>{decision.title}</h3>
@@ -266,14 +328,28 @@ function AnsweredDecision({ decision, onChanged }: { decision: DecisionInfo; onC
         })}
       </ul>
       <p className="muted">
-        {decision.delivered_at ? "The agent has read this answer." : "Not read by an agent yet."}{" "}
-        <DeleteButton decisionId={decision.id} disabled={false} onDeleted={onChanged} />
+        {decision.delivered_at
+          ? "The agent has read this answer."
+          : "Not read by an agent yet."}{" "}
+        <DeleteButton
+          decisionId={decision.id}
+          disabled={false}
+          onDeleted={onChanged}
+        />
       </p>
     </section>
   );
 }
 
-function DeleteButton({ decisionId, disabled, onDeleted }: { decisionId: string; disabled: boolean; onDeleted: () => void }) {
+function DeleteButton({
+  decisionId,
+  disabled,
+  onDeleted,
+}: {
+  decisionId: string;
+  disabled: boolean;
+  onDeleted: () => void;
+}) {
   const [state, setState] = useState<"idle" | "asking" | "deleting">("idle");
   const [problem, setProblem] = useState<string | null>(null);
   const remove = (): void => {
@@ -289,7 +365,12 @@ function DeleteButton({ decisionId, disabled, onDeleted }: { decisionId: string;
   return (
     <>
       {state === "idle" && (
-        <button type="button" className="agents-toggle" disabled={disabled} onClick={() => setState("asking")}>
+        <button
+          type="button"
+          className="agents-toggle"
+          disabled={disabled}
+          onClick={() => setState("asking")}
+        >
           Delete
         </button>
       )}
@@ -299,7 +380,11 @@ function DeleteButton({ decisionId, disabled, onDeleted }: { decisionId: string;
           <button type="button" className="agents-toggle" onClick={remove}>
             Yes, delete
           </button>{" "}
-          <button type="button" className="agents-toggle" onClick={() => setState("idle")}>
+          <button
+            type="button"
+            className="agents-toggle"
+            onClick={() => setState("idle")}
+          >
             Keep
           </button>
         </>

@@ -1786,6 +1786,10 @@ class ProposalInfo(Model):
     #: What the worker is doing with an approved proposal, in a few words
     #: (``None``: nothing yet, or not approved).
     work: str | None
+    #: The proposer run that wrote it, and the worker run on the approved
+    #: proposal (``None``: none yet): their conversations.
+    run_id: str | None
+    worker_run_id: str | None
 
 
 class ProposalGuidelines(Model):
@@ -2561,6 +2565,9 @@ class ReviewComment(Model):
     state: Literal["sending", "starting", "working", "answered", "failed"]
     reply: str | None
     error: str | None
+    #: The agent run the comment was handed to (``None``: not yet): the
+    #: conversation behind ``reply``.
+    run_id: str | None
     #: The lines were written on another commit and the file no longer has
     #: them where they were.
     outdated: bool
@@ -2718,6 +2725,9 @@ class ReviewSinceViewedRequest(Model):
     repo: int
     #: The full commit id the review's head resolved to (see ``ReviewFiles``).
     head: str
+    #: What the review compares with (``ReviewFiles`` takes the same): what the
+    #: branch merged in from it since the viewing is left out of the diff.
+    base: str
     viewed: list[ViewedFile]
 
 
@@ -2726,7 +2736,12 @@ class ReviewSinceViewed(Model):
     the review's head."""
 
     path: str
+    #: The old side of ``file``: the commit viewed, with what the branch
+    #: merged in from its base since then (the viewed commit itself when
+    #: nothing was).
     viewed_commit: str
+    #: The commit the file was viewed at.
+    acknowledged_commit: str
     #: ``changed``: ``file`` is the file's diff since ``viewed_commit``;
     #: ``unchanged``: the file reads as it did then; ``gone``: ``viewed_commit``
     #: is not in the head's history (a rebase or force-push rewrote it) or git

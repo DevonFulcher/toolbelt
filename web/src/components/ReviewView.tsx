@@ -514,7 +514,7 @@ export function ReviewPage({ counts }: { counts: Counts }) {
   useEffect(() => {
     if (revisions === null || sinceRequests.length === 0) return;
     let current = true;
-    fetchSinceViewed(revisions.repo, revisions.head, sinceRequests)
+    fetchSinceViewed(revisions.repo, revisions.base, revisions.head, sinceRequests)
       .then((answer) => {
         if (!current) return;
         const next = new Map(sinceByPath.current);

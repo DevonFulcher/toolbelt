@@ -35,6 +35,7 @@ def _wire(comment: SentComment, outdated: bool, status: AskStatus) -> api.Review
         state=status.state,
         reply=status.reply,
         error=status.error,
+        run_id=comment.run_id,
         outdated=outdated,
     )
 

@@ -15,28 +15,43 @@ export type ViewedRevisions = Record<string, string>;
 export type DiffMode = "branch" | "since";
 
 /** The revisions an older page kept in the browser (they live on the server now: the page uploads these once). */
-export function legacyViewedRevisions(storage: Storage, repo: number): ViewedRevisions {
+export function legacyViewedRevisions(
+  storage: Storage,
+  repo: number,
+): ViewedRevisions {
   try {
-    const parsed: unknown = JSON.parse(storage.getItem(`${REVISIONS_PREFIX}${repo}`) ?? "{}");
-    return typeof parsed === "object" && parsed !== null ? (parsed as ViewedRevisions) : {};
+    const parsed: unknown = JSON.parse(
+      storage.getItem(`${REVISIONS_PREFIX}${repo}`) ?? "{}",
+    );
+    return typeof parsed === "object" && parsed !== null
+      ? (parsed as ViewedRevisions)
+      : {};
   } catch {
     return {};
   }
 }
 
-export function forgetLegacyViewedRevisions(storage: Storage, repo: number): void {
+export function forgetLegacyViewedRevisions(
+  storage: Storage,
+  repo: number,
+): void {
   storage.removeItem(`${REVISIONS_PREFIX}${repo}`);
 }
 
 /** The revisions with ``path`` marked at ``commit`` (``null``: un-viewed, so it has none). */
-export function setViewedRevision(revisions: ViewedRevisions, path: string, commit: string | null): ViewedRevisions {
+export function setViewedRevision(
+  revisions: ViewedRevisions,
+  path: string,
+  commit: string | null,
+): ViewedRevisions {
   const next: ViewedRevisions = { ...revisions };
   delete next[path];
   if (commit !== null) next[path] = commit;
   return next;
 }
 
-export const loadDiffMode = (storage: Storage): DiffMode => (storage.getItem(MODE_KEY) === "since" ? "since" : "branch");
+export const loadDiffMode = (storage: Storage): DiffMode =>
+  storage.getItem(MODE_KEY) === "since" ? "since" : "branch";
 
 export function saveDiffMode(storage: Storage, mode: DiffMode): void {
   try {
@@ -56,7 +71,12 @@ export function viewedSinceRequests(
   for (const file of files) {
     const mark = marks[file.path];
     const commit = revisions[file.path];
-    if (mark !== undefined && !isUnviewedMark(mark) && mark !== file.blob && commit !== undefined) {
+    if (
+      mark !== undefined &&
+      !isUnviewedMark(mark) &&
+      mark !== file.blob &&
+      commit !== undefined
+    ) {
       requests.push({ path: file.path, commit });
     }
   }
@@ -64,12 +84,17 @@ export function viewedSinceRequests(
 }
 
 /** The loader's key of a file's diff since ``viewedCommit`` (a file's base diff is keyed by its path). */
-export const sinceKey = (path: string, viewedCommit: string): string => `${path}\0since\0${viewedCommit}`;
+export const sinceKey = (path: string, viewedCommit: string): string =>
+  `${path}\0since\0${viewedCommit}`;
 
 /** The path and commit in a ``sinceKey``; ``null`` for a base diff's key. */
-export function parseSinceKey(key: string): { path: string; viewedCommit: string } | null {
+export function parseSinceKey(
+  key: string,
+): { path: string; viewedCommit: string } | null {
   const parts = key.split("\0");
-  return parts.length === 3 && parts[1] === "since" ? { path: parts[0], viewedCommit: parts[2] } : null;
+  return parts.length === 3 && parts[1] === "since"
+    ? { path: parts[0], viewedCommit: parts[2] }
+    : null;
 }
 
 export const shortCommit = (commit: string): string => commit.slice(0, 7);
@@ -81,7 +106,11 @@ export interface ShownDiff {
   /** The commit the diff starts from (``null``: the merge base, "vs base"). */
   viewedCommit: string | null;
   /** The viewed revision the file changed since (``null``: it was not viewed, or it has not changed). */
-  changedSince: { viewedCommit: string; commits: number } | null;
+  changedSince: {
+    viewedCommit: string;
+    acknowledgedCommit: string;
+    commits: number;
+  } | null;
   /** The file was viewed at a commit no longer on the branch. */
   viewedGone: boolean;
 }
@@ -94,14 +123,25 @@ export function shownDiff(
   mode: DiffMode,
   flipped: boolean,
 ): ShownDiff {
-  if (since === undefined) return { file, viewedCommit: null, changedSince: null, viewedGone: false };
-  if (since.state === "gone") return { file, viewedCommit: null, changedSince: null, viewedGone: true };
+  if (since === undefined)
+    return { file, viewedCommit: null, changedSince: null, viewedGone: false };
+  if (since.state === "gone")
+    return { file, viewedCommit: null, changedSince: null, viewedGone: true };
   if (since.state === "unchanged" || since.file === null) {
     return { file, viewedCommit: null, changedSince: null, viewedGone: false };
   }
-  const changedSince = { viewedCommit: since.viewed_commit, commits: since.commits };
+  const changedSince = {
+    viewedCommit: since.viewed_commit,
+    acknowledgedCommit: since.acknowledged_commit,
+    commits: since.commits,
+  };
   const wantSince = (mode === "since") !== flipped;
   return wantSince
-    ? { file: since.file, viewedCommit: since.viewed_commit, changedSince, viewedGone: false }
+    ? {
+        file: since.file,
+        viewedCommit: since.viewed_commit,
+        changedSince,
+        viewedGone: false,
+      }
     : { file, viewedCommit: null, changedSince, viewedGone: false };
 }

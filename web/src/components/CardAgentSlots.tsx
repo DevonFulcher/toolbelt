@@ -3,15 +3,33 @@
 // autonomous).
 import { useCallback, useState } from "react";
 import { startAgentRun, stopAgentRun, validateTask } from "../api/client";
-import type { AgentRunInfo, BranchExtras, CardValidation } from "../api/generated";
+import type {
+  AgentRunInfo,
+  BranchExtras,
+  CardValidation,
+} from "../api/generated";
 import { formatUsd } from "../logic/spendFormat";
-import { ChatLink, RUN_TEXT, RUN_TONE, jobsLabel, reasonText, runCost, when } from "./AgentsView";
+import {
+  ChatLink,
+  RUN_TEXT,
+  RUN_TONE,
+  jobsLabel,
+  reasonText,
+  runCost,
+  when,
+} from "./AgentsView";
 import { RunsDialog } from "./RunsDialog";
+import { Markdown } from "./runChat/Markdown";
 import { Age, Pill, PillButton } from "./presentation";
 
 const NO_RUN = <span className="muted">–</span>;
 
-type SlotProps = { id: string; label: string; state?: "ok" | "na" | "gap"; children: React.ReactNode };
+type SlotProps = {
+  id: string;
+  label: string;
+  state?: "ok" | "na" | "gap";
+  children: React.ReactNode;
+};
 
 /** What the agent lane's pill leaves out: the latest run's trigger, and how far it has got while it runs. */
 export function RunDetail({ run }: { run: AgentRunInfo }) {
@@ -53,7 +71,9 @@ export function AgentSlots({
     setProblem(null);
     // The server pushes the new state of the card when the run starts or stops.
     action()
-      .catch((error: unknown) => setProblem(error instanceof Error ? error.message : String(error)))
+      .catch((error: unknown) =>
+        setProblem(error instanceof Error ? error.message : String(error)),
+      )
       .finally(() => setBusy(false));
   };
   const agent = extras?.agent;
@@ -64,21 +84,31 @@ export function AgentSlots({
 
   return (
     <>
-      <Slot id="agent_status" label="Autonomous agent" state={agent ? "ok" : "na"}>
+      <Slot
+        id="agent_status"
+        label="Autonomous agent"
+        state={agent ? "ok" : "na"}
+      >
         {agent === undefined ? (
           "loading agent info…"
         ) : working ? (
           <>
             <Pill tone="purple">working</Pill>{" "}
             {run && (
-              <PillButton disabled={busy} onClick={() => act(() => stopAgentRun(run.run_id))}>
+              <PillButton
+                disabled={busy}
+                onClick={() => act(() => stopAgentRun(run.run_id))}
+              >
                 Stop
               </PillButton>
             )}
           </>
         ) : starting ? (
           <>
-            <Pill tone="purple">starting…</Pill> <span className="muted">claiming the task and starting an agent</span>
+            <Pill tone="purple">starting…</Pill>{" "}
+            <span className="muted">
+              claiming the task and starting an agent
+            </span>
           </>
         ) : agent.fetch_failure ? (
           <span className="error">
@@ -90,7 +120,10 @@ export function AgentSlots({
           <>
             <span className="agent-ready">{`may ${jobsLabel(agent.trigger ?? "fix_ci", agent.issues).toLowerCase()} now`}</span>
             <SavedLookupNote seconds={agent.from_saved_lookup_seconds} />{" "}
-            <PillButton disabled={busy} onClick={() => act(() => startAgentRun(branchId))}>
+            <PillButton
+              disabled={busy}
+              onClick={() => act(() => startAgentRun(branchId))}
+            >
               {busy ? "Starting…" : "Run an agent now"}
             </PillButton>
           </>
@@ -99,7 +132,10 @@ export function AgentSlots({
             <span className="agent-blocked">{`${jobsLabel(agent.trigger ?? "fix_ci", agent.issues)}: ${reasonText(agent.reason)}`}</span>
             <SavedLookupNote seconds={agent.from_saved_lookup_seconds} />{" "}
             {agent.can_override && (
-              <PillButton disabled={busy} onClick={() => act(() => startAgentRun(branchId))}>
+              <PillButton
+                disabled={busy}
+                onClick={() => act(() => startAgentRun(branchId))}
+              >
                 {busy ? "Starting…" : "Run an agent anyway"}
               </PillButton>
             )}
@@ -113,38 +149,76 @@ export function AgentSlots({
               title="An agent reviews this branch against its parent, before any PR exists"
               onClick={() => act(() => validateTask(branchId))}
             >
-              {busy ? "Starting…" : agent.validation.validated ? "Validate again" : "Validate"}
+              {busy
+                ? "Starting…"
+                : agent.validation.validated
+                  ? "Validate again"
+                  : "Validate"}
             </PillButton>
           </>
         )}
         {agent && <ValidationNote validation={agent.validation} />}
-        {(problem ?? agent?.start_error) && <span className="error">{` ${problem ?? agent?.start_error}`}</span>}
+        {(problem ?? agent?.start_error) && (
+          <span className="error">{` ${problem ?? agent?.start_error}`}</span>
+        )}
       </Slot>
-      <Slot id="agent_runs" label="Number of Autonomous Runs" state={agent && agent.runs > 0 ? "ok" : "na"}>
+      <Slot
+        id="agent_runs"
+        label="Number of Autonomous Runs"
+        state={agent && agent.runs > 0 ? "ok" : "na"}
+      >
         {agent === undefined ? "loading agent info…" : agent.runs}
       </Slot>
       {runState}
-      <Slot id="agent_run_summary" label="Latest run summary" state={run ? "ok" : "na"}>
+      <Slot
+        id="agent_run_summary"
+        label="Latest run summary"
+        state={run ? "ok" : "na"}
+      >
         {run ? (
           <>
             {run.error ? (
               <span className="error">{run.error}</span>
             ) : run.summary ? (
-              <span className="agent-run-summary">{run.summary}</span>
+              <div className="agent-run-summary">
+                <Markdown text={run.summary} />
+              </div>
             ) : (
               <span className="muted">
-                {run.state === "running" ? (run.activity ? `Now: ${run.activity}` : "starting up…") : "no summary"}
+                {run.state === "running"
+                  ? run.activity
+                    ? `Now: ${run.activity}`
+                    : "starting up…"
+                  : "no summary"}
               </span>
             )}{" "}
-            <PillButton aria-haspopup="dialog" onClick={() => setRunsOpen(true)}>
+            <PillButton
+              aria-haspopup="dialog"
+              onClick={() => setRunsOpen(true)}
+            >
               Runs
             </PillButton>{" "}
-            <span className={`pill tone-${RUN_TONE[run.state]}`} title="The state of the latest run of this branch's chat">
-              {run.state === "running" ? "working" : run.state === "succeeded" ? "idle" : RUN_TEXT[run.state]}
+            <span
+              className={`pill tone-${RUN_TONE[run.state]}`}
+              title="The state of the latest run of this branch's chat"
+            >
+              {run.state === "running"
+                ? "working"
+                : run.state === "succeeded"
+                  ? "idle"
+                  : RUN_TEXT[run.state]}
             </span>{" "}
             <ChatLink runId={run.run_id}>Open chat</ChatLink>
-            {run.work_item_id && <span className="muted">{` on task ${run.work_item_id}`}</span>}
-            {runsOpen && agent && <RunsDialog branch={run.branch} runs={agent.recent_runs} onClose={closeRuns} />}
+            {run.work_item_id && (
+              <span className="muted">{` on task ${run.work_item_id}`}</span>
+            )}
+            {runsOpen && agent && (
+              <RunsDialog
+                branch={run.branch}
+                runs={agent.recent_runs}
+                onClose={closeRuns}
+              />
+            )}
           </>
         ) : (
           NO_RUN
@@ -189,11 +263,17 @@ export function SpendSlots({
         ) : (
           <span title="Interactive sessions on this machine, from their transcripts at list prices, over all recorded spend">
             {formatUsd(spend.interactive_usd)}
-            {spend.interactive_unpriced_calls > 0 && <span className="muted">{" (some calls have no price)"}</span>}
+            {spend.interactive_unpriced_calls > 0 && (
+              <span className="muted">{" (some calls have no price)"}</span>
+            )}
           </span>
         )}
       </Slot>
-      <Slot id="agent_cost" label="Autonomous agent cost" state={spend ? "ok" : "na"}>
+      <Slot
+        id="agent_cost"
+        label="Autonomous agent cost"
+        state={spend ? "ok" : "na"}
+      >
         {spend === undefined
           ? "loading spend…"
           : spend.autonomous_runs === 0

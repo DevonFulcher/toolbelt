@@ -364,6 +364,7 @@ def since_viewed(client: TestClient, head: str, *viewed: tuple[str, str]):
         "/api/review/since-viewed",
         json={
             "repo": repo_id(),
+            "base": "main",
             "head": head,
             "viewed": [{"path": path, "commit": commit} for path, commit in viewed],
         },
@@ -394,6 +395,7 @@ def test_since_viewed_says_which_viewed_files_changed_and_in_how_many_commits(
     assert by_path["added.py"] == {
         "path": "added.py",
         "viewed_commit": viewed_at,
+        "acknowledged_commit": viewed_at,
         "state": "unchanged",
         "commits": 0,
         "file": None,
@@ -452,6 +454,93 @@ def test_a_file_since_viewed_is_diffed_from_the_viewed_commit_not_the_base(
 
     body = response.json()
     assert (body["old_text"], body["new_text"]) == ("x = 2\n", "x = 3\n")
+
+
+def test_since_viewed_leaves_out_what_the_branch_merged_in_from_its_base(
+    client: TestClient, repo: Path
+) -> None:
+    viewed_at = git(repo, "rev-parse", "feature")
+    git(repo, "switch", "main")
+    commit(repo, "someone else", **{"theirs.py": "t\n"})
+    git(repo, "switch", "feature")
+    git(repo, "merge", "--no-edit", "main")
+    commit(repo, "mine", **{"notes.txt": "hi\nmore\n"})
+    head = git(repo, "rev-parse", "feature")
+
+    response = since_viewed(
+        client,
+        head,
+        ("keep.py", viewed_at),
+        ("theirs.py", viewed_at),
+        ("notes.txt", viewed_at),
+    )
+
+    by_path = {f["path"]: f for f in response.json()["files"]}
+    assert by_path["keep.py"]["state"] == "unchanged"
+    assert by_path["theirs.py"]["state"] == "unchanged"  # arrived with the merge
+    notes = by_path["notes.txt"]
+    assert (notes["state"], notes["commits"], notes["acknowledged_commit"]) == (
+        "changed",
+        1,
+        viewed_at,
+    )
+    assert (notes["file"]["added"], notes["file"]["deleted"]) == (1, 0)
+    assert notes["viewed_commit"] != viewed_at
+    again = since_viewed(client, head, ("notes.txt", viewed_at)).json()["files"][0]
+    assert again["viewed_commit"] == notes["viewed_commit"]
+
+
+@pytest.mark.skipif(shutil.which("difft") is None, reason="difftastic is not installed")
+def test_a_file_since_viewed_with_a_merge_is_diffed_from_the_viewed_commit_with_the_base_merged_in(
+    client: TestClient, repo: Path
+) -> None:
+    viewed_at = git(repo, "rev-parse", "feature")
+    git(repo, "switch", "main")
+    commit(repo, "someone else", **{"theirs.py": "t\n"})
+    git(repo, "switch", "feature")
+    git(repo, "merge", "--no-edit", "main")
+    commit(repo, "mine", **{"theirs.py": "t\nmine = 1\n"})
+    head = git(repo, "rev-parse", "feature")
+    since = since_viewed(client, head, ("theirs.py", viewed_at)).json()["files"][0]
+
+    response = client.get(
+        "/api/review/file",
+        params={
+            "repo": repo_id(),
+            "base": since["viewed_commit"],
+            "head": head,
+            "status": since["file"]["status"],
+            "path": "theirs.py",
+        },
+    )
+
+    body = response.json()
+    assert (body["old_text"], body["new_text"]) == ("t\n", "t\nmine = 1\n")
+
+
+def test_since_viewed_keeps_a_file_the_merge_conflicted_in_as_it_was_viewed(
+    client: TestClient, repo: Path
+) -> None:
+    viewed_at = git(repo, "rev-parse", "feature")
+    git(repo, "switch", "main")
+    commit(repo, "someone else", **{"keep.py": "x = 1\ny = 1\n", "theirs.py": "t\n"})
+    git(repo, "switch", "feature")
+    subprocess.run(
+        ["git", "-C", str(repo), "merge", "--no-edit", "main"],
+        check=False,
+        capture_output=True,
+    )
+    commit(repo, "resolved", **{"keep.py": "x = 2\ny = 1\n"})
+    head = git(repo, "rev-parse", "feature")
+
+    response = since_viewed(
+        client, head, ("keep.py", viewed_at), ("theirs.py", viewed_at)
+    )
+
+    by_path = {f["path"]: f for f in response.json()["files"]}
+    assert by_path["keep.py"]["state"] == "changed"
+    assert by_path["keep.py"]["viewed_commit"] != viewed_at
+    assert by_path["theirs.py"]["state"] == "unchanged"
 
 
 def test_hover_comes_from_the_language_server(client: TestClient, repo: Path) -> None:

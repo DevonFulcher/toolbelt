@@ -3,16 +3,31 @@
 // their recent runs. The server pushes it whenever it changes; the page asks for
 // it once only when it has not been pushed yet, and again after its own actions.
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { fetchAgents, setAgentsEnabled, setAgentsLaunching, startAgentRun, stopAgentRun } from "../api/client";
-import type { Tone, AgentDecision, AgentReason, AgentRunInfo, AgentTrigger, Agents } from "../api/generated";
+import {
+  fetchAgents,
+  setAgentsEnabled,
+  setAgentsLaunching,
+  startAgentRun,
+  stopAgentRun,
+} from "../api/client";
+import type {
+  Tone,
+  AgentDecision,
+  AgentReason,
+  AgentRunInfo,
+  AgentTrigger,
+  Agents,
+} from "../api/generated";
 import { formatAbsolute } from "../logic/format";
 import { formatUsd } from "../logic/spendFormat";
 import type { Counts } from "../store/selectors";
 import { useApp, useAppStore } from "../store/StoreContext";
 import { FilterBar } from "./FilterBar";
+import { Markdown } from "./runChat/Markdown";
 import "./agents.css";
 
-type Load = { state: "ready"; data: Agents } | { state: "error"; message: string };
+type Load =
+  { state: "ready"; data: Agents } | { state: "error"; message: string };
 
 export const TRIGGER_LABEL: Record<AgentTrigger, string> = {
   resolve_conflicts: "Resolve conflicts",
@@ -27,8 +42,13 @@ export const TRIGGER_LABEL: Record<AgentTrigger, string> = {
 };
 
 /** The job a run or decision covers: every issue it takes on (the trigger alone when there are none). */
-export const jobsLabel = (trigger: AgentTrigger, issues: AgentTrigger[] = []): string =>
-  (issues.length > 0 ? issues : [trigger]).map((issue) => TRIGGER_LABEL[issue]).join(" + ");
+export const jobsLabel = (
+  trigger: AgentTrigger,
+  issues: AgentTrigger[] = [],
+): string =>
+  (issues.length > 0 ? issues : [trigger])
+    .map((issue) => TRIGGER_LABEL[issue])
+    .join(" + ");
 
 export const RUN_TONE: Record<AgentRunInfo["state"], Tone> = {
   running: "purple",
@@ -54,7 +74,10 @@ export const RUN_TEXT: Record<AgentRunInfo["state"], string> = {
 
 /** The agents' state: what the server last pushed, else (once) what it says
  * when asked. ``reload`` asks again, after an action of the user's own. */
-export function useAgents(fetchImpl: typeof fetch = fetch): { load: Load | null; reload: () => void } {
+export function useAgents(fetchImpl: typeof fetch = fetch): {
+  load: Load | null;
+  reload: () => void;
+} {
   const store = useAppStore();
   const pushed = useApp((s) => s.agentsView);
   const [error, setError] = useState<string | null>(null);
@@ -64,12 +87,19 @@ export function useAgents(fetchImpl: typeof fetch = fetch): { load: Load | null;
         setError(null);
         store.getState().agentsChanged(data);
       })
-      .catch((failure: unknown) => setError(failure instanceof Error ? failure.message : String(failure)));
+      .catch((failure: unknown) =>
+        setError(failure instanceof Error ? failure.message : String(failure)),
+      );
   }, [fetchImpl, store]);
   useEffect(() => {
     if (store.getState().agentsView === null) reload();
   }, [reload, store]);
-  const load: Load | null = pushed !== null ? { state: "ready", data: pushed } : error !== null ? { state: "error", message: error } : null;
+  const load: Load | null =
+    pushed !== null
+      ? { state: "ready", data: pushed }
+      : error !== null
+        ? { state: "error", message: error }
+        : null;
   return { load, reload };
 }
 
@@ -92,13 +122,24 @@ export function AgentsPage({ counts }: { counts: Counts }) {
 export const when = (iso: string): string => formatAbsolute(Date.parse(iso));
 
 /** A run costs cents or less: keep four digits under a dollar. */
-export const runCost = (usd: number): string => (usd < 1 ? `$${usd.toFixed(4)}` : formatUsd(usd));
+export const runCost = (usd: number): string =>
+  usd < 1 ? `$${usd.toFixed(4)}` : formatUsd(usd);
 
 export function reasonText(reason: AgentReason): string {
-  return reason.until ? `${reason.text} Clears ${when(reason.until)}.` : reason.text;
+  return reason.until
+    ? `${reason.text} Clears ${when(reason.until)}.`
+    : reason.text;
 }
 
-function Field({ id, label, children }: { id: string; label: string; children: ReactNode }) {
+function Field({
+  id,
+  label,
+  children,
+}: {
+  id: string;
+  label: string;
+  children: ReactNode;
+}) {
   return (
     <div className={`slot s-${id} v-ok`} data-slot={id}>
       <span className="slot-label">{label}</span>
@@ -107,7 +148,15 @@ function Field({ id, label, children }: { id: string; label: string; children: R
   );
 }
 
-function Group({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+function Group({
+  id,
+  title,
+  children,
+}: {
+  id: string;
+  title: string;
+  children: ReactNode;
+}) {
   return (
     <div className={`group g-${id}`} role="group" aria-label={title}>
       <div className="group-title">{title}</div>
@@ -117,14 +166,26 @@ function Group({ id, title, children }: { id: string; title: string; children: R
 }
 
 /** Opens a run's chat page: a link to it (`?view=agents&run=<id>`), followed in place. */
-export function ChatLink({ runId, children = "Chat" }: { runId: string; children?: ReactNode }) {
+export function ChatLink({
+  runId,
+  children = "Chat",
+}: {
+  runId: string;
+  children?: ReactNode;
+}) {
   const store = useAppStore();
   return (
     <a
       className="agents-toggle chat-open"
       href={`?view=agents&run=${encodeURIComponent(runId)}`}
       onClick={(event) => {
-        if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+        if (
+          event.metaKey ||
+          event.ctrlKey ||
+          event.shiftKey ||
+          event.button !== 0
+        )
+          return;
         event.preventDefault();
         store.getState().openRun(runId);
       }}
@@ -167,7 +228,9 @@ function AgentCard({
               <span className="agent-ready">An agent may take this now</span>
             ) : (
               <>
-                <span className="agent-ready">An agent could take this, but Start runs is off</span>
+                <span className="agent-ready">
+                  An agent could take this, but Start runs is off
+                </span>
                 <button
                   type="button"
                   className="agents-toggle"
@@ -180,7 +243,9 @@ function AgentCard({
             )
           ) : (
             <>
-              <span className="agent-blocked">{reasonText(decision.reason)}</span>
+              <span className="agent-blocked">
+                {reasonText(decision.reason)}
+              </span>
               {decision.can_override && (
                 <button
                   type="button"
@@ -193,7 +258,9 @@ function AgentCard({
               )}
             </>
           )}
-          {decision.start_error && <span className="error">{` ${decision.start_error}`}</span>}
+          {decision.start_error && (
+            <span className="error">{` ${decision.start_error}`}</span>
+          )}
         </Field>
       </Group>
       <Group id="task" title="Runs on this task">
@@ -205,12 +272,24 @@ function AgentCard({
           <ul className="agent-runs s-task">
             {runs.slice(0, 3).map((run) => (
               <li key={run.run_id}>
-                <span className={`pill tone-${RUN_TONE[run.state]}`}>{RUN_TEXT[run.state]}</span>
+                <span className={`pill tone-${RUN_TONE[run.state]}`}>
+                  {RUN_TEXT[run.state]}
+                </span>
                 <span>{`${when(run.started_at)} · ${runCost(run.cost_usd)}`}</span>
-                {run.summary && <span className="agent-run-summary">{run.summary}</span>}
-                {run.state === "running" && run.activity && <span className="agent-run-activity">{run.activity}</span>}
+                {run.summary && (
+                  <div className="agent-run-summary">
+                    <Markdown text={run.summary} />
+                  </div>
+                )}
+                {run.state === "running" && run.activity && (
+                  <span className="agent-run-activity">{run.activity}</span>
+                )}
                 {run.state === "running" && (
-                  <button type="button" className="agents-toggle" onClick={() => onStop(run.run_id)}>
+                  <button
+                    type="button"
+                    className="agents-toggle"
+                    onClick={() => onStop(run.run_id)}
+                  >
                     Stop
                   </button>
                 )}
@@ -224,7 +303,15 @@ function AgentCard({
   );
 }
 
-function Tile({ label, value, detail }: { label: string; value: string; detail?: string }) {
+function Tile({
+  label,
+  value,
+  detail,
+}: {
+  label: string;
+  value: string;
+  detail?: string;
+}) {
   return (
     <div className="agents-tile">
       <span className="agents-tile-label">{label}</span>
@@ -242,20 +329,38 @@ function AgentsBody({ data, reload }: { data: Agents; reload: () => void }) {
     setToggleError(null);
     action()
       .then(reload)
-      .catch((error: unknown) => setToggleError(error instanceof Error ? error.message : String(error)))
+      .catch((error: unknown) =>
+        setToggleError(error instanceof Error ? error.message : String(error)),
+      )
       .finally(() => setToggling(false));
   };
   const toggle = (): void => act(() => setAgentsEnabled(!data.enabled));
-  const toggleLaunching = (): void => act(() => setAgentsLaunching(!data.launching));
+  const toggleLaunching = (): void =>
+    act(() => setAgentsLaunching(!data.launching));
   const stop = (runId: string): void => act(() => stopAgentRun(runId));
   const start = (id: string): void => act(() => startAgentRun(id));
   const { limits, spend } = data;
   const working = data.decisions.filter((d) => d.reason?.code === "working");
   const ready = data.decisions.filter((d) => d.reason === null);
-  const held = data.decisions.filter((d) => d.reason !== null && d.reason.code !== "working");
-  const runsFor = (id: string): AgentRunInfo[] => data.runs.filter((run) => run.id === id);
-  const screen = data.screen === null ? "unknown" : !data.screen.awake ? "asleep" : data.screen.locked ? "locked" : "awake, unlocked";
-  const signedIn = data.signed_in === null ? "not checked" : data.signed_in ? "signed in" : "not signed in";
+  const held = data.decisions.filter(
+    (d) => d.reason !== null && d.reason.code !== "working",
+  );
+  const runsFor = (id: string): AgentRunInfo[] =>
+    data.runs.filter((run) => run.id === id);
+  const screen =
+    data.screen === null
+      ? "unknown"
+      : !data.screen.awake
+        ? "asleep"
+        : data.screen.locked
+          ? "locked"
+          : "awake, unlocked";
+  const signedIn =
+    data.signed_in === null
+      ? "not checked"
+      : data.signed_in
+        ? "signed in"
+        : "not signed in";
 
   return (
     <section className="agents" aria-label="Agents">
@@ -263,18 +368,36 @@ function AgentsBody({ data, reload }: { data: Agents; reload: () => void }) {
         <div className="agents-status-head">
           <h2>
             {"Autonomous agents are "}
-            <span className={data.enabled ? "agents-state-on" : "agents-state-off"}>{data.enabled ? "on" : "off"}</span>
+            <span
+              className={data.enabled ? "agents-state-on" : "agents-state-off"}
+            >
+              {data.enabled ? "on" : "off"}
+            </span>
           </h2>
-          <button type="button" className="agents-toggle" onClick={toggle} disabled={toggling} aria-pressed={data.enabled}>
+          <button
+            type="button"
+            className="agents-toggle"
+            onClick={toggle}
+            disabled={toggling}
+            aria-pressed={data.enabled}
+          >
             {data.enabled ? "Turn off" : "Turn on"}
           </button>
         </div>
-        {toggleError && <div className="notice error">{`That did not work: ${toggleError}`}</div>}
-        {data.error && <div className="notice error" role="alert">{`The agents' last pass failed (it tries again): ${data.error}`}</div>}
+        {toggleError && (
+          <div className="notice error">{`That did not work: ${toggleError}`}</div>
+        )}
+        {data.error && (
+          <div
+            className="notice error"
+            role="alert"
+          >{`The agents' last pass failed (it tries again): ${data.error}`}</div>
+        )}
         {!data.enabled && (
           <p className="agents-description">
-            When on, an agent picks up a task as soon as its PR has merge conflicts, unresolved review comments or failing CI,
-            but only while the screen is on and unlocked, and within the limits below.
+            When on, an agent picks up a task as soon as its PR has merge
+            conflicts, unresolved review comments or failing CI, but only while
+            the screen is on and unlocked, and within the limits below.
           </p>
         )}
         {data.enabled && (
@@ -284,19 +407,32 @@ function AgentsBody({ data, reload }: { data: Agents; reload: () => void }) {
                 ? "Starting runs: on. An agent starts on the first task below that may be taken, one at a time."
                 : "Starting runs: off, so this is a dry run. Tasks are decided every few seconds, but no agent is started: what follows is what would happen."}
             </p>
-            <button type="button" className="agents-toggle" onClick={toggleLaunching} disabled={toggling} aria-pressed={data.launching}>
+            <button
+              type="button"
+              className="agents-toggle"
+              onClick={toggleLaunching}
+              disabled={toggling}
+              aria-pressed={data.launching}
+            >
               {data.launching ? "Stop starting runs" : "Start runs"}
             </button>
           </div>
         )}
         {data.blockers.length > 0 && (
-          <ul className="agents-blockers" aria-label="Why agents are not running">
+          <ul
+            className="agents-blockers"
+            aria-label="Why agents are not running"
+          >
             {data.blockers.map((blocker) => (
               <li key={blocker.code}>{reasonText(blocker)}</li>
             ))}
           </ul>
         )}
-        {data.enabled && data.blockers.length === 0 && <p className="agents-description">Ready: nothing is stopping the agents.</p>}
+        {data.enabled && data.blockers.length === 0 && (
+          <p className="agents-description">
+            Ready: nothing is stopping the agents.
+          </p>
+        )}
         {data.ticked_at !== null && (
           <p className="agents-description">{`Tasks last decided ${when(data.ticked_at)} (every few seconds; PRs are looked up again about every 5 minutes).`}</p>
         )}
@@ -328,7 +464,10 @@ function AgentsBody({ data, reload }: { data: Agents; reload: () => void }) {
       {data.enabled && (
         <>
           {working.length > 0 && (
-            <section className="agents-section" aria-label="Agents are on these">
+            <section
+              className="agents-section"
+              aria-label="Agents are on these"
+            >
               <h2>An agent is on these</h2>
               <div className="agents-cards">
                 {working.map((decision) => (
@@ -339,32 +478,53 @@ function AgentsBody({ data, reload }: { data: Agents; reload: () => void }) {
                     onStop={stop}
                     onStart={start}
                     launching={data.launching}
-                   
                   />
                 ))}
               </div>
             </section>
           )}
-          <section className="agents-section" aria-label="Agents may take these">
+          <section
+            className="agents-section"
+            aria-label="Agents may take these"
+          >
             <h2>An agent may take these</h2>
             {ready.length === 0 ? (
-              <p className="agents-empty">No task has something an agent does and is free for one.</p>
+              <p className="agents-empty">
+                No task has something an agent does and is free for one.
+              </p>
             ) : (
               <div className="agents-cards">
                 {ready.map((decision) => (
-                  <AgentCard key={decision.id} decision={decision} runs={runsFor(decision.id)} onStop={stop} onStart={start} launching={data.launching} />
+                  <AgentCard
+                    key={decision.id}
+                    decision={decision}
+                    runs={runsFor(decision.id)}
+                    onStop={stop}
+                    onStart={start}
+                    launching={data.launching}
+                  />
                 ))}
               </div>
             )}
           </section>
-          <section className="agents-section" aria-label="Agents may not take these">
+          <section
+            className="agents-section"
+            aria-label="Agents may not take these"
+          >
             <h2>No agent is on these, and why</h2>
             {held.length === 0 ? (
               <p className="agents-empty">Nothing is being held back.</p>
             ) : (
               <div className="agents-cards">
                 {held.map((decision) => (
-                  <AgentCard key={decision.id} decision={decision} runs={runsFor(decision.id)} onStop={stop} onStart={start} launching={data.launching} />
+                  <AgentCard
+                    key={decision.id}
+                    decision={decision}
+                    runs={runsFor(decision.id)}
+                    onStop={stop}
+                    onStart={start}
+                    launching={data.launching}
+                  />
                 ))}
               </div>
             )}
@@ -395,14 +555,21 @@ function AgentsBody({ data, reload }: { data: Agents; reload: () => void }) {
                   <td>{jobsLabel(run.trigger, run.issues)}</td>
                   <td>{when(run.started_at)}</td>
                   <td>
-                    <span className={`pill tone-${RUN_TONE[run.state]}`}>{RUN_TEXT[run.state]}</span>
+                    <span className={`pill tone-${RUN_TONE[run.state]}`}>
+                      {RUN_TEXT[run.state]}
+                    </span>
                   </td>
                   <td className="num">{run.turns}</td>
                   <td className="num">{runCost(run.cost_usd)}</td>
                   <td>
-                    {run.error ?? run.summary ?? ""}
+                    {run.error ??
+                      (run.summary ? <Markdown text={run.summary} /> : "")}
                     {run.state === "running" && (
-                      <button type="button" className="agents-toggle" onClick={() => stop(run.run_id)}>
+                      <button
+                        type="button"
+                        className="agents-toggle"
+                        onClick={() => stop(run.run_id)}
+                      >
                         Stop
                       </button>
                     )}

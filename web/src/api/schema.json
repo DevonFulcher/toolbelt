@@ -5444,6 +5444,16 @@
         "id": {
           "type": "string"
         },
+        "run_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "source": {
           "type": "string"
         },
@@ -5475,6 +5485,16 @@
               "type": "null"
             }
           ]
+        },
+        "worker_run_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -5490,7 +5510,9 @@
         "decision_tags",
         "task_key",
         "branch",
-        "work"
+        "work",
+        "run_id",
+        "worker_run_id"
       ],
       "title": "ProposalInfo",
       "type": "object"
@@ -5842,6 +5864,16 @@
             }
           ]
         },
+        "run_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "side": {
           "enum": [
             "old",
@@ -5875,6 +5907,7 @@
         "state",
         "reply",
         "error",
+        "run_id",
         "outdated"
       ],
       "title": "ReviewComment",
@@ -6242,6 +6275,9 @@
       "additionalProperties": false,
       "description": "What changed in one viewed file between the commit it was viewed at and\nthe review's head.",
       "properties": {
+        "acknowledged_commit": {
+          "type": "string"
+        },
         "commits": {
           "type": "integer"
         },
@@ -6273,6 +6309,7 @@
       "required": [
         "path",
         "viewed_commit",
+        "acknowledged_commit",
         "state",
         "commits",
         "file"
@@ -6300,6 +6337,9 @@
       "additionalProperties": false,
       "description": "The body of ``POST /api/review/since-viewed``.",
       "properties": {
+        "base": {
+          "type": "string"
+        },
         "head": {
           "type": "string"
         },
@@ -6316,6 +6356,7 @@
       "required": [
         "repo",
         "head",
+        "base",
         "viewed"
       ],
       "title": "ReviewSinceViewedRequest",

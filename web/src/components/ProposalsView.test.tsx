@@ -37,6 +37,8 @@ const proposal = (id: string, over: Partial<ProposalInfo> = {}): ProposalInfo =>
   task_key: null,
   branch: null,
   work: null,
+  run_id: null,
+  worker_run_id: null,
   ...over,
 });
 

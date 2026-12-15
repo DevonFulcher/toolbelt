@@ -4,16 +4,44 @@
 // a hundred files costs what the few on screen cost.
 import { MergeView, unifiedMergeView } from "@codemirror/merge";
 import { EditorView } from "@codemirror/view";
-import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import {
+  memo,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import type { ReviewRevisions, ReviewSide } from "../api/client";
-import type { ReviewChangedFile, ReviewComment, ReviewDefinitionTarget, ReviewFile, ReviewSinceViewed, ReviewThread } from "../api/generated";
+import type {
+  ReviewChangedFile,
+  ReviewComment,
+  ReviewDefinitionTarget,
+  ReviewFile,
+  ReviewSinceViewed,
+  ReviewThread,
+} from "../api/generated";
 import { buildChanges, wholeLines } from "../logic/diffChanges";
 import { inlineItems, offLine } from "../logic/reviewComments";
 import type { ReviewDiffLoader } from "../logic/reviewLoader";
-import { type DiffMode, shortCommit, shownDiff, sinceKey } from "../logic/reviewSince";
+import {
+  type DiffMode,
+  shortCommit,
+  shownDiff,
+  sinceKey,
+} from "../logic/reviewSince";
 import { CopyButton } from "./CopyButton";
-import { lspExtensions, readOnlyExtensions, wholeLineMarks } from "./reviewEditor";
-import { CommentCard, CommentForm, type CommentActions, ThreadCard } from "./ReviewComments";
+import {
+  lspExtensions,
+  readOnlyExtensions,
+  wholeLineMarks,
+} from "./reviewEditor";
+import {
+  CommentCard,
+  CommentForm,
+  type CommentActions,
+  ThreadCard,
+} from "./ReviewComments";
 import { commentEditor, scrollToLine, showItems } from "./reviewCommentWidgets";
 
 export type ReviewLayout = "split" | "unified";
@@ -37,7 +65,8 @@ const LINE_HEIGHT = 20;
 const placeholderHeight = (file: ReviewChangedFile): number =>
   Math.min(60 + (file.added + file.deleted) * LINE_HEIGHT, 480);
 
-const normalizeLineEndings = (text: string): string => text.replace(/\r\n?/g, "\n");
+const normalizeLineEndings = (text: string): string =>
+  text.replace(/\r\n?/g, "\n");
 
 /** difftastic's name for the file's language; a parse problem it reports after the name is a warning icon with the whole message on hover. */
 function DifftasticLanguage({ language }: { language: string }) {
@@ -46,7 +75,12 @@ function DifftasticLanguage({ language }: { language: string }) {
   return (
     <span className="review-language">
       {language.slice(0, note)}{" "}
-      <span className="review-language-warning" role="img" aria-label="difftastic warning" title={`difftastic: ${language}`}>
+      <span
+        className="review-language-warning"
+        role="img"
+        aria-label="difftastic warning"
+        title={`difftastic: ${language}`}
+      >
         ⚠️
       </span>
     </span>
@@ -81,7 +115,10 @@ export function DiffPane({
   // The editors, to update what they show under lines without building them again.
   const views = useRef<Partial<Record<ReviewSide, EditorView>>>({});
   const items = useMemo(
-    () => ({ old: oldSideComments ? inlineItems(comments, threads, "old") : [], new: inlineItems(comments, threads, "new") }),
+    () => ({
+      old: oldSideComments ? inlineItems(comments, threads, "old") : [],
+      new: inlineItems(comments, threads, "new"),
+    }),
     [comments, threads, oldSideComments],
   );
   const latest = useRef({ items, actions });
@@ -100,8 +137,15 @@ export function DiffPane({
         // Only files a configured language server handles have hover and definitions.
         diff.language_server === null
           ? []
-          : lspExtensions({ revisions, side, path, onDefinition: (t) => onDefinition(side, t), onError });
-      if (side === "old" && !oldSideComments) return [wholeLineMarks(whole[side]), readOnlyExtensions(path), lsp];
+          : lspExtensions({
+              revisions,
+              side,
+              path,
+              onDefinition: (t) => onDefinition(side, t),
+              onError,
+            });
+      if (side === "old" && !oldSideComments)
+        return [wholeLineMarks(whole[side]), readOnlyExtensions(path), lsp];
       const commenting = commentEditor({
         side,
         path: diff.path,
@@ -119,7 +163,9 @@ export function DiffPane({
     // CodeMirror passes its own "\n"-normalized copies of the texts to `override`.
     const diffConfig = {
       override: (x: string, y: string) =>
-        x === normalizeLineEndings(a) && y === normalizeLineEndings(b) ? buildChanges(difftastic, a, b) : [],
+        x === normalizeLineEndings(a) && y === normalizeLineEndings(b)
+          ? buildChanges(difftastic, a, b)
+          : [],
     };
     const collapseUnchanged = { margin: 3, minSize: 4 };
     if (layout === "unified") {
@@ -162,7 +208,8 @@ export function DiffPane({
   useEffect(() => {
     for (const side of ["old", "new"] as const) {
       const view = views.current[side];
-      if (view !== undefined && (side === "new" || oldSideComments)) showItems(view, items[side]);
+      if (view !== undefined && (side === "new" || oldSideComments))
+        showItems(view, items[side]);
     }
   }, [items, oldSideComments]);
   useEffect(() => {
@@ -233,7 +280,10 @@ export const ReviewFileCard = memo(function ReviewFileCard({
   const [shown, setShown] = useState(false);
   const chosen = shownDiff(file, since, mode, flipped);
   const sinceViewed = chosen.viewedCommit !== null;
-  const loadKey = chosen.viewedCommit === null ? file.path : sinceKey(file.path, chosen.viewedCommit);
+  const loadKey =
+    chosen.viewedCommit === null
+      ? file.path
+      : sinceKey(file.path, chosen.viewedCommit);
   const load = useSyncExternalStore(
     loader.subscribe,
     () => loader.get(loadKey),
@@ -252,14 +302,21 @@ export const ReviewFileCard = memo(function ReviewFileCard({
   }, [near, open, file.binary, loadKey, loader]);
   // The language server of the old side reads the revision the old side is.
   const diffRevisions = useMemo<ReviewRevisions>(
-    () => (chosen.viewedCommit === null ? revisions : { ...revisions, base: chosen.viewedCommit }),
+    () =>
+      chosen.viewedCommit === null
+        ? revisions
+        : { ...revisions, base: chosen.viewedCommit },
     [revisions, chosen.viewedCommit],
   );
   const kind = KIND[chosen.file.status];
-  const name = file.old_path === null ? file.path : `${file.old_path} → ${file.path}`;
+  const name =
+    file.old_path === null ? file.path : `${file.old_path} → ${file.path}`;
   const unified = chosen.file.status === "A" || layout === "unified";
   // A diff since viewed has no comments on its old side, so those are listed on the card like the unified layout's.
-  const listed = useMemo(() => offLine(comments, threads, unified || sinceViewed), [comments, threads, unified, sinceViewed]);
+  const listed = useMemo(
+    () => offLine(comments, threads, unified || sinceViewed),
+    [comments, threads, unified, sinceViewed],
+  );
   return (
     <section
       className="review-card"
@@ -279,18 +336,31 @@ export const ReviewFileCard = memo(function ReviewFileCard({
           {name}
         </span>
         <CopyButton text={file.path} what="path" />
-        <span className={`review-badge review-badge-${kind.tone}`}>{kind.label}</span>
+        <span className={`review-badge review-badge-${kind.tone}`}>
+          {kind.label}
+        </span>
         <span className="review-counts">
           {file.binary ? (
             "binary"
           ) : (
             <>
-              <span className="review-added">{`+${chosen.file.added}`}</span> <span className="review-deleted">{`-${chosen.file.deleted}`}</span>
+              <span className="review-added">{`+${chosen.file.added}`}</span>{" "}
+              <span className="review-deleted">{`-${chosen.file.deleted}`}</span>
             </>
           )}
         </span>
-        <span className="review-vs" data-since={sinceViewed} title={sinceViewed ? "The diff starts from the revision you acknowledged" : "The diff starts from where the branch left its base"}>
-          {chosen.viewedCommit === null ? "vs base" : `vs acknowledged ${shortCommit(chosen.viewedCommit)}`}
+        <span
+          className="review-vs"
+          data-since={sinceViewed}
+          title={
+            sinceViewed
+              ? "The diff starts from the revision you acknowledged"
+              : "The diff starts from where the branch left its base"
+          }
+        >
+          {chosen.viewedCommit === null
+            ? "vs base"
+            : `vs acknowledged ${shortCommit(chosen.changedSince?.acknowledgedCommit ?? chosen.viewedCommit)}`}
         </span>
         <button
           type="button"
@@ -303,7 +373,9 @@ export const ReviewFileCard = memo(function ReviewFileCard({
         >
           Comment on file
         </button>
-        {load.state === "ready" && <DifftasticLanguage language={load.data.difftastic.language} />}
+        {load.state === "ready" && (
+          <DifftasticLanguage language={load.data.difftastic.language} />
+        )}
         <label className="review-viewed">
           <input
             type="checkbox"
@@ -321,26 +393,37 @@ export const ReviewFileCard = memo(function ReviewFileCard({
           {chosen.changedSince !== null ? (
             <>
               <span>
-                {`Changed since acknowledged · ${shortCommit(chosen.changedSince.viewedCommit)}..${shortCommit(revisions.head)} (${chosen.changedSince.commits} ${chosen.changedSince.commits === 1 ? "commit" : "commits"})`}
+                {`Changed since acknowledged · ${shortCommit(chosen.changedSince.acknowledgedCommit)}..${shortCommit(revisions.head)} (${chosen.changedSince.commits} ${chosen.changedSince.commits === 1 ? "commit" : "commits"})`}
               </span>
               <button type="button" onClick={() => onFlip(file.path)}>
-                {sinceViewed ? "Show branch diff" : "Show diff since acknowledged"}
+                {sinceViewed
+                  ? "Show branch diff"
+                  : "Show diff since acknowledged"}
               </button>
             </>
           ) : (
-            <span>Acknowledged revision no longer on the branch: showing the diff against the base.</span>
+            <span>
+              Acknowledged revision no longer on the branch: showing the diff
+              against the base.
+            </span>
           )}
         </div>
       )}
       {open && (
         <div className="review-card-body">
-          {(composing || listed.comments.length > 0 || listed.threads.length > 0) && (
+          {(composing ||
+            listed.comments.length > 0 ||
+            listed.threads.length > 0) && (
             <div className="review-card-comments">
               {listed.threads.map((thread, index) => (
                 <ThreadCard key={`thread-${index}`} thread={thread} />
               ))}
               {listed.comments.map((comment) => (
-                <CommentCard key={comment.id} comment={comment} actions={actions} />
+                <CommentCard
+                  key={comment.id}
+                  comment={comment}
+                  actions={actions}
+                />
               ))}
               {composing && (
                 <CommentForm
@@ -349,7 +432,14 @@ export const ReviewFileCard = memo(function ReviewFileCard({
                   saving="Sending…"
                   onSubmit={(body) =>
                     actions
-                      .add({ path: file.path, old_path: file.old_path, side: "file", start_line: 0, end_line: 0, body })
+                      .add({
+                        path: file.path,
+                        old_path: file.old_path,
+                        side: "file",
+                        start_line: 0,
+                        end_line: 0,
+                        body,
+                      })
                       .then(() => setComposing(false))
                   }
                   onCancel={() => setComposing(false)}
@@ -369,7 +459,9 @@ export const ReviewFileCard = memo(function ReviewFileCard({
           ) : load.state === "ready" && shown ? (
             <>
               {load.data.difftastic.language === "Text" && (
-                <div className="review-note">Line diff: no syntax tree for this language.</div>
+                <div className="review-note">
+                  Line diff: no syntax tree for this language.
+                </div>
               )}
               {/* A new file has nothing to compare against: one full-width pane, not an empty half. */}
               <DiffPane
@@ -386,7 +478,10 @@ export const ReviewFileCard = memo(function ReviewFileCard({
               />
             </>
           ) : (
-            <div className="review-note" style={{ minHeight: placeholderHeight(file) }}>
+            <div
+              className="review-note"
+              style={{ minHeight: placeholderHeight(file) }}
+            >
               {load.state === "idle" ? "" : "Loading…"}
             </div>
           )}

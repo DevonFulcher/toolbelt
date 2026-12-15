@@ -4,13 +4,19 @@
 // until history is shown. The server pushes the list whenever it changes; the
 // page asks for it once only when it has not been pushed yet.
 import { useCallback, useEffect, useState } from "react";
-import { approveProposal, fetchProposals, rejectProposal, writeProposalGuidelines } from "../api/client";
+import {
+  approveProposal,
+  fetchProposals,
+  rejectProposal,
+  writeProposalGuidelines,
+} from "../api/client";
 import type { ProposalInfo, ProposalList, ProposalTag } from "../api/generated";
 import { formatAbsolute } from "../logic/format";
 import type { Counts } from "../store/selectors";
 import { useApp, useAppStore } from "../store/StoreContext";
 import { FilterBar } from "./FilterBar";
-import { Linkified } from "./Linkified";
+import { ChatLink } from "./AgentsView";
+import { Markdown } from "./runChat/Markdown";
 import "./proposals.css";
 
 const TAG_LABEL: Record<ProposalTag, string> = {
@@ -22,14 +28,19 @@ const TAG_LABEL: Record<ProposalTag, string> = {
   unclear: "Unclear",
 };
 
-function useProposals(fetchImpl: typeof fetch = fetch): { list: ProposalList | null; error: string | null } {
+function useProposals(fetchImpl: typeof fetch = fetch): {
+  list: ProposalList | null;
+  error: string | null;
+} {
   const store = useAppStore();
   const pushed = useApp((s) => s.proposalsView);
   const [error, setError] = useState<string | null>(null);
   const reload = useCallback(() => {
     fetchProposals(fetchImpl)
       .then((data) => store.getState().proposalsChanged(data))
-      .catch((failure: unknown) => setError(failure instanceof Error ? failure.message : String(failure)));
+      .catch((failure: unknown) =>
+        setError(failure instanceof Error ? failure.message : String(failure)),
+      );
   }, [fetchImpl, store]);
   useEffect(() => {
     if (store.getState().proposalsView === null) reload();
@@ -44,7 +55,11 @@ export function ProposalsPage({ counts }: { counts: Counts }) {
     <>
       <FilterBar counts={counts} />
       {list === null ? (
-        <div className="empty">{error ? `Could not load the proposals: ${error}` : "Loading the proposals…"}</div>
+        <div className="empty">
+          {error
+            ? `Could not load the proposals: ${error}`
+            : "Loading the proposals…"}
+        </div>
       ) : (
         <ProposalsBody list={list} history={history} onHistory={setHistory} />
       )}
@@ -52,9 +67,19 @@ export function ProposalsPage({ counts }: { counts: Counts }) {
   );
 }
 
-function ProposalsBody({ list, history, onHistory }: { list: ProposalList; history: boolean; onHistory: (on: boolean) => void }) {
+function ProposalsBody({
+  list,
+  history,
+  onHistory,
+}: {
+  list: ProposalList;
+  history: boolean;
+  onHistory: (on: boolean) => void;
+}) {
   const pending = list.proposals.filter((p) => p.status === "pending");
-  const decided = list.proposals.filter((p) => p.status !== "pending").reverse();
+  const decided = list.proposals
+    .filter((p) => p.status !== "pending")
+    .reverse();
   return (
     <div className="proposals">
       <div className="proposals-status">
@@ -63,16 +88,29 @@ function ProposalsBody({ list, history, onHistory }: { list: ProposalList; histo
           <p>{list.proposer}</p>
         </div>
         <label>
-          <input type="checkbox" checked={history} onChange={(event) => onHistory(event.target.checked)} />{" "}
+          <input
+            type="checkbox"
+            checked={history}
+            onChange={(event) => onHistory(event.target.checked)}
+          />{" "}
           {`Show decided (${decided.length})`}
         </label>
       </div>
       <GuidelinesEditor list={list} />
-      {pending.length === 0 && <div className="empty">Nothing waiting for a decision.</div>}
+      {pending.length === 0 && (
+        <div className="empty">Nothing waiting for a decision.</div>
+      )}
       {pending.map((proposal) => (
         <ProposalCard key={proposal.id} proposal={proposal} tags={list.tags} />
       ))}
-      {history && decided.map((proposal) => <ProposalCard key={proposal.id} proposal={proposal} tags={list.tags} />)}
+      {history &&
+        decided.map((proposal) => (
+          <ProposalCard
+            key={proposal.id}
+            proposal={proposal}
+            tags={list.tags}
+          />
+        ))}
     </div>
   );
 }
@@ -93,7 +131,11 @@ function GuidelinesEditor({ list }: { list: ProposalList }) {
         store.getState().proposalsChanged(updated);
         setDraft(null);
       })
-      .catch((failure: unknown) => setProblem(failure instanceof Error ? failure.message : String(failure)))
+      .catch((failure: unknown) =>
+        setProblem(
+          failure instanceof Error ? failure.message : String(failure),
+        ),
+      )
       .finally(() => setSaving(false));
   };
   return (
@@ -106,7 +148,11 @@ function GuidelinesEditor({ list }: { list: ProposalList }) {
       </p>
       <label>
         Guidelines
-        <textarea rows={6} value={text} onChange={(event) => setDraft(event.target.value)} />
+        <textarea
+          rows={6}
+          value={text}
+          onChange={(event) => setDraft(event.target.value)}
+        />
       </label>
       <button type="button" disabled={saving || draft === null} onClick={save}>
         {saving ? "Saving…" : "Save guidelines"}
@@ -116,7 +162,13 @@ function GuidelinesEditor({ list }: { list: ProposalList }) {
   );
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+function Section({
+  title,
+  children,
+}: {
+  title: string;
+  children: React.ReactNode;
+}) {
   return (
     <section>
       <h3>{title}</h3>
@@ -125,7 +177,13 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-function ProposalCard({ proposal, tags }: { proposal: ProposalInfo; tags: ProposalTag[] }) {
+function ProposalCard({
+  proposal,
+  tags,
+}: {
+  proposal: ProposalInfo;
+  tags: ProposalTag[];
+}) {
   const { content } = proposal;
   const store = useAppStore();
   const [busy, setBusy] = useState<"approving" | "rejecting" | null>(null);
@@ -137,14 +195,29 @@ function ProposalCard({ proposal, tags }: { proposal: ProposalInfo; tags: Propos
   // The server's push brings the decided proposal; this updates at once.
   const apply = (updated: ProposalInfo): void => {
     const list = store.getState().proposalsView;
-    if (list) store.getState().proposalsChanged({ ...list, proposals: list.proposals.map((p) => (p.id === updated.id ? updated : p)) });
+    if (list)
+      store
+        .getState()
+        .proposalsChanged({
+          ...list,
+          proposals: list.proposals.map((p) =>
+            p.id === updated.id ? updated : p,
+          ),
+        });
   };
-  const run = (kind: "approving" | "rejecting", action: () => Promise<ProposalInfo>): void => {
+  const run = (
+    kind: "approving" | "rejecting",
+    action: () => Promise<ProposalInfo>,
+  ): void => {
     setBusy(kind);
     setProblem(null);
     action()
       .then(apply)
-      .catch((failure: unknown) => setProblem(failure instanceof Error ? failure.message : String(failure)))
+      .catch((failure: unknown) =>
+        setProblem(
+          failure instanceof Error ? failure.message : String(failure),
+        ),
+      )
       .finally(() => setBusy(null));
   };
   const decidable = proposal.status === "pending";
@@ -158,7 +231,11 @@ function ProposalCard({ proposal, tags }: { proposal: ProposalInfo; tags: Propos
             <span className="proposal-chip">
               {proposal.source}
               {" · "}
-              <a href={proposal.source_url} target="_blank" rel="noopener noreferrer">
+              <a
+                href={proposal.source_url}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
                 {proposal.source_ref}
               </a>
             </span>
@@ -166,18 +243,30 @@ function ProposalCard({ proposal, tags }: { proposal: ProposalInfo; tags: Propos
             <span className="proposal-chip">{`size ${content.size}`}</span>
             <span className="proposal-chip">{`${content.confidence} confidence`}</span>
             <span className="proposal-chip">{`proposed ${formatAbsolute(Date.parse(proposal.created_at))}`}</span>
+            {proposal.run_id && (
+              <ChatLink runId={proposal.run_id}>Proposer chat</ChatLink>
+            )}
+            {proposal.worker_run_id && (
+              <ChatLink runId={proposal.worker_run_id}>Worker chat</ChatLink>
+            )}
           </div>
         </div>
         {decidable && (
           <div className="proposal-actions">
-            <button type="button" disabled={busy !== null} onClick={() => setRejecting((on) => !on)}>
+            <button
+              type="button"
+              disabled={busy !== null}
+              onClick={() => setRejecting((on) => !on)}
+            >
               Reject
             </button>
             <button
               type="button"
               className="primary"
               disabled={busy !== null}
-              onClick={() => run("approving", () => approveProposal(proposal.id))}
+              onClick={() =>
+                run("approving", () => approveProposal(proposal.id))
+              }
             >
               {busy === "approving" ? "Approving…" : "Approve"}
             </button>
@@ -187,31 +276,47 @@ function ProposalCard({ proposal, tags }: { proposal: ProposalInfo; tags: Propos
       {!decidable && (
         <p className="proposal-decided">
           {proposal.status === "approved" ? "Approved" : "Rejected"}
-          {proposal.decided_at ? ` ${formatAbsolute(Date.parse(proposal.decided_at))}` : ""}
-          {proposal.decision_tags.length > 0 ? ` · ${proposal.decision_tags.map((t) => TAG_LABEL[t]).join(", ")}` : ""}
+          {proposal.decided_at
+            ? ` ${formatAbsolute(Date.parse(proposal.decided_at))}`
+            : ""}
+          {proposal.decision_tags.length > 0
+            ? ` · ${proposal.decision_tags.map((t) => TAG_LABEL[t]).join(", ")}`
+            : ""}
           {proposal.decision_reason ? ` — ${proposal.decision_reason}` : ""}
           {proposal.work ? ` · ${proposal.work}` : ""}
         </p>
       )}
-      <p>{content.summary}</p>
+      <div className="proposal-text">
+        <Markdown text={content.summary} />
+      </div>
       <Section title="Problem">
-        <p>{content.problem}</p>
+        <div className="proposal-text">
+          <Markdown text={content.problem} />
+        </div>
       </Section>
       <Section title="Why now">
-        <p>{content.why_now}</p>
+        <div className="proposal-text">
+          <Markdown text={content.why_now} />
+        </div>
       </Section>
       {content.evidence.length > 0 && (
         <Section title="Evidence">
           <ul className="proposal-evidence">
             {content.evidence.map((item, index) => (
               <li key={index}>
-                <blockquote>{item.quote}</blockquote>
+                <blockquote>
+                  <Markdown text={item.quote} />
+                </blockquote>
                 <cite>
                   {[item.author, item.date].filter(Boolean).join(", ")}
                   {item.url && (
                     <>
                       {item.author || item.date ? " · " : ""}
-                      <a href={item.url} target="_blank" rel="noopener noreferrer">
+                      <a
+                        href={item.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
                         source
                       </a>
                     </>
@@ -223,12 +328,16 @@ function ProposalCard({ proposal, tags }: { proposal: ProposalInfo; tags: Propos
         </Section>
       )}
       <Section title="Approach">
-        <p>{content.approach}</p>
+        <div className="proposal-text">
+          <Markdown text={content.approach} />
+        </div>
       </Section>
       <Section title="Done when">
         <ul>
           {content.acceptance_criteria.map((item) => (
-            <li key={item}>{item}</li>
+            <li key={item}>
+              <Markdown text={item} />
+            </li>
           ))}
         </ul>
       </Section>
@@ -236,7 +345,9 @@ function ProposalCard({ proposal, tags }: { proposal: ProposalInfo; tags: Propos
         <Section title="Risks and unknowns">
           <ul>
             {content.risks.map((item) => (
-              <li key={item}>{item}</li>
+              <li key={item}>
+                <Markdown text={item} />
+              </li>
             ))}
           </ul>
         </Section>
@@ -246,20 +357,26 @@ function ProposalCard({ proposal, tags }: { proposal: ProposalInfo; tags: Propos
           <ul>
             {content.related.map((item) => (
               <li key={item}>
-                <Linkified text={item} />
+                <Markdown text={item} />
               </li>
             ))}
           </ul>
         </Section>
       )}
       <Section title="If you approve">
-        <p>{content.on_approve}</p>
+        <div className="proposal-text">
+          <Markdown text={content.on_approve} />
+        </div>
       </Section>
       {rejecting && decidable && (
         <div className="proposal-reject">
           <label>
             Why? (optional; the proposer reads these to propose better)
-            <textarea rows={2} value={reason} onChange={(event) => setReason(event.target.value)} />
+            <textarea
+              rows={2}
+              value={reason}
+              onChange={(event) => setReason(event.target.value)}
+            />
           </label>
           <div className="proposal-tags">
             {tags.map((tag) => (
@@ -267,17 +384,36 @@ function ProposalCard({ proposal, tags }: { proposal: ProposalInfo; tags: Propos
                 <input
                   type="checkbox"
                   checked={chosen.includes(tag)}
-                  onChange={(event) => setChosen(event.target.checked ? [...chosen, tag] : chosen.filter((t) => t !== tag))}
+                  onChange={(event) =>
+                    setChosen(
+                      event.target.checked
+                        ? [...chosen, tag]
+                        : chosen.filter((t) => t !== tag),
+                    )
+                  }
                 />{" "}
                 {TAG_LABEL[tag]}
               </label>
             ))}
           </div>
           <div className="proposal-actions">
-            <button type="button" disabled={busy !== null} onClick={() => setRejecting(false)}>
+            <button
+              type="button"
+              disabled={busy !== null}
+              onClick={() => setRejecting(false)}
+            >
               Cancel
             </button>
-            <button type="button" className="primary" disabled={busy !== null} onClick={() => run("rejecting", () => rejectProposal(proposal.id, reason, chosen))}>
+            <button
+              type="button"
+              className="primary"
+              disabled={busy !== null}
+              onClick={() =>
+                run("rejecting", () =>
+                  rejectProposal(proposal.id, reason, chosen),
+                )
+              }
+            >
               {busy === "rejecting" ? "Rejecting…" : "Reject proposal"}
             </button>
           </div>

@@ -13,6 +13,7 @@ const comment = (id: number, over: Partial<ReviewComment> = {}): ReviewComment =
   state: "sending",
   reply: null,
   error: null,
+  run_id: null,
   outdated: false,
   ...over,
 });

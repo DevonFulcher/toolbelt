@@ -42,6 +42,8 @@ def proposal_info(proposal: Proposal, run_state: str | None = None) -> api.Propo
         task_key=proposal.task_key,
         branch=proposal.branch,
         work=work_text(proposal, run_state),
+        run_id=proposal.run_id,
+        worker_run_id=proposal.worker_run_id,
     )
 
 
