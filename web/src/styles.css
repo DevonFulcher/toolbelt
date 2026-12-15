@@ -192,6 +192,11 @@ a.pill:focus-visible, .pill-button:focus-visible { outline: 2px solid var(--acce
 .s-pr .slot-value, .s-review .slot-value, .s-comments .slot-value, .s-slack .slot-value,
 .s-merge_queue .slot-value, .s-decision .slot-value, .s-personal_review .slot-value,
 .s-claim .slot-value, .s-siblings .slot-value, .s-agent .slot-value, .s-review_progress .slot-value { white-space: normal; overflow: visible; }
+/* Assigned review: the login shrinks and ends in an ellipsis (its title holds the full
+   login) while the Reassign button keeps its width, so a long login never pushes it out. */
+.s-assigned_review .slot-value { display: flex; align-items: center; gap: 4px; overflow: visible; }
+.s-assigned_review .assignee-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.s-assigned_review .slot-value > :not(.assignee-name) { flex: none; }
 /* The Review tab's progress (lines left, bar, percent) on a card: one link to that tab. */
 .review-progress-link { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: inherit; text-decoration: none; }
 .review-progress-link:hover { text-decoration: underline; }

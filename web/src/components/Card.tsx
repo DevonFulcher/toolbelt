@@ -427,7 +427,13 @@ export const Card = memo(
           <Slot id="assigned_review" label="Assigned Review" state={slack?.assignee ? "ok" : "na"}>
             {slack ? (
               <>
-                {slack.assignee ?? <Pill tone="gray">not assigned</Pill>}
+                {slack.assignee ? (
+                  <span className="assignee-name" title={slack.assignee}>
+                    {slack.assignee}
+                  </span>
+                ) : (
+                  <Pill tone="gray">not assigned</Pill>
+                )}
                 {slack.posted && !slack.posting && (status.load === "loaded" && (status.pr === "open" || status.pr === "draft")) && (
                   <ReassignButton id={id} />
                 )}

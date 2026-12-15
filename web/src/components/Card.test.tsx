@@ -1281,6 +1281,14 @@ describe("a card's Assigned Review", () => {
       expect(reassign()).toBeInTheDocument();
     });
 
+    test("a very long login keeps the button, and the name carries its full login as a title", () => {
+      const login = "alan.andradecestelos-with-a-very-long-login-name-1234567890";
+      showCards([branch(1, "devon/a", { status: open, slack: info(login) })]);
+
+      expect(reassign()).toBeInTheDocument();
+      expect(screen.getByTitle(login)).toHaveClass("assignee-name");
+    });
+
     test("a draft PR can be reassigned too", () => {
       showCards([branch(1, "devon/a", { status: pr({ pr_number: 8, pr: "draft" }), slack: info("will.james") })]);
 
