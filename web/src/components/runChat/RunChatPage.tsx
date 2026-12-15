@@ -3,7 +3,11 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { formatElapsed, formatAbsolute } from "../../logic/format";
 import { buildItems, footersFor } from "../../logic/runChat/entries";
-import { latestRun, type RunChat, type RunHeader } from "../../logic/runChat/types";
+import {
+  latestRun,
+  type RunChat,
+  type RunHeader,
+} from "../../logic/runChat/types";
 import { formatTokens } from "../../logic/spendFormat";
 import type { Counts } from "../../store/selectors";
 import { DEFAULT_STATE } from "../../logic/viewState";
@@ -22,7 +26,8 @@ import "./runChat.css";
 /** Items drawn at most; "Load earlier" draws more, so a long run keeps a small page. */
 export const RENDER_ITEMS = 150;
 
-const triggerLabel = (trigger: string): string => (TRIGGER_LABEL as Record<string, string>)[trigger] ?? trigger;
+const triggerLabel = (trigger: string): string =>
+  (TRIGGER_LABEL as Record<string, string>)[trigger] ?? trigger;
 
 /** The branch: its card in the Branches view when it is tracked, else a search for its name. */
 function BranchLink({ run }: { run: RunHeader }) {
@@ -30,13 +35,23 @@ function BranchLink({ run }: { run: RunHeader }) {
   const tracked = useApp((s) => run.id in s.branchesById);
   return (
     <a
-      href={tracked ? `?root=${encodeURIComponent(run.id)}` : `?q=${encodeURIComponent(run.branch)}`}
+      href={
+        tracked
+          ? `?root=${encodeURIComponent(run.id)}`
+          : `?q=${encodeURIComponent(run.branch)}`
+      }
       className="branch"
       title="Show this branch's card"
       onClick={(event) => {
         event.preventDefault();
-        if (tracked) store.getState().setView({ ...DEFAULT_STATE, view: "stacked", root: run.id });
-        else store.getState().setView({ ...DEFAULT_STATE, view: "stacked", q: run.branch });
+        if (tracked)
+          store
+            .getState()
+            .setView({ ...DEFAULT_STATE, view: "stacked", root: run.id });
+        else
+          store
+            .getState()
+            .setView({ ...DEFAULT_STATE, view: "stacked", q: run.branch });
       }}
     >
       {run.branch}
@@ -54,7 +69,14 @@ function TaskLink({ id }: { id: string }) {
       title="Show this task"
       onClick={(event) => {
         event.preventDefault();
-        store.getState().setView({ ...DEFAULT_STATE, view: "tasks", q: id, work: { status: "all", priority: "", state: "" } });
+        store
+          .getState()
+          .setView({
+            ...DEFAULT_STATE,
+            view: "tasks",
+            q: id,
+            work: { status: "all", priority: "", state: "" },
+          });
       }}
     >
       {`task ${id}`}
@@ -62,7 +84,13 @@ function TaskLink({ id }: { id: string }) {
   );
 }
 
-function Fact({ label, children }: { label: string; children: React.ReactNode }) {
+function Fact({
+  label,
+  children,
+}: {
+  label: string;
+  children: React.ReactNode;
+}) {
   return (
     <span className="chat-fact">
       <span className="chat-fact-label">{label}</span>
@@ -84,10 +112,20 @@ function Header({ chat }: { chat: RunChat }) {
   const run = latestRun(chat);
   // A chat is a session: its cost, turns, time and tokens are those of every turn.
   const turnSeconds = chat.runs.map((r) => duration(r, now));
-  const seconds = turnSeconds.some((n) => n === null) ? null : turnSeconds.reduce<number>((sum, n) => sum + (n ?? 0), 0);
+  const seconds = turnSeconds.some((n) => n === null)
+    ? null
+    : turnSeconds.reduce<number>((sum, n) => sum + (n ?? 0), 0);
   const cost = chat.runs.reduce((sum, r) => sum + r.cost_usd, 0);
   const turns = chat.runs.reduce((sum, r) => sum + r.turns, 0);
-  const tokens = chat.runs.reduce((sum, r) => sum + r.tokens.input + r.tokens.output + r.tokens.cache_read + r.tokens.cache_creation, 0);
+  const tokens = chat.runs.reduce(
+    (sum, r) =>
+      sum +
+      r.tokens.input +
+      r.tokens.output +
+      r.tokens.cache_read +
+      r.tokens.cache_creation,
+    0,
+  );
   return (
     <header className="chat-header">
       <div className="chat-header-main">
@@ -106,13 +144,17 @@ function Header({ chat }: { chat: RunChat }) {
           <BranchLink run={chat.runs[0]} />
           {run.work_item_id && <TaskLink id={run.work_item_id} />}
         </h2>
-        <span className={`pill tone-${RUN_TONE[run.state]}`}>{RUN_TEXT[run.state]}</span>
+        <span className={`pill tone-${RUN_TONE[run.state]}`}>
+          {RUN_TEXT[run.state]}
+        </span>
         {chat.running && <StopControl runId={run.run_id} />}
       </div>
       <div className="chat-facts">
         <Fact label="Repo">{run.repo}</Fact>
         <Fact label="Model">{run.model}</Fact>
-        {seconds !== null && <Fact label="Duration">{formatElapsed(seconds)}</Fact>}
+        {seconds !== null && (
+          <Fact label="Duration">{formatElapsed(seconds)}</Fact>
+        )}
         <Fact label="Cost">{runCost(cost)}</Fact>
         <Fact label="Turns">{String(turns)}</Fact>
         <Fact label="Tokens">{formatTokens(tokens)}</Fact>
@@ -129,7 +171,9 @@ function Header({ chat }: { chat: RunChat }) {
             <dt>{chat.runs.length === 1 ? "Run" : "Runs"}</dt>
             <dd>
               {chat.runs.map((r) => (
-                <div key={r.run_id}>{`${r.run_id}: ${triggerLabel(r.job)}, ${RUN_TEXT[r.state]}, ${runCost(r.cost_usd)}`}</div>
+                <div
+                  key={r.run_id}
+                >{`${r.run_id}: ${triggerLabel(r.job)}, ${RUN_TEXT[r.state]}, ${runCost(r.cost_usd)}`}</div>
               ))}
             </dd>
             <dt>Started</dt>
@@ -171,30 +215,62 @@ function Header({ chat }: { chat: RunChat }) {
   );
 }
 
-/** How the run ended: status, cost, turns and the agent's summary. */
-function EndCard({ run, earlier }: { run: RunHeader; earlier: boolean }) {
+/** How the run ended: status, cost, turns and the agent's summary, unless the message just above already says exactly that. */
+function EndCard({
+  run,
+  earlier,
+  saidAbove,
+}: {
+  run: RunHeader;
+  earlier: boolean;
+  saidAbove: string | null;
+}) {
   return (
-    <section className={`chat-end tone-${RUN_TONE[run.state]}${earlier ? " earlier" : ""}`} aria-label="How the run ended">
+    <section
+      className={`chat-end tone-${RUN_TONE[run.state]}${earlier ? " earlier" : ""}`}
+      aria-label="How the run ended"
+    >
       <div className="chat-end-head">
-        <span className={`pill tone-${RUN_TONE[run.state]}`}>{RUN_TEXT[run.state]}</span>
+        <span className={`pill tone-${RUN_TONE[run.state]}`}>
+          {RUN_TEXT[run.state]}
+        </span>
         <span className="muted">{`${runCost(run.cost_usd)} · ${run.turns} turns`}</span>
-        {run.stop_reason && run.stop_reason !== run.state && <span className="muted">{`stopped: ${run.stop_reason.replace("_", " ")}`}</span>}
+        {run.stop_reason && run.stop_reason !== run.state && (
+          <span className="muted">{`stopped: ${run.stop_reason.replace("_", " ")}`}</span>
+        )}
       </div>
-      {run.error ? <p className="error">{run.error}</p> : run.summary ? <Markdown text={run.summary} /> : null}
+      {run.error ? (
+        <p className="error">{run.error}</p>
+      ) : run.summary && run.summary.trim() !== saidAbove?.trim() ? (
+        <Markdown text={run.summary} />
+      ) : null}
     </section>
   );
 }
 
-export function RunChatView({ runId, fetchImpl = fetch }: { runId: string; fetchImpl?: typeof fetch }) {
-  const { chat, loadError, loadingEarlier, loadEarlier, send } = useRunChat(runId, fetchImpl);
+export function RunChatView({
+  runId,
+  fetchImpl = fetch,
+}: {
+  runId: string;
+  fetchImpl?: typeof fetch;
+}) {
+  const { chat, loadError, loadingEarlier, loadEarlier, send } = useRunChat(
+    runId,
+    fetchImpl,
+  );
   const [rendered, setRendered] = useState(RENDER_ITEMS);
   const items = useMemo(() => buildItems(chat?.entries ?? []), [chat?.entries]);
-  const shown = items.length > rendered ? items.slice(items.length - rendered) : items;
+  const shown =
+    items.length > rendered ? items.slice(items.length - rendered) : items;
   const hidden = items.length - shown.length;
   const lastIndex = chat?.entries[chat.entries.length - 1]?.index ?? -1;
   const last = chat?.entries[chat.entries.length - 1];
   const signature = `${lastIndex}:${chat?.entries.length ?? 0}:${last?.kind === "tool" && last.pending ? "p" : ""}:${chat?.pending.length ?? 0}:${chat?.running ?? false}`;
-  const { unseen, keepPosition, toBottom } = useStickToBottom(signature, shown[0]?.key ?? "");
+  const { unseen, keepPosition, toBottom } = useStickToBottom(
+    signature,
+    shown[0]?.key ?? "",
+  );
   const [sendCount, setSendCount] = useState(0);
   const sent = useRef(0);
   useEffect(() => {
@@ -225,20 +301,38 @@ export function RunChatView({ runId, fetchImpl = fetch }: { runId: string; fetch
               onClick={() => {
                 keepPosition();
                 if (hidden > 0) setRendered((n) => n + RENDER_ITEMS);
-                else void loadEarlier().then(() => setRendered((n) => n + RENDER_ITEMS));
+                else
+                  void loadEarlier().then(() =>
+                    setRendered((n) => n + RENDER_ITEMS),
+                  );
               }}
             >
-              {loadingEarlier ? "Loading…" : hidden > 0 ? `Load earlier (${hidden} more loaded)` : "Load earlier"}
+              {loadingEarlier
+                ? "Loading…"
+                : hidden > 0
+                  ? `Load earlier (${hidden} more loaded)`
+                  : "Load earlier"}
             </button>
-            {loadError && <span className="error" role="alert">{loadError}</span>}
+            {loadError && (
+              <span className="error" role="alert">
+                {loadError}
+              </span>
+            )}
           </div>
         )}
-        {items.length === 0 && chat.pending.length === 0 && <p className="chat-empty">Nothing has been said yet.</p>}
+        {items.length === 0 && chat.pending.length === 0 && (
+          <p className="chat-empty">Nothing has been said yet.</p>
+        )}
         {shown.map((item) => (
           <Fragment key={item.key}>
             <ItemView item={item} />
             {footers.get(item.key)?.map((run) => (
-              <EndCard key={run.run_id} run={run} earlier={run !== latestRun(chat)} />
+              <EndCard
+                key={run.run_id}
+                run={run}
+                earlier={run !== latestRun(chat)}
+                saidAbove={item.kind === "assistant" ? item.entry.text : null}
+              />
             ))}
           </Fragment>
         ))}
@@ -247,7 +341,11 @@ export function RunChatView({ runId, fetchImpl = fetch }: { runId: string; fetch
         ))}
         {chat.running && (
           <div className="chat-row left">
-            <div className="chat-typing" role="status" aria-label="The agent is working">
+            <div
+              className="chat-typing"
+              role="status"
+              aria-label="The agent is working"
+            >
               <span /> <span /> <span />
               <em>working…</em>
             </div>
@@ -271,7 +369,13 @@ export function RunChatView({ runId, fetchImpl = fetch }: { runId: string; fetch
   );
 }
 
-export function RunChatPage({ counts, runId }: { counts: Counts; runId: string }) {
+export function RunChatPage({
+  counts,
+  runId,
+}: {
+  counts: Counts;
+  runId: string;
+}) {
   return (
     <>
       <FilterBar counts={counts} />

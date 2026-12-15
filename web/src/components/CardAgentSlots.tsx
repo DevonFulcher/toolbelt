@@ -19,7 +19,6 @@ import {
   when,
 } from "./AgentsView";
 import { RunsDialog } from "./RunsDialog";
-import { Markdown } from "./runChat/Markdown";
 import { Age, Pill, PillButton } from "./presentation";
 
 const NO_RUN = <span className="muted">–</span>;
@@ -64,8 +63,9 @@ export function AgentSlots({
 }) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const [runsOpen, setRunsOpen] = useState(false);
-  const closeRuns = useCallback(() => setRunsOpen(false), []);
+  /** The run the Runs dialog opens on (``null``: closed). */
+  const [runsOpen, setRunsOpen] = useState<string | null>(null);
+  const closeRuns = useCallback(() => setRunsOpen(null), []);
   const act = (action: () => Promise<void>): void => {
     setBusy(true);
     setProblem(null);
@@ -171,33 +171,39 @@ export function AgentSlots({
       </Slot>
       {runState}
       <Slot
-        id="agent_run_summary"
-        label="Latest run summary"
+        id="agent_latest_runs"
+        label="Latest runs"
         state={run ? "ok" : "na"}
       >
         {run ? (
           <>
-            {run.error ? (
-              <span className="error">{run.error}</span>
-            ) : run.summary ? (
-              <div className="agent-run-summary">
-                <Markdown text={run.summary} />
-              </div>
-            ) : (
-              <span className="muted">
-                {run.state === "running"
-                  ? run.activity
-                    ? `Now: ${run.activity}`
-                    : "starting up…"
-                  : "no summary"}
-              </span>
-            )}{" "}
-            <PillButton
-              aria-haspopup="dialog"
-              onClick={() => setRunsOpen(true)}
-            >
-              Runs
-            </PillButton>{" "}
+            <ul className="runs-list card-runs" aria-label="Latest runs">
+              {(agent?.recent_runs ?? [run]).map((candidate) => (
+                <li key={candidate.run_id}>
+                  <button
+                    type="button"
+                    className="run-item"
+                    aria-haspopup="dialog"
+                    onClick={() => setRunsOpen(candidate.run_id)}
+                  >
+                    <span className="run-item-what">
+                      <Pill tone={RUN_TONE[candidate.state]}>
+                        {RUN_TEXT[candidate.state]}
+                      </Pill>
+                      {` ${jobsLabel(candidate.trigger, candidate.issues)}`}
+                    </span>
+                    <span className="muted">{`${when(candidate.started_at)} · ${runCost(candidate.cost_usd)}`}</span>
+                    {candidate.state === "running" && (
+                      <span className="muted">
+                        {candidate.activity
+                          ? `Now: ${candidate.activity}`
+                          : "starting up…"}
+                      </span>
+                    )}
+                  </button>
+                </li>
+              ))}
+            </ul>
             <span
               className={`pill tone-${RUN_TONE[run.state]}`}
               title="The state of the latest run of this branch's chat"
@@ -212,10 +218,11 @@ export function AgentSlots({
             {run.work_item_id && (
               <span className="muted">{` on task ${run.work_item_id}`}</span>
             )}
-            {runsOpen && agent && (
+            {runsOpen !== null && agent && (
               <RunsDialog
                 branch={run.branch}
                 runs={agent.recent_runs}
+                initialRunId={runsOpen}
                 onClose={closeRuns}
               />
             )}

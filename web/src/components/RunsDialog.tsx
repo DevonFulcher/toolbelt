@@ -3,17 +3,36 @@
 // right. Opened by the Runs button of a card.
 import { useState } from "react";
 import type { AgentRunInfo } from "../api/generated";
-import { ChatLink, RUN_TEXT, RUN_TONE, jobsLabel, runCost, when } from "./AgentsView";
+import {
+  ChatLink,
+  RUN_TEXT,
+  RUN_TONE,
+  jobsLabel,
+  runCost,
+  when,
+} from "./AgentsView";
 import { Dialog } from "./Dialog";
 import { Pill } from "./presentation";
 import { Markdown } from "./runChat/Markdown";
 import { RunTranscript } from "./runChat/RunTranscript";
 
-export function RunsDialog({ branch, runs, onClose }: { branch: string; runs: AgentRunInfo[]; onClose: () => void }) {
-  const [selected, setSelected] = useState<string | null>(null);
+export function RunsDialog({
+  branch,
+  runs,
+  initialRunId = null,
+  onClose,
+}: {
+  branch: string;
+  runs: AgentRunInfo[];
+  /** The run shown first (default: the latest). */
+  initialRunId?: string | null;
+  onClose: () => void;
+}) {
+  const [selected, setSelected] = useState<string | null>(initialRunId);
   // The latest run until another is picked; the list is pushed, so a picked run that
   // is no longer listed falls back to the latest too.
-  const run = runs.find((candidate) => candidate.run_id === selected) ?? runs[0];
+  const run =
+    runs.find((candidate) => candidate.run_id === selected) ?? runs[0];
 
   return (
     <Dialog title={`Agent runs: ${branch}`} onClose={onClose}>
@@ -28,7 +47,9 @@ export function RunsDialog({ branch, runs, onClose }: { branch: string; runs: Ag
                 onClick={() => setSelected(candidate.run_id)}
               >
                 <span className="run-item-what">
-                  <Pill tone={RUN_TONE[candidate.state]}>{RUN_TEXT[candidate.state]}</Pill>
+                  <Pill tone={RUN_TONE[candidate.state]}>
+                    {RUN_TEXT[candidate.state]}
+                  </Pill>
                   {` ${jobsLabel(candidate.trigger, candidate.issues)}`}
                 </span>
                 <span className="muted">{`${when(candidate.started_at)} · ${runCost(candidate.cost_usd)}`}</span>
@@ -41,9 +62,13 @@ export function RunsDialog({ branch, runs, onClose }: { branch: string; runs: Ag
             <Fact label="State">
               <Pill tone={RUN_TONE[run.state]}>{RUN_TEXT[run.state]}</Pill>
             </Fact>
-            <Fact label="What it did">{jobsLabel(run.trigger, run.issues)}</Fact>
+            <Fact label="What it did">
+              {jobsLabel(run.trigger, run.issues)}
+            </Fact>
             <Fact label="Started">{when(run.started_at)}</Fact>
-            <Fact label="Finished">{run.ended_at ? when(run.ended_at) : "not yet"}</Fact>
+            <Fact label="Finished">
+              {run.ended_at ? when(run.ended_at) : "not yet"}
+            </Fact>
             <Fact label="Cost">{runCost(run.cost_usd)}</Fact>
             <Fact label="Turns">{String(run.turns)}</Fact>
             <Fact label="Model">{run.model}</Fact>
@@ -63,7 +88,13 @@ export function RunsDialog({ branch, runs, onClose }: { branch: string; runs: Ag
   );
 }
 
-function Fact({ label, children }: { label: string; children: React.ReactNode }) {
+function Fact({
+  label,
+  children,
+}: {
+  label: string;
+  children: React.ReactNode;
+}) {
   return (
     <div className="run-fact">
       <dt>{label}</dt>

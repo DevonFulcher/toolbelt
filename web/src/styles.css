@@ -181,8 +181,8 @@ a.pill:focus-visible, .pill-button:focus-visible { outline: 2px solid var(--acce
 .v-gap .slot-value { color: var(--fg); font-style: italic;
                      text-decoration: underline dashed var(--amber); text-underline-offset: 3px; }
 .s-branch, .s-next, .s-task, .s-task_title, .s-reviewers, .s-title,
-.s-agent_status, .s-agent_run, .s-agent_run_summary, .s-conflict_commit { grid-column: 1 / -1; }
-.s-agent_status .slot-value, .s-agent_run .slot-value, .s-agent_run_summary .slot-value, .s-conflict_commit .slot-value,
+.s-agent_status, .s-agent_run, .s-agent_latest_runs, .s-conflict_commit { grid-column: 1 / -1; }
+.s-agent_status .slot-value, .s-agent_run .slot-value, .s-agent_latest_runs .slot-value, .s-conflict_commit .slot-value,
 .s-task_title .slot-value {
   white-space: normal; overflow: visible; }
 /* The table-row indentation of `.branch` has no meaning inside a card. */
@@ -382,6 +382,7 @@ main:has(.focus-bar) { --focus-h: 2.6rem; }
 .run-item { display: grid; gap: 2px; width: 100%; text-align: left; padding: 8px 10px; font: inherit; color: var(--fg);
             background: var(--card); border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
 .run-item:hover { border-color: var(--accent); }
+.card-runs { gap: 4px; }
 .run-item[aria-current="true"] { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
 .run-detail h3 { margin: 16px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
 .run-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px 16px; margin: 0 0 10px; }
