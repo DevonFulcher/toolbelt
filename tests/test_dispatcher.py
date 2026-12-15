@@ -1180,10 +1180,6 @@ def test_a_message_is_refused_for_the_reasons_that_make_it_unsafe_or_impossible(
             raise AssertionError(f"expected {code}")
         assert sent == []
 
-    held = rig(a=PrSnapshot(status(), None))
-    held.holders["a"] = (holder("agent", "idle"),)
-    refused(held, "claimed")
-
     gone = rig(a=PrSnapshot(status(), None))
     gone.state = replace(gone.state, exists=False)
     refused(gone, "no_worktree")
@@ -1209,6 +1205,16 @@ def test_a_message_is_refused_for_the_reasons_that_make_it_unsafe_or_impossible(
     refused(untracked, "no_worktree")
 
 
+def test_a_message_is_sent_while_another_session_holds_the_worktree():
+    r = rig(a=PrSnapshot(status(), None))
+    r.holders["a"] = (holder("agent", "idle"),)
+    sent = chatting(r)
+
+    chat_now(r, prior_run())
+
+    assert len(sent) == 1
+
+
 def test_a_message_does_not_need_the_pr_lookup_to_work():
     r = rig(a=PrSnapshot(status(), None))
     r.failing["a"] = RuntimeError("GitHub is down")
@@ -1221,7 +1227,7 @@ def test_a_message_does_not_need_the_pr_lookup_to_work():
 
 def test_a_message_requested_in_the_background_reports_a_refusal_naming_the_run():
     r = rig(a=PrSnapshot(status(), None))
-    r.holders["a"] = (holder("agent", "idle"),)
+    r.state = replace(r.state, busy=True)
     chatting(r)
     failures: list[tuple[str, str]] = []
     r.dispatcher.on_message_failed = lambda run_id, reason: failures.append(
@@ -1234,7 +1240,9 @@ def test_a_message_requested_in_the_background_reports_a_refusal_naming_the_run(
 
     asyncio.run(scenario())
 
-    assert failures == [("prior-a", "A person or an agent session holds this task.")]
+    assert failures == [
+        ("prior-a", "The worktree is in the middle of a merge or rebase.")
+    ]
 
 
 # ---- the first comment on a branch starts its session ----------------------------------------

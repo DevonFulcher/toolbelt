@@ -3,6 +3,7 @@ import time
 """The Agents view's server side: `/api/agents` and the on/off switch."""
 
 import json
+from dataclasses import replace
 from datetime import timedelta
 
 from fastapi.testclient import TestClient
@@ -425,7 +426,7 @@ def test_an_empty_message_is_a_422_and_an_unknown_run_a_404():
 
 def test_a_message_that_is_refused_later_is_reported_as_an_event_naming_the_run():
     r = rig(a=PrSnapshot(status(), None))
-    r.holders["a"] = (holder("agent", "idle"),)
+    r.state = replace(r.state, busy=True)
     r.tick()
     sent = sent_messages(r)
     run_id = _record_run("s-held")
@@ -450,7 +451,7 @@ def test_a_message_that_is_refused_later_is_reported_as_an_event_naming_the_run(
         wait_until(failed, "the failure event")
     (failure,) = [data for name, data in seen if name == "run_message_failed"]
     assert failure["run_id"] == run_id
-    assert "holds this task" in failure["reason"]
+    assert "merge or rebase" in failure["reason"]
     assert sent == []
 
 

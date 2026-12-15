@@ -453,14 +453,13 @@ def chat_blocker(task: TaskFacts, world: World) -> Reason | None:
     """Why the user may not continue a run's session with a message now
     (``None``: they may). Sending a message is a manual action like starting a
     run anyway: the agents' switches, a closed or merged PR, a draft, how old
-    the branch is, the per-task limits and the screen do not count. What stays
-    is what makes it unsafe or impossible: another run or holder on the task, a
-    missing or mid-merge worktree, signed out, and the dollar limits of all
-    agents."""
+    the branch is, the per-task limits and the screen do not count, and neither
+    does another session's claim on the worktree (a message is the user asking
+    this branch's agent now). What stays is what makes it unsafe or impossible:
+    another run on the task, a missing or mid-merge worktree, signed out, and
+    the dollar limits of all agents."""
     if any(r.task_id == task.task_id and r.state == "running" for r in world.runs):
         return Reason("working", "An agent is working on this now: stop it first.")
-    if task.claimed_by_other:
-        return Reason("claimed", "A person or an agent session holds this task.")
     if not task.has_worktree:
         return Reason("no_worktree", "The branch has no worktree to work in.")
     if task.worktree_busy:
